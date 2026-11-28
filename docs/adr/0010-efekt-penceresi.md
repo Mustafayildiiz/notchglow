@@ -51,4 +51,5 @@ Bölge bu efektleri keser. Bölgeyi genişletmek de olmaz: o zaman notch'un çev
 ## Ek (2026-11-28, adım 3): gölge animasyonla akar
 - Geçiş başında gölge **hedef** şekle göre çizilir. Efekt penceresinin kök visual'ının opaklığı (`IDCompositionEffectGroup`) compositor'da 0'da tutulur, yay oturma süresinin son %40'ında doğrusal olarak 1'e çıkar (`Surface::fade_in`). Uygulama kare üretmez.
 - Önceki gölge geçişin başında kaybolur. Çapraz geçiş ikinci bir visual ister; gerek görülmedi.
+- Kenar çizgisi ve kenar ışığı da aynı şekilde: notch yüzeyinin üst katmanında (`Surface::with_overlay`, gövdeyle aynı clip) hedef şekle göre çizilir ve yayın son %40'ında belirir. Önceden animasyonda çizilmiyor, yerleşince birden geliyordu (kullanıcı denemesi 2026-11-28). Bedeli ikinci bir swapchain (~1 MB commit).
 - N-05 "her monitörde" kipi ölçüldü: 2 monitör, 6 pencere; boşta CPU %0,000, Görev Yöneticisi "Bellek" 1,08 MB, commit 54,8 MB (tek monitöre göre +1,3 MB; GPU ve kompozitör paylaşılıyor).

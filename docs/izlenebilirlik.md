@@ -9,7 +9,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`) |
 | N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md); adım 3: geçişe göre yay, gölge compositor'da belirir (ADR 0010 eki) |
 | N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (büyü-sonra-aç 250 ms, kapanma 300 ms, kısa genişleme 2 s / kuyruk 1,5 s; 16 test) |
-| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` (varsayılan Aktif monitör, kullanıcı kararı 2026-11-28); ng-notch `placement::monitors_for` |
+| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` Aktif (varsayılan) / Sabit (`monitor_device`, boşsa ana) / Her ekran; ng-notch `placement::monitors_for`. SRS önerisi: "yalnızca ana monitör" → "seçilen monitör (varsayılan ana)" |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
 | N-07 | O | 1 | yapılıyor | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok); ng-platform `shell::fullscreen_hint` + `AppBar` (ADR 0011: BUSY yalnızca monitörü kaplayan ön planla) |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |

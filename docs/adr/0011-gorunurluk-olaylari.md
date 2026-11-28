@@ -43,11 +43,12 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 - Zamanlayıcı dolunca tek bir sinyal gider. Sürüklemedeki yüzlerce olay saniyede ~10 sinyale iner. Pencere durunca hiçbir şey çalışmaz.
 - Yalnızca taşıma, küçültme ve ön plan olaylarıyla yetinmek bir boşluk bırakırdı: başlık çubuğuna çift tıklayıp büyütmek yalnızca konum olayı üretir.
 
-**Tam ekran kuralı (N-07):**
+**Tam ekran kuralı (N-07)** (kullanıcı denemesi 2026-11-28 sonrası):
 - `QUNS_RUNNING_D3D_FULL_SCREEN` ve `QUNS_PRESENTATION_MODE` kesindir: notch her monitörde gizlenir.
-- `QUNS_BUSY` ("tam ekran uygulama veya sunum ayarları") ve `ABN_FULLSCREENAPP` hangi monitörde olduğunu söylemez. Bu yüzden yalnızca ön plan penceresi o görünümün monitörünü tamamen kaplıyorsa sayılır.
-- 2026-11-28 denemesi: geliştirme makinesinde ana monitörü tamamen kaplayan, maximized olmayan bir ön plan penceresi vardı (gerçek tam ekran). `QUNS_BUSY` doğruydu; ana monitördeki notch gizlendi, ikinci monitördeki gizlenmedi. (İlk yorum "BUSY tam ekran yokken de dönüyor" idi; pencere incelenince düzeltildi.)
-- Ekranı kaplayan (maximized, `IsZoomed`) pencere tam ekran sayılmaz; o durum örtülmedir. Görev çubuğu olmayan ikinci monitörde ve otomatik gizlenen görev çubuğunda böyle bir pencere monitörün tamamına eşit olur. 2026-11-28 denemesinde bu, `IsZoomed` denetimi yokken notch'u ikinci monitörde gereksiz gizledi (göz atma şeridi de kalktı).
+- Bunun dışında: ön plan penceresi monitörü **görev çubuğu alanı dahil** tamamen kaplıyorsa o monitör tam ekrandır. Ekranı kaplayan (maximized) pencere yalnızca çalışma alanını kaplar.
+- Görev çubuğu olmayan monitörde (çalışma alanı = monitör) maximized pencere de monitöre eşit olur. Orada başlık çubuğu (`WS_CAPTION`) ayırır: başlık çubuğu olmayan pencere tam ekran sayılır.
+- `IsZoomed` kullanılmaz. Denemede Firefox'un video tam ekranı maximized bayrağını koruyordu; "maximized tam ekran değildir" kuralı tam ekranı kaçırdı ve notch şeritle görünür kaldı.
+- `QUNS_BUSY` ve `ABN_FULLSCREENAPP` hangi monitörde olduğunu söylemez; yalnızca yeniden değerlendirmeyi tetikler.
 - Karar monitör başınadır: ikinci monitördeki tam ekran yalnızca oradaki notch'u gizler.
 
 **Örtülme:**
@@ -73,6 +74,7 @@ Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıkt�
 
 ## Sonuçlar ve riskler
 - **Her monitörde kipi:** tam ekran kararı yalnızca ön plan penceresine bakar. Odak 1. monitördeyken 2. monitörde oynayan tam ekran video, oradaki notch'u gizlemez. Varsayılan Aktif monitör kipini etkilemez; bilinen sınırlama.
+- **Gizlenme:** animasyon bitmeden gizlenmez; notch, gölge ve cam 120 ms'de söner (Figma 09), sonra pencereler gizlenir.
 - **Aktif monitör yeniden kurulumu:** odak monitör değiştirince görünümler yeniden kurulur. 116 yeniden kurulum denemesinde tanıtıcı, GDI/USER nesnesi ve iş parçacığı sayısı sabit kaldı, commit +0,4 MB (`--debug-rebuilds`).
 - **Şerit tıklama yutar:** ekranı kaplayan bir tarayıcının sekme çubuğunun en üst 1 px'lik satırı, notch genişliğinde şerit tarafından yakalanır. Şerit yalnızca notch gizliyken ve notch genişliğinde vardır.
 - **`ABN_FULLSCREENAPP` her durumda gelmeyebilir:** yedek olarak ön plan değişiminde `SHQueryUserNotificationState` sorgulanır.
