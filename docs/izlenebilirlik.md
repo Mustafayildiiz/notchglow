@@ -5,14 +5,14 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
-| N-01 | Z | 1 | yapılıyor | spike 01, 03 (topmost yeniden uygulama Faz 1) |
+| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
 | N-02 | Z | 1 | yapılıyor | crates/ng-anim (spring çözücü) |
 | N-03 | Z | 1 | yapılıyor | crates/ng-anim is_settled; spike 01 |
 | N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
 | N-05 | Z | 1 | planlandı |  |
-| N-06 | Z | 1 | planlandı |  |
+| N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
 | N-07 | O | 1 | planlandı |  |
-| N-08 | Z | 1 | yapılıyor | spike 03: pencere bölgesi |
+| N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
 | N-09 | Z | 1 | planlandı |  |
 | M-01 | Z | 1 | yapılıyor | spike 07 |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
@@ -125,7 +125,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |
 | NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004 (Görev Yöneticisi Bellek + kırpma); spike 01 |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB (olcumler.md) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
 | NF-05 | — | 2 | planlandı |  |

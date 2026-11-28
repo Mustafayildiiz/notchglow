@@ -33,3 +33,4 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop + DComp/D2D içerik, boşta | 0.003 | 62951 | 37.71 | 15.74 | 24.89 | ng-measure 30s |
 | 2026-11-28 | 517d9b0+spike-07 | spike 07 SMTC, müzik çalarken 90 s dinleme (kapak çözülmüş) | 0.002 | 641703 | — | 1.62 | 2.45 | süreç içi örnek (QueryProcessCycleTime, GetProcessTimes); D3D yok |
 | 2026-11-28 | spike-07 ucu | spike 01 mod C boşta — Görev Yöneticisi eşdeğeri (`Win32_PerfFormattedData_PerfProc_Process`, Ayrıntılar sekmesinin kaynağı) | 0 (30/30 örnek) | — | — | 15.70 | — | 30 × 1 s WMI örneği; kırpma yok |
+| 2026-11-28 | ec15aaa | **notchglow.exe** (release) Faz 1 adım 2 dilim 1: statik kapalı hap (Liquid Glass, Koyu, Yüzen Ada; D3D11 iGPU + D2D + DComp), boşta, 2 s sonra kırpma | 0.000 | 43342 | 2.25 | 0.94 | 28.80 | ng-measure 60s; başlatmadan 12 s sonra; tepe WS 48,42 MB (kırpmadan önce) |
