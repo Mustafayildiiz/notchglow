@@ -4349,6 +4349,26 @@
           }
         },
         {
+          "name": "spring/close-damping",
+          "type": "FLOAT",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "values": {
+            "Değer": {
+              "number": 34
+            }
+          }
+        },
+        {
+          "name": "spring/close-stiffness",
+          "type": "FLOAT",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "values": {
+            "Değer": {
+              "number": 380
+            }
+          }
+        },
+        {
           "name": "spring/damping",
           "type": "FLOAT",
           "description": "",
@@ -4365,6 +4385,26 @@
           "values": {
             "Değer": {
               "number": 1
+            }
+          }
+        },
+        {
+          "name": "spring/short-damping",
+          "type": "FLOAT",
+          "description": "Kısa genişleme yayı, Figma 09",
+          "values": {
+            "Değer": {
+              "number": 30
+            }
+          }
+        },
+        {
+          "name": "spring/short-stiffness",
+          "type": "FLOAT",
+          "description": "Kısa genişleme yayı, Figma 09",
+          "values": {
+            "Değer": {
+              "number": 420
             }
           }
         },

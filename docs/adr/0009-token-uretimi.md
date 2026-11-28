@@ -5,7 +5,7 @@
 - **İlgili:** V-01, V-02, V-03, V-05; kural: token adları Figma değişken adlarıyla birebir
 
 ## Bağlam
-Görünüm değerleri Figma'daki 5 değişken koleksiyonunda tutuluyor: Tema (5 mod), Ton (Koyu/Açık), Şekil (Notch/Yüzen Ada), Hareket, Ölçü. Toplam 219 değişken var. Bunların koda nasıl aktarılacağına karar vermek gerekiyor.
+Görünüm değerleri Figma'daki 5 değişken koleksiyonunda tutuluyor: Tema (5 mod), Ton (Koyu/Açık), Şekil (Notch/Yüzen Ada), Hareket, Ölçü. Toplam 219 değişken vardı (2026-11-28 adım 3 ile 223: kapanış ve kısa genişleme yayları). Bunların koda nasıl aktarılacağına karar vermek gerekiyor.
 
 - Tema'daki renkler Ton koleksiyonundaki ilkellere alias'lı (ör. `color/surface` → `lg/surface`). Ton içinde de alias var (`lg/focus-ring` → `lg/accent`). Yani bir rengin değeri hem temaya hem tona bağlı.
 - Değerleri elle kopyalamak hem birebir ad kuralını bozar hem de tasarımla zamanla ayrışır.
