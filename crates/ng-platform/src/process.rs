@@ -5,7 +5,9 @@
 //!   ~15,6 ms tık çözünürlüğünde birikir).
 //! - Döngü sayısı: `QueryProcessCycleTime` (tık çözünürlüğü yok; boşta gerçekten
 //!   sıfır mı sorusunu daha hassas yanıtlar).
-//! - Bellek: `GetProcessMemoryInfo` (WorkingSetSize, PrivateUsage).
+//! - Bellek: `GetProcessMemoryInfo` (WorkingSetSize, PrivateUsage) ve `QueryWorkingSet`
+//!   ile private working set (paylaşılmayan bellekteki sayfalar). Görev Yöneticisi'nin
+//!   "Bellek" sütunu private working set gösterir.
 
 use std::mem::size_of;
 use std::time::Instant;
@@ -15,11 +17,10 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::ProcessStatus::{
-    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, QueryWorkingSet,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_VM_READ,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
 
@@ -32,7 +33,13 @@ pub struct Sample {
     pub working_set: u64,
     pub private_bytes: u64,
     pub peak_working_set: u64,
+    /// Paylaşılmayan working set sayfaları (bayt). Sorgu başarısızsa 0.
+    pub private_working_set: u64,
 }
+
+const PAGE_SIZE: u64 = 4096;
+/// PSAPI_WORKING_SET_BLOCK bit düzeni: Protection:5, ShareCount:3, Shared:1, ...
+const SHARED_BIT: usize = 1 << 8;
 
 pub struct Process {
     handle: HANDLE,
@@ -55,13 +62,8 @@ impl Process {
 
     pub fn open(pid: u32) -> windows::core::Result<Self> {
         // SAFETY: Yalnızca sorgu hakkıyla açılır; tanıtıcı Drop'ta kapatılır.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
-                false,
-                pid,
-            )?
-        };
+        let handle =
+            unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)? };
         Ok(Self {
             handle,
             owned: true,
@@ -90,7 +92,30 @@ impl Process {
             working_set: mem.WorkingSetSize as u64,
             private_bytes: mem.PrivateUsage as u64,
             peak_working_set: mem.PeakWorkingSetSize as u64,
+            private_working_set: self.private_working_set().unwrap_or(0),
         })
+    }
+
+    /// `QueryWorkingSet` ile paylaşılmayan sayfaları sayar.
+    fn private_working_set(&self) -> Option<u64> {
+        // Tampon düzeni: [NumberOfEntries, blok0, blok1, ...] (her biri usize).
+        let mut buf: Vec<usize> = vec![0; 16 * 1024];
+        for _ in 0..4 {
+            let cb = (buf.len() * size_of::<usize>()) as u32;
+            // SAFETY: Tampon `cb` bayt uzunluğunda ve usize hizalı; API yalnızca bu
+            // sınırlar içinde yazar.
+            let ok = unsafe { QueryWorkingSet(self.handle, buf.as_mut_ptr().cast(), cb) }.is_ok();
+            let n = buf[0];
+            if ok && n < buf.len() {
+                let private = buf[1..=n].iter().filter(|&&f| f & SHARED_BIT == 0).count();
+                return Some(private as u64 * PAGE_SIZE);
+            }
+            if n == 0 {
+                return None;
+            }
+            buf = vec![0; n + n / 4 + 1];
+        }
+        None
     }
 }
 

@@ -10,7 +10,8 @@
 //! - CPU % = Δ(çekirdek + kullanıcı zamanı) / (Δduvar saati × mantıksal işlemci) × 100.
 //!   Görev Yöneticisi'nin "İşlemler" sekmesiyle aynı ölçek. Çözünürlük ~15,6 ms tıktır.
 //! - Döngü/s = Δ`QueryProcessCycleTime` / Δduvar saati (tık çözünürlüğü yok).
-//! - Bellek: son örnekteki WorkingSetSize ve PrivateUsage (MB = 1024²).
+//! - Bellek: son örnekteki WorkingSetSize, private working set (Görev Yöneticisi
+//!   "Bellek" sütunu) ve PrivateUsage / commit (MB = 1024²).
 #![forbid(unsafe_code)]
 
 use std::process::{Command, ExitCode};
@@ -121,13 +122,14 @@ fn main() -> ExitCode {
         mb(b.peak_working_set)
     );
     println!(
-        "| {} | {} | {} | {:.3} | {:.0} | {:.2} | {:.2} | ng-measure {}s (GetProcessTimes, QueryProcessCycleTime, GetProcessMemoryInfo) |",
+        "| {} | {} | {} | {:.3} | {:.0} | {:.2} | {:.2} | {:.2} | ng-measure {}s |",
         ng_core::time::utc_date(),
         git_commit(),
         args.scenario,
         cpu_pct,
         cycles_per_s,
         mb(b.working_set),
+        mb(b.private_working_set),
         mb(b.private_bytes),
         args.secs,
     );
