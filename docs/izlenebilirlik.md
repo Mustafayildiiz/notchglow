@@ -14,11 +14,11 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-07 | O | 1 | yapılıyor | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok); ng-platform `shell::fullscreen_hint` + `AppBar` (ADR 0011: BUSY yalnızca monitörü kaplayan ön planla) |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
 | N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
-| M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
-| M-02 | Z | 1 | yapılıyor | spike 07 |
-| M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
-| M-04 | O | 1 | planlandı | ADR 0008: `Progress` başlangıç noktası (konum + an + hız), compositor animasyonu |
-| M-05 | O | 1 | yapılıyor | spike 07 |
+| M-01 | Z | 1 | yapıldı (kullanıcı denemesi bekliyor) | `ng-mod-media`: SMTC iş parçacığı (MTA, olay güdümlü, polling yok), yeni oturumlara yeniden abone olma, kapak arka planda `image::decode`; duman testi `cargo test -p ng-mod-media -- --ignored` |
+| M-02 | Z | 1 | yapıldı (kullanıcı denemesi bekliyor) | `Event::Command` → `MediaCommand` (ADR 0008 eki); açık panelde önceki / oynat-duraklat / sonraki (`panel::hit_test`) |
+| M-03 | O | 1 | yapıldı | kapalı ve hover'da kapak + ses dalgası; dalga compositor süsü (`ng_render::decor`, `AddRepeat`), uygulama kare üretmez; `docs/gorsel/faz1/medya-*.png` |
+| M-04 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | ilerleme dolgusu tek doğrusal compositor parçası; sürükleyerek sarma (`SetCapture`, `WM_CAPTURECHANGED` ile iptal); süre etiketi yalnızca panel açık ve çalarken 1 s |
+| M-05 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | oynatıcı seçici (Figma 44:1138); oturum anahtarı nesne kimliğinden (tarayıcı sekmeleri aynı AUMID) |
 | M-06 | Ol | 1 | planlandı |  |
 | F-01 | Z | 2 | planlandı |  |
 | F-02 | Z | 2 | planlandı |  |
@@ -82,7 +82,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-03 | O | 4 | planlandı | ADR 0007 |
 | U-04 | Z | 4 | yapılıyor | spike 05 (içerik okunmadı) |
-| X-01 | O | 1 | planlandı |  |
+| X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`), efekt penceresinde 22 px parıltı, opaklık `fx/glow-strength`, yalnızca çalarken; `[media] glow` ile kapatılır |
 | X-02 | O | 4 | planlandı |  |
 | X-03 | D | 2 | planlandı |  |
 | X-04 | O | 3 | planlandı |  |
