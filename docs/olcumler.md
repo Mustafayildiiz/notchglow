@@ -27,3 +27,5 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, sürekli animasyon | 0.000* | 235445998 | 35.73 | 15.56 | 24.88 | ng-measure 30s; *tık tabanlı sayaç vsync'e hizalı işi kaçırıyor, döngü sayısına bakın |
 | 2026-11-28 | 4ac1224+spike-01 | spike 01 mod C, sürekli animasyon | 0.003 | 1425045 | 35.62 | 15.59 | 24.58 | ng-measure 30s; uygulama kare üretmiyor |
 | 2026-11-28 | d657f6d+spike-03 | spike 03 bölge yolu (hover izleme kurulu), boşta | 0.000 | 49260 | 35.46 | 15.30 | 24.36 | ng-measure 30s |
+| 2026-11-28 | a4e2d4c+spike-02 | spike 02 gren yedeği (açık panel), boşta | 0.000 | 64052 | 37.11 | 16.88 | 26.86 | ng-measure 20s |
+| 2026-11-28 | a4e2d4c+spike-02 | spike 02 DComp Gauss (açık panel), boşta | 0.000 | 72403 | 35.38 | 15.38 | 24.46 | ng-measure 20s |
