@@ -16,6 +16,9 @@ use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::Memory::{
+    SETPROCESSWORKINGSETSIZEEX_FLAGS, SetProcessWorkingSetSizeEx,
+};
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, QueryWorkingSet,
 };
@@ -23,6 +26,22 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
+
+/// Süreç working set'ini boşaltır (ADR 0004). Animasyon bitip notch boşta kalınca
+/// çağrılır; Görev Yöneticisi "Bellek" sütunu düşer, sonraki ilk kare ~1,5 ms gecikir
+/// (yumuşak sayfa hatası). Belgelenmiş: (-1, -1) "kırp" anlamına gelir.
+pub fn trim_working_set() -> bool {
+    // SAFETY: Kendi sürecimizin sözde tanıtıcısı; yalnızca sayısal parametreler.
+    unsafe {
+        SetProcessWorkingSetSizeEx(
+            GetCurrentProcess(),
+            usize::MAX,
+            usize::MAX,
+            SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+        )
+        .is_ok()
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Sample {

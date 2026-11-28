@@ -10,13 +10,14 @@
 //! `WM_SETTINGCHANGE`, `TaskbarCreated`) almaz; NF-05 için bunlara ihtiyaç vardır.
 
 use std::cell::RefCell;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, WINDOW_STYLE, WM_APP,
-    WM_ENDSESSION, WNDCLASSW, WS_EX_TOOLWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
+    PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
+    WM_APP, WM_ENDSESSION, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -35,6 +36,10 @@ pub enum Signal {
     Events,
     /// Windows oturumu kapanıyor.
     EndSession,
+    /// [`TimerHandle::start`] ile kurulan zamanlayıcı tetiklendi. Zamanlayıcılar periyodiktir;
+    /// tek atımlık kullanımda işleyici [`TimerHandle::stop`] çağırır. İşleyici meşgulken
+    /// gelen tetik düşer ama zamanlayıcı çalışmaya devam ettiği için bir sonraki tetik gelir.
+    Timer(u32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +55,7 @@ thread_local! {
 }
 
 /// Herhangi bir iş parçacığından UI döngüsünü uyandırır.
+#[derive(Debug, Clone, Copy)]
 pub struct HwndWaker {
     // HWND `Send` değildir; tanıtıcı değeri saklanır. PostMessageW iş parçacığı
     // güvenlidir ve pencere yok olduysa zararsızca başarısız olur.
@@ -62,6 +68,44 @@ impl ng_core::Waker for HwndWaker {
         // SAFETY: PostMessageW yalnızca tanıtıcı değerini kullanır; geçersiz tanıtıcıda
         // hata döner, bellek erişimi olmaz.
         let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Döngü penceresine bağlı zamanlayıcıları kurar/kaldırır (`SetTimer`/`KillTimer`).
+/// `ng_core::timer::TimerRegistry` komutlarını uygular (NF-04). Yalnızca UI iş
+/// parçacığında kullanılır.
+#[derive(Debug, Clone, Copy)]
+pub struct TimerHandle {
+    hwnd: isize,
+}
+
+impl TimerHandle {
+    fn win(self) -> HWND {
+        HWND(self.hwnd as *mut _)
+    }
+
+    /// Zamanlayıcıyı kurar; aynı kimlik varsa aralığı günceller. `id` 0 olamaz.
+    pub fn start(self, id: u32, interval: Duration) {
+        debug_assert!(id != 0, "zamanlayıcı kimliği 0 olamaz");
+        let ms = u32::try_from(interval.as_millis())
+            .unwrap_or(u32::MAX)
+            .max(1);
+        // SAFETY: Döngü penceresi bu iş parçacığına aittir; geri çağırma yok (WM_TIMER).
+        unsafe { SetTimer(Some(self.win()), id as usize, ms, None) };
+    }
+
+    pub fn stop(self, id: u32) {
+        // SAFETY: Döngü penceresi bu iş parçacığına aittir; olmayan kimlik zararsızca
+        // hata döner.
+        let _ = unsafe { KillTimer(Some(self.win()), id as usize) };
+    }
+
+    /// `TimerRegistry::reconcile` çıktısını uygular.
+    pub fn apply(self, cmd: ng_core::timer::TimerCmd) {
+        match cmd {
+            ng_core::timer::TimerCmd::Start { id, interval } => self.start(id.0, interval),
+            ng_core::timer::TimerCmd::Stop { id } => self.stop(id.0),
+        }
     }
 }
 
@@ -104,6 +148,12 @@ impl EventLoop {
 
     pub fn waker(&self) -> HwndWaker {
         HwndWaker {
+            hwnd: self.hwnd.0 as isize,
+        }
+    }
+
+    pub fn timers(&self) -> TimerHandle {
+        TimerHandle {
             hwnd: self.hwnd.0 as isize,
         }
     }
@@ -159,6 +209,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             call_handler(hwnd, Signal::EndSession);
             LRESULT(0)
         }
+        WM_TIMER => {
+            call_handler(hwnd, Signal::Timer(wparam.0 as u32));
+            LRESULT(0)
+        }
         // SAFETY: Parametreler değiştirilmeden varsayılan yordama iletilir.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     })
@@ -199,5 +253,28 @@ mod tests {
         worker.join().unwrap();
         assert_eq!(code, 0);
         assert_eq!(received.get(), 1_001);
+    }
+
+    #[test]
+    fn timer_fires_and_stops() {
+        let lp = EventLoop::new().unwrap();
+        let timers = lp.timers();
+        timers.start(7, Duration::from_millis(10));
+        let fired = Rc::new(Cell::new(0u32));
+        let f = Rc::clone(&fired);
+        let code = lp.run(move |signal| match signal {
+            Signal::Timer(7) => {
+                f.set(f.get() + 1);
+                if f.get() == 3 {
+                    timers.stop(7);
+                    Control::Quit
+                } else {
+                    Control::Continue
+                }
+            }
+            _ => Control::Continue,
+        });
+        assert_eq!(code, 0);
+        assert_eq!(fired.get(), 3);
     }
 }

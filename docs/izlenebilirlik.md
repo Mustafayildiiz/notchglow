@@ -5,18 +5,18 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
-| N-01 | Z | 1 | yapılıyor | spike 01, 03 (topmost yeniden uygulama Faz 1) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim (spring çözücü) |
-| N-03 | Z | 1 | yapılıyor | crates/ng-anim is_settled; spike 01 |
+| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel) |
+| N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md) |
 | N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
 | N-05 | Z | 1 | planlandı |  |
-| N-06 | Z | 1 | planlandı |  |
+| N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
 | N-07 | O | 1 | planlandı |  |
-| N-08 | Z | 1 | yapılıyor | spike 03: pencere bölgesi |
+| N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
 | N-09 | Z | 1 | planlandı |  |
-| M-01 | Z | 1 | yapılıyor | spike 07 |
+| M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
-| M-03 | O | 1 | planlandı |  |
+| M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
 | M-04 | O | 1 | planlandı |  |
 | M-05 | O | 1 | yapılıyor | spike 07 |
 | M-06 | Ol | 1 | planlandı |  |
@@ -36,11 +36,11 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
 | S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
-| V-01 | Z | 1 | yapılıyor | crates/ng-theme (5 tema token'ı, Figma'dan üretildi; ADR 0009); seçim ve çizim: ng-render/ng-notch |
-| V-02 | Z | 1 | yapılıyor | crates/ng-theme: `Shape` (varsayılan Yüzen Ada), `tokens::shape::*`; test `shape_sizes` |
+| V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); kabuk 5 tema çiziliyor, Figma karşılaştırması docs/gorsel/faz1/karsilastirma-koyu-kapali.png; tema seçimi ayarlardan Faz 2 |
+| V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1) |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
-| V-05 | Z | 1 | yapılıyor | spike 02/02b, ADR 0006; `tokens::fx::{GLASS, GRAIN}`, `tokens::effect::BLUR` |
+| V-05 | Z | 1 | yapılıyor | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5 |
 | C-01 | Z | 3 | planlandı |  |
 | C-02 | Z | 3 | planlandı |  |
 | C-03 | O | 3 | planlandı |  |
@@ -125,7 +125,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |
 | NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004 (Görev Yöneticisi Bellek + kırpma); spike 01 |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB (olcumler.md) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
 | NF-05 | — | 2 | planlandı |  |

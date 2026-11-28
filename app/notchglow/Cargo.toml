@@ -9,8 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+ng-anim.workspace = true
 ng-core.workspace = true
 ng-platform.workspace = true
+ng-render.workspace = true
+ng-theme.workspace = true
 
 [lints]
 workspace = true

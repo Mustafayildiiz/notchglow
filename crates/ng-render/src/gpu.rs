@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+//! GPU cihazları: D3D11 (en az güç bağdaştırıcısı), Direct2D, DirectComposition.
+//!
+//! Spike 01: dGPU belleği iki katına çıkarıyor; cihaz her zaman
+//! `EnumAdapterByGpuPreference(MINIMUM_POWER)` ile seçilir. Bulunamazsa varsayılan
+//! donanım, o da olmazsa WARP (ör. CI) kullanılır. Bütün pencereler tek cihazı paylaşır.
+//! Cihaz kaybında (`RenderError::is_device_lost`) `Gpu` ve bütün `Surface`'lar atılıp
+//! yeniden kurulur.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device, ID2D1Factory1,
+};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
+};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+};
+use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
+};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter,
+    IDXGIDevice, IDXGIFactory2, IDXGIFactory6,
+};
+use windows::core::Interface;
+
+use crate::error::{RenderError, Result, e};
+
+/// Hangi sürücüyle kuruldu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    /// En az güç tüketen donanım bağdaştırıcısı (iGPU varsa o).
+    MinimumPower,
+    /// Varsayılan donanım bağdaştırıcısı.
+    Hardware,
+    /// Yazılım (WARP).
+    Warp,
+}
+
+pub struct Gpu {
+    pub(crate) d3d: ID3D11Device,
+    pub(crate) dxgi_factory: IDXGIFactory2,
+    pub(crate) d2d_factory: ID2D1Factory1,
+    pub(crate) d2d: ID2D1Device,
+    pub(crate) dcomp: IDCompositionDevice,
+    pub(crate) dwrite: IDWriteFactory,
+    backend: Backend,
+    adapter: String,
+    simulate_lost: Cell<bool>,
+}
+
+fn create_d3d(adapter: Option<&IDXGIAdapter>, driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
+    let mut d3d: Option<ID3D11Device> = None;
+    // SAFETY: Çıkış parametresi yerel; bağdaştırıcı (varsa) çağrı boyunca geçerli.
+    unsafe {
+        D3D11CreateDevice(
+            adapter,
+            driver,
+            Default::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut d3d),
+            None,
+            None,
+        )
+        .map_err(e("d3d_device"))?;
+    }
+    d3d.ok_or(RenderError::new("d3d_device_null", 0))
+}
+
+impl Gpu {
+    pub fn new() -> Result<Rc<Self>> {
+        // SAFETY: Fabrika ve bağdaştırıcı sorguları; dönen COM nesneleri sahiplenilir.
+        let preferred: Option<IDXGIAdapter> = unsafe {
+            CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0))
+                .and_then(|f| f.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER))
+                .ok()
+        };
+        let (d3d, backend) = match preferred
+            .as_ref()
+            .map(|a| create_d3d(Some(a), D3D_DRIVER_TYPE_UNKNOWN))
+        {
+            Some(Ok(d)) => (d, Backend::MinimumPower),
+            _ => match create_d3d(None, D3D_DRIVER_TYPE_HARDWARE) {
+                Ok(d) => (d, Backend::Hardware),
+                Err(_) => (create_d3d(None, D3D_DRIVER_TYPE_WARP)?, Backend::Warp),
+            },
+        };
+        // SAFETY: Bütün COM nesneleri bu iş parçacığında oluşturulur ve `Gpu` içinde yaşar.
+        unsafe {
+            let dxgi: IDXGIDevice = d3d.cast().map_err(e("dxgi_device"))?;
+            let adapter = dxgi.GetAdapter().map_err(e("dxgi_adapter"))?;
+            let desc = adapter.GetDesc().map_err(e("dxgi_adapter_desc"))?;
+            let n = desc
+                .Description
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(desc.Description.len());
+            let adapter_name = String::from_utf16_lossy(&desc.Description[..n]);
+            let dxgi_factory: IDXGIFactory2 = adapter.GetParent().map_err(e("dxgi_factory"))?;
+            let d2d_factory: ID2D1Factory1 =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)
+                    .map_err(e("d2d_factory"))?;
+            let d2d = d2d_factory.CreateDevice(&dxgi).map_err(e("d2d_device"))?;
+            let dcomp: IDCompositionDevice =
+                DCompositionCreateDevice(&dxgi).map_err(e("dcomp_device"))?;
+            let dwrite: IDWriteFactory =
+                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).map_err(e("dwrite_factory"))?;
+            Ok(Rc::new(Self {
+                d3d,
+                dxgi_factory,
+                d2d_factory,
+                d2d,
+                dcomp,
+                dwrite,
+                backend,
+                adapter: adapter_name,
+                simulate_lost: Cell::new(false),
+            }))
+        }
+    }
+
+    pub fn backend(&self) -> Backend {
+        self.backend
+    }
+
+    /// Bağdaştırıcının adı (yalnızca tanılama; log'a yazılmaz).
+    pub fn adapter_name(&self) -> &str {
+        &self.adapter
+    }
+
+    /// Bekleyen DirectComposition değişikliklerini tek seferde uygular.
+    pub fn commit(&self) -> Result<()> {
+        // SAFETY: Cihaz bu iş parçacığına aittir.
+        unsafe { self.dcomp.Commit().map_err(e("dcomp_commit")) }
+    }
+
+    /// Cihaz kaybolduysa hata döner (taklit dahil).
+    pub fn check(&self) -> Result<()> {
+        if self.simulate_lost.get() {
+            return Err(RenderError::simulated_device_lost());
+        }
+        // SAFETY: Salt okuma sorgusu.
+        unsafe {
+            self.d3d
+                .GetDeviceRemovedReason()
+                .map_err(e("device_removed"))
+        }
+    }
+
+    /// Bir sonraki çizimde cihaz kaybı taklit edilir (`--simulate-device-lost`).
+    pub fn simulate_device_lost(&self) {
+        self.simulate_lost.set(true);
+    }
+}

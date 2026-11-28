@@ -91,12 +91,18 @@ fn alias_chains_resolve() {
 
 #[test]
 fn glass_flags() {
+    use tokens::effect::BLUR;
     use tokens::fx::*;
-    // ADR 0006: cam arka plan Liquid Glass'ta; Buzlu Cam gren kullanır.
-    assert!(GLASS.get(Theme::LiquidGlass));
+    // ADR 0006: bulanık arka plan katmanı `effect/blur > 0` olan temalarda kullanılır
+    // (Liquid Glass ve Buzlu Cam). `fx/glass` arka plan değil, cam parlaması katmanıdır.
+    let backdrop: Vec<Theme> = Theme::ALL
+        .into_iter()
+        .filter(|t| BLUR.get(*t) > 0.0)
+        .collect();
+    assert_eq!(backdrop, [Theme::LiquidGlass, Theme::BuzluCam]);
+    assert!(GLASS.get(Theme::LiquidGlass) && !GLASS.get(Theme::BuzluCam));
     assert!(GRAIN.get(Theme::BuzluCam));
     assert!(!GLASS.get(Theme::Duz) && !GLASS.get(Theme::YuksekKontrast));
-    assert_eq!(tokens::effect::BLUR.get(Theme::MaterialYou), 0.0);
 }
 
 #[test]
