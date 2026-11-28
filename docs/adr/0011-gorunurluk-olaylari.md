@@ -70,7 +70,7 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 | Ürün varsayılanı (Akıllı + Aktif, 4 kanca), örtülü, boşta 60 s | 0,000 | 1,08 MB |
 | Akıllı, ön plan penceresi 10 s sürükleniyor (382 hareket, notch örtülüp açılıyor) | 0,059 | 0,25 MB |
 
-Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıktı; yöntem dışıdır, kapı ölçümü dokunulmadan tekrarlanır.
+Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıktı; yöntem dışıdır. Kapı ölçümü (45d6cda, dokunulmadan, 60 s): ürün varsayılanı %0,000 / 1,08 MB; Liquid Glass görünür %0,000 / 0,98 MB. Akıllı varsayılanı değiştirme önerisine gerek yok.
 
 ## Sonuçlar ve riskler
 - **Her monitörde kipi:** tam ekran kararı yalnızca ön plan penceresine bakar. Odak 1. monitördeyken 2. monitörde oynayan tam ekran video, oradaki notch'u gizlemez. Varsayılan Aktif monitör kipini etkilemez; bilinen sınırlama.

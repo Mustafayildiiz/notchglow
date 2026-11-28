@@ -124,8 +124,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |
-| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 ürün varsayılanı 1,08 MB, her monitörde 1,08 MB (olcumler.md) |
+| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000 |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
 | NF-05 | — | 2 | planlandı |  |
