@@ -39,4 +39,8 @@ Paket kimliği olmayan taşınabilir bir exe, Windows'un bildirim dinleyicisiyle
 **Öneri:** A. U zaten Faz 4'te; paket imzalama ve kayıt akışı o fazda ayrıntılandırılır.
 
 ## Karar
-Kullanıcı yanıtı bu bölüme işlenecek.
+**A. İsteğe bağlı kimlik paketi** (kullanıcı onayı 2026-11-28; ADR 0007).
+- Taşınabilir exe ve NF-12 korunur.
+- Bildirim özelliği yalnızca kullanıcı tek seferlik kaydı yaptığında açılır.
+- Polling yapılmaz.
+- Paket CI'da imzalanır; kayıt ve imzalama akışı Faz 4'te ayrıntılandırılır.
