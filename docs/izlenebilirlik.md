@@ -36,11 +36,11 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
 | S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
-| V-01 | Z | 1 | planlandı |  |
-| V-02 | Z | 1 | planlandı |  |
-| V-03 | Z | 1 | planlandı |  |
+| V-01 | Z | 1 | yapılıyor | crates/ng-theme (5 tema token'ı, Figma'dan üretildi; ADR 0009); seçim ve çizim: ng-render/ng-notch |
+| V-02 | Z | 1 | yapılıyor | crates/ng-theme: `Shape` (varsayılan Yüzen Ada), `tokens::shape::*`; test `shape_sizes` |
+| V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
-| V-05 | Z | 1 | yapılıyor | spike 02/02b, ADR 0006 |
+| V-05 | Z | 1 | yapılıyor | spike 02/02b, ADR 0006; `tokens::fx::{GLASS, GRAIN}`, `tokens::effect::BLUR` |
 | C-01 | Z | 3 | planlandı |  |
 | C-02 | Z | 3 | planlandı |  |
 | C-03 | O | 3 | planlandı |  |
