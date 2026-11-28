@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "faz-**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araç zinciri
+        run: rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Biçim
+        run: cargo fmt --all --check
+
+      - name: Derleme (spike'lar dahil)
+        run: cargo build --workspace --all-targets --locked
+
+      - name: Testler
+        run: cargo test --workspace --locked
+
+      - name: Clippy (ürün crate'leri, sıkı)
+        run: cargo clippy --workspace --exclude "spike-*" --all-targets --locked -- -D warnings
+
+      - name: Clippy (spike'lar, yalnızca uyarı)
+        if: hashFiles('spikes/*/Cargo.toml') != ''
+        continue-on-error: true
+        env:
+          RUSTFLAGS: ""
+        run: cargo clippy --workspace --all-targets --locked
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  release-draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, deny]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sürüm derlemesi
+        run: cargo build --release --locked -p notchglow
+      # İmzalama (S-09) CI gizli değişkenleriyle sonraki fazlarda eklenecek.
+      - name: Taslak sürüm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" target/release/notchglow.exe --draft --title "${{ github.ref_name }}" --notes "Taslak; yayından önce kullanıcı onayı gerekir."
