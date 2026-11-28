@@ -7,12 +7,18 @@
 //! - [`event_loop`]: `GetMessageW` döngüsü ve birleştirilmiş uyandırma (NF-04)
 //! - [`guard`]: WndProc için panik yalıtımı (NF-06)
 //! - [`single_instance`]: tek örnek kilidi
-//! - [`process`]: süreç CPU / bellek ölçümü (NF-01, NF-02)
+//! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
+//! - [`geom`]: piksel dikdörtgeni ve bölge şekli
+//! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
+//! - [`window`]: topmost, etkinleşmeyen yüzen pencere (N-01, N-08)
 
 pub mod dpi;
 pub mod event_loop;
+pub mod geom;
 pub mod guard;
+pub mod monitor;
 pub mod process;
 pub mod single_instance;
+pub mod window;
 
 mod wide;

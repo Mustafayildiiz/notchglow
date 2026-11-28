@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+//! Notch ve benzeri yüzen pencereler (N-01, N-06, N-08).
+//!
+//! [`PopupWindow`] topmost, etkinleşmeyen, görev çubuğunda görünmeyen ve yönlendirme
+//! yüzeyi olmayan (`WS_EX_NOREDIRECTIONBITMAP`, içerik DirectComposition'dan gelir) bir
+//! penceredir. Fare yalnızca pencere bölgesinde alınır (spike 03, N-08).
+//!
+//! **Yeniden giriş kuralı:** İşleyici pencere yordamının içinden çağrılır. `SetWindowRgn`,
+//! `SetWindowPos`, `ShowWindow` gibi çağrılar mesajları eşzamanlı gönderir; işleyici bunları
+//! doğrudan çağırmamalı, mesajı kuyruğa alıp hemen dönmelidir. İşleyici meşgulken gelen
+//! mesaj düşürülür (panik yerine).
+
+use std::cell::RefCell;
+use std::mem::size_of;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_OR,
+    SetWindowRgn,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
+    GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, RegisterClassW,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+use windows::core::PCWSTR;
+
+use crate::geom::{RectPx, RegionShape};
+use crate::guard::guarded;
+use crate::wide::wide;
+
+/// `WM_MOUSELEAVE` (windows crate'inde `Win32::UI::Controls` altında; özellik eklememek
+/// için sabit).
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
+/// Pencere tanıtıcısı. `Send` + `Copy`; yalnızca tanıtıcı değeri taşır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Hwnd(isize);
+
+impl Hwnd {
+    /// Ham tanıtıcı değeri (`ng-render` DComp hedefi için kullanır).
+    pub const fn raw(self) -> isize {
+        self.0
+    }
+}
+
+/// İşleyiciye iletilen pencere mesajları (pencereye göre piksel koordinatları).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowMsg {
+    MouseMove {
+        x: i32,
+        y: i32,
+    },
+    MouseLeave,
+    LButtonDown {
+        x: i32,
+        y: i32,
+    },
+    LButtonUp {
+        x: i32,
+        y: i32,
+    },
+    /// Pencerenin bulunduğu monitörün DPI'ı değişti; önerilen yeni dikdörtgenle.
+    DpiChanged {
+        dpi: u32,
+        suggested: RectPx,
+    },
+    DisplayChanged,
+    SettingChanged,
+}
+
+type Handler = Box<dyn FnMut(WindowMsg)>;
+
+struct Slot {
+    handler: RefCell<Handler>,
+    tracking: std::cell::Cell<bool>,
+}
+
+/// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
+pub struct PopupWindow {
+    hwnd: HWND,
+    // Pencere yordamı bu kutuya GWLP_USERDATA üzerinden erişir; pencere yok edilene kadar
+    // yaşamalıdır (Drop sırası: önce DestroyWindow, sonra kutu).
+    _slot: Box<Slot>,
+}
+
+impl PopupWindow {
+    /// Pencereyi gizli olarak oluşturur. `class` her pencere türü için ayrı bir addır.
+    pub fn new(
+        class: &str,
+        bounds: RectPx,
+        handler: impl FnMut(WindowMsg) + 'static,
+    ) -> windows::core::Result<Self> {
+        let slot = Box::new(Slot {
+            handler: RefCell::new(Box::new(handler)),
+            tracking: std::cell::Cell::new(false),
+        });
+        let class_w = wide(class);
+        // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
+        // WM_NCCREATE'te GWLP_USERDATA'ya yazılır ve kutu pencereden uzun yaşar.
+        unsafe {
+            let hinst = GetModuleHandleW(None)?;
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: hinst.into(),
+                lpszClassName: PCWSTR(class_w.as_ptr()),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                ..Default::default()
+            };
+            // Sınıf zaten kayıtlıysa 0 döner; CreateWindowExW yine çalışır.
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                PCWSTR(class_w.as_ptr()),
+                PCWSTR::null(),
+                WS_POPUP,
+                bounds.left,
+                bounds.top,
+                bounds.width(),
+                bounds.height(),
+                None,
+                None,
+                Some(hinst.into()),
+                Some(std::ptr::from_ref::<Slot>(&slot).cast()),
+            )?;
+            Ok(Self { hwnd, _slot: slot })
+        }
+    }
+
+    pub fn hwnd(&self) -> Hwnd {
+        Hwnd(self.hwnd.0 as isize)
+    }
+
+    /// Etkinleştirmeden gösterir.
+    pub fn show(&self) {
+        // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
+        let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+    }
+
+    pub fn hide(&self) {
+        // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
+        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+    }
+
+    /// Konum ve boyutu ayarlar, topmost sırasını korur.
+    pub fn set_bounds(&self, r: RectPx) -> windows::core::Result<()> {
+        // SAFETY: Pencere bu nesneye aittir; etkinleştirme yapılmaz.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                r.left,
+                r.top,
+                r.width(),
+                r.height(),
+                SWP_NOACTIVATE,
+            )
+        }
+    }
+
+    /// Topmost sırasını yeniden uygular (spike 03: başka bir topmost pencere üste çıkabilir).
+    pub fn reassert_topmost(&self) -> windows::core::Result<()> {
+        // SAFETY: Pencere bu nesneye aittir; konum ve boyut değişmez.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+    }
+
+    /// Fare isabet alanını şekle göre ayarlar (N-08). Bölge içeriği de sert kırpar; spike
+    /// 03'e göre çağıran şekle pay (kapalı +2, açık +8 DIP) ekler.
+    pub fn set_region(&self, shape: RegionShape) -> bool {
+        // SAFETY: Bölge tanıtıcıları burada oluşturulur. SetWindowRgn başarılıysa son
+        // bölgenin sahipliği sisteme geçer; diğer ara bölgeler silinir.
+        unsafe {
+            let rgn = build_region(shape);
+            if rgn.is_invalid() {
+                return false;
+            }
+            if SetWindowRgn(self.hwnd, Some(rgn), true) == 0 {
+                let _ = DeleteObject(rgn.into());
+                return false;
+            }
+            true
+        }
+    }
+}
+
+impl Drop for PopupWindow {
+    fn drop(&mut self) {
+        // SAFETY: Pencere bu iş parçacığında oluşturuldu; yok edilirken yordam hâlâ
+        // geçerli olan `_slot`'a erişebilir (alan sırası gereği sonra bırakılır).
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// Üst ve alt yarıçapı farklı yuvarlak dikdörtgen bölgesi.
+///
+/// # Safety
+/// GDI bölge çağrıları; dönen bölgenin sahibi çağırandır.
+unsafe fn build_region(s: RegionShape) -> HRGN {
+    let RectPx {
+        left,
+        top,
+        right,
+        bottom,
+    } = s.rect;
+    // CreateRoundRectRgn sağ/alt kenarı dışarıda bırakır; +1 ile tam kapsar.
+    let rr = |r: i32| {
+        let d = (2 * r.max(0)).max(1);
+        // SAFETY: Yalnızca tamsayı parametreli bölge oluşturma.
+        unsafe { CreateRoundRectRgn(left, top, right + 1, bottom + 1, d, d) }
+    };
+    if s.radius_top == s.radius_bottom {
+        return rr(s.radius_top);
+    }
+    let mid = top + (bottom - top) / 2;
+    // SAFETY: Bütün bölgeler burada oluşturulur; birleştirmeden sonra ara bölgeler silinir.
+    unsafe {
+        let upper = rr(s.radius_top);
+        let lower = rr(s.radius_bottom);
+        let top_half = CreateRectRgn(left, top, right, mid);
+        let bottom_half = CreateRectRgn(left, mid, right, bottom);
+        CombineRgn(Some(upper), Some(upper), Some(top_half), RGN_AND);
+        CombineRgn(Some(lower), Some(lower), Some(bottom_half), RGN_AND);
+        CombineRgn(Some(upper), Some(upper), Some(lower), RGN_OR);
+        let _ = DeleteObject(lower.into());
+        let _ = DeleteObject(top_half.into());
+        let _ = DeleteObject(bottom_half.into());
+        upper
+    }
+}
+
+fn point(lparam: LPARAM) -> (i32, i32) {
+    let v = lparam.0 as u32;
+    (
+        i32::from(v as u16 as i16),
+        i32::from((v >> 16) as u16 as i16),
+    )
+}
+
+/// # Safety
+/// Yalnızca pencere sınıfı yordamı olarak sistem tarafından çağrılır.
+unsafe fn slot_of(hwnd: HWND) -> Option<&'static Slot> {
+    // SAFETY: GWLP_USERDATA yalnızca WM_NCCREATE'te bu modülün `Slot` işaretçisiyle
+    // doldurulur ve WM_NCDESTROY'da sıfırlanır; kutu pencereden uzun yaşar.
+    unsafe {
+        let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Slot;
+        p.as_ref()
+    }
+}
+
+fn dispatch(slot: &Slot, msg: WindowMsg) {
+    if let Ok(mut h) = slot.handler.try_borrow_mut() {
+        h(msg);
+    }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    guarded(hwnd, msg, wparam, lparam, || {
+        if msg == WM_NCCREATE {
+            // SAFETY: WM_NCCREATE'te lparam geçerli bir CREATESTRUCTW'yi gösterir;
+            // lpCreateParams `PopupWindow::new`'un verdiği `Slot` işaretçisidir.
+            unsafe {
+                let cs = &*(lparam.0 as *const CREATESTRUCTW);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, cs.lpCreateParams as isize);
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+        }
+        if msg == WM_NCDESTROY {
+            // SAFETY: Pencere yok ediliyor; işaretçi bundan sonra kullanılmaz.
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+        }
+        // SAFETY: Bu yordam yalnızca PopupWindow sınıfları için kayıtlıdır.
+        let slot = unsafe { slot_of(hwnd) };
+        if let Some(slot) = slot {
+            match msg {
+                WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+                WM_MOUSEMOVE => {
+                    if !slot.tracking.get() {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        // SAFETY: Yapı yerel ve doğru boyutla başlatıldı.
+                        if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
+                            slot.tracking.set(true);
+                        }
+                    }
+                    let (x, y) = point(lparam);
+                    dispatch(slot, WindowMsg::MouseMove { x, y });
+                    return LRESULT(0);
+                }
+                WM_MOUSELEAVE => {
+                    slot.tracking.set(false);
+                    dispatch(slot, WindowMsg::MouseLeave);
+                    return LRESULT(0);
+                }
+                WM_LBUTTONDOWN => {
+                    let (x, y) = point(lparam);
+                    dispatch(slot, WindowMsg::LButtonDown { x, y });
+                    return LRESULT(0);
+                }
+                WM_LBUTTONUP => {
+                    let (x, y) = point(lparam);
+                    dispatch(slot, WindowMsg::LButtonUp { x, y });
+                    return LRESULT(0);
+                }
+                WM_DPICHANGED => {
+                    // SAFETY: WM_DPICHANGED'de lparam önerilen RECT'i gösterir.
+                    let r = unsafe { *(lparam.0 as *const RECT) };
+                    let dpi = (wparam.0 & 0xFFFF) as u32;
+                    dispatch(
+                        slot,
+                        WindowMsg::DpiChanged {
+                            dpi,
+                            suggested: RectPx::new(r.left, r.top, r.right, r.bottom),
+                        },
+                    );
+                    return LRESULT(0);
+                }
+                WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
+                WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
+                _ => {}
+            }
+        }
+        // SAFETY: Parametreler değiştirilmeden varsayılan yordama iletilir.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lparam_point_is_signed() {
+        // Çoklu monitörde negatif koordinat: x = -5, y = 7.
+        let lp = LPARAM(((7u32 << 16) | (-5i16 as u16 as u32)) as isize);
+        assert_eq!(point(lp), (-5, 7));
+    }
+
+    #[test]
+    fn window_and_region_roundtrip() {
+        let w = PopupWindow::new(
+            "NgPopupTest",
+            RectPx::new(-2000, -2000, -1800, -1900),
+            |_| {},
+        )
+        .expect("pencere");
+        assert!(w.set_region(RegionShape {
+            rect: RectPx::new(0, 0, 200, 40),
+            radius_top: 0,
+            radius_bottom: 18,
+        }));
+        assert!(w.set_region(RegionShape {
+            rect: RectPx::new(0, 0, 200, 40),
+            radius_top: 20,
+            radius_bottom: 20,
+        }));
+        w.reassert_topmost().expect("topmost");
+    }
+}
