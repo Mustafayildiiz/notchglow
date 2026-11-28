@@ -1,0 +1,49 @@
+# ADR 0010: Gölge ve parıltı, tıklama geçiren ayrı bir efekt penceresinde
+
+- **Tarih:** 2026-11-28
+- **Durum:** Kabul edildi
+- **İlgili:** N-08, V-01, X-01, NF-01, NF-02; spike 03 (pencere bölgesi kararını tamamlar)
+
+## Bağlam
+Spike 03'te tıklamayı geçirmek için pencere bölgesi (`SetWindowRgn`) seçildi. Bölge, şeklin yalnızca 2 DIP (kapalı) veya 8 DIP (açık) dışına kadar uzanıyor. Ama bölge yalnızca fareyi değil, DWM'nin çizdiği içeriği de sert kırpıyor.
+
+Figma'daki kapalı notch bileşenlerinde ölçülen efektler (23 bileşen):
+
+| Efekt | Değer | Şeklin dışına taşma |
+| --- | --- | --- |
+| Dış gölge | yarıçap 24, y +8, %28 | yanlara ~24 DIP, aşağı ~32 DIP |
+| Parıltı katmanı (X-01) | 190×34 dolgu + LAYER_BLUR 22 | ~22 DIP |
+| İç gölge (kenar ışığı) | yarıçap 2 | yok |
+
+Bölge bu efektleri keser. Bölgeyi genişletmek de olmaz: o zaman notch'un çevresindeki boş alan tıklamaları yutar (N-08). Spike 03'e göre `HTTRANSPARENT` tıklamayı başka bir sürece geçirmiyor.
+
+## Seçenekler
+1. **Efektler ayrı bir pencerede (önerilen).**
+   - Pencere stili: `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP`, topmost, notch penceresinin hemen altında.
+   - Bölge yok; içerik kendi DComp hedefinden gelir.
+2. **Taşan efektleri kırp veya bırak.** Görsel sapma olur; Figma karşılaştırması (Faz 1 kapısı) zayıflar.
+
+## Doğrulama (2026-11-28, `notchglow.exe`)
+- Nötr arka planla yakalandı: gölge çiziliyor ve bölge payının dışına taşıyor.
+- Tıklama denemesi, başka bir süreçteki pencere alttayken yapıldı:
+  - Gölge alanına (hapın 25 px altı) yapılan tıklama alttaki pencereye geçti (1/1).
+  - Hapın kendisine yapılan tıklama geçmedi (0/1); notch aldı ve açıldı.
+- Ölçüm (4 aç/kapadan sonra boşta, kırpma sonrası):
+  - CPU %0,000
+  - Görev Yöneticisi "Bellek" 0,90 MB
+  - Commit 38,2 MB (+13 MB): ikinci swapchain ve D2D efekt kaynakları. Bu RAM değil, sayfa dosyası karşılığı; NF-02 ölçütü değil (ADR 0004) ama raporlanır.
+
+## Karar
+- Seçenek 1 kabul edildi.
+- **Pencere API'si:** `ng_platform::window::PopupWindow::new_click_through` ve `place_below`.
+- **Çizim:**
+  - Gölge: `ng_render::Painter::drop_shadow`. D2D Shadow efekti kullanılır; σ = Figma yarıçapı / 2.
+  - Parıltı: `glow` (Gauss bulanıklığı).
+  - Gölge saydam dolgunun arkasında görünmez (Figma varsayılanı); bu yüzden şeklin içi `cut_out` ile silinir.
+- **Pencere payı:** efekt penceresi notch penceresinden yanlara ve aşağıya 40 DIP büyüktür.
+- **Animasyon sırasında:** gölge animasyon başında temizlenir ve yerleşince hedef şekle göre yeniden çizilir. Gölgenin şekille birlikte akması (DComp opaklık/ölçek animasyonu) adım 3'te ele alınır; o zamana kadar bu kabul edilen bir görsel sapmadır.
+- **Fare:** fare yalnızca notch penceresinin bölgesinde alınır; spike 03 kararı değişmez.
+
+## Sonuçlar
+- Notch başına iki pencere ve iki swapchain var. Boşta CPU ve Görev Yöneticisi belleği değişmiyor; commit artıyor.
+- N-05 "her monitörde ayrı notch" kipinde pencere sayısı iki katına çıkar. Adım 3'te ölçülür.
