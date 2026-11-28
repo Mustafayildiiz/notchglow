@@ -47,5 +47,32 @@ Gren dokusu private WS'e ~1,5 MB ekliyor (spike 01 düz dolguya göre). Animasyo
    - Belgelenmemiş `SetWindowCompositionAttribute` (ACCENT_ENABLE_ACRYLICBLURBEHIND) değişmez kural gereği **kullanılmaz**.
 4. **Yedek görünüm (ton + gren) hazır** ve NF-01 bütçesini aşmıyor.
 
+## 02b: Windows.UI.Composition (kullanıcı onayıyla mini spike)
+- **Kod:** `spikes/02b-winrt-arka-plan/`
+- **Görüntüler:** `docs/gorsel/spike02b-winrt-acik.png`, `docs/gorsel/spike02b-winrt-kapali.png`
+
+**Ne denendi:**
+- Aynı `WS_EX_NOREDIRECTIONBITMAP | TOPMOST | NOACTIVATE` popup pencere kullanıldı.
+- WinRT tarafı: `CreateDispatcherQueueController`, `Compositor`, `ICompositorDesktopInterop::CreateDesktopWindowTarget(hwnd, topmost = false)`.
+- Görsel ağaç: `ContainerVisual`. Kırpma için `CompositionRoundedRectangleGeometry` + `CreateGeometricClipWithGeometry`. İçinde iki `SpriteVisual`: `CreateHostBackdropBrush` ve ton (A = 90/255).
+- Aynı HWND'ye ayrıca DComp `CreateTargetForHwnd(hwnd, topmost = true)` ile D2D içerik katmanı (beyaz nokta) eklendi.
+- `DWMWA_USE_HOSTBACKDROPBRUSH = TRUE` (belgelenmiş DWM özniteliği, Windows 11) verildi.
+
+**Sonuç:**
+- **Bulanıklık çalışıyor:** etkin OLMAYAN pencerede masaüstü bulanık görünüyor.
+  - `DWMWA_USE_HOSTBACKDROPBRUSH` verilmezse fırça siyah çiziyor.
+- **Şekil doğru:** kapalı hap (17 DIP) ve açık panel (28 DIP), yumuşak kenarlı (geometrik clip).
+- **İki API aynı HWND'de birlikte çalışıyor:** WinRT arka plan hedefi altta, DComp içerik hedefi üstte.
+- **Bulanıklık miktarı sistem tarafından sabit.** V-06'daki "bulanıklık yoğunluğu" ancak ton/opaklık karışımıyla ayarlanabilir.
+
+| Durum | CPU % | Döngü/s | WS MB | Private WS MB | Commit MB |
+| --- | --- | --- | --- | --- | --- |
+| Yalnızca WinRT kompozitör + HostBackdrop (D3D yok), boşta 30 s | 0,003 | 77 K | 11,3 | **1,2** | **1,8** |
+| WinRT arka plan + DComp/D2D içerik katmanı, boşta 30 s | 0,003 | 63 K | 37,7 | 15,7 | 24,9 |
+
+**Bellek bulgusu:** bulanık cam arka planın maliyeti ~1 MB. Bellek bütçesinin neredeyse tamamı süreç içindeki D3D11 cihazından (GPU sürücüsü) geliyor.
+- **ÖNERİ (Faz 1 araştırması):** şekiller, animasyonlar ve arka plan D3D gerektirmeyen kompozitörle yapılabilir; D3D/D2D yalnızca metin ve görsel çizilirken tutulabilir. Bu, NF-02 için kırpmadan daha kalıcı bir çözüm olabilir.
+- Bu öneri SRS'teki çizim yığını kararını etkiler ve ayrıca onay gerektirir.
+
 ## Karar
 Kullanıcıya soruldu; yanıt bu bölüme ve ADR'ye işlenecek.
