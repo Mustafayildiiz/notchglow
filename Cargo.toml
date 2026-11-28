@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/notchglow", "tools/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/Mustafayildiiz/notchglow"
+publish = false
+
+[workspace.dependencies]
+ng-core = { path = "crates/ng-core" }
+ng-platform = { path = "crates/ng-platform" }
+windows = "0.62"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+fluent-bundle = "0.16"
+unic-langid = { version = "0.9", features = ["macros"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# Her unsafe blokta // SAFETY: açıklaması zorunlu.
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# NF-06: ModuleHost ve WndProc catch_unwind kullanır; panic = "abort" yasaktır (ADR 0003).
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
