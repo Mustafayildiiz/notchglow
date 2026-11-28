@@ -23,4 +23,7 @@ pub mod timer;
 
 pub use event::{Event, EventBus, EventSender, Waker};
 pub use module::{Ctx, Module, ModuleError, ModuleHost, ModuleId, ModuleState};
-pub use present::{ImageHandle, PriorityClass, PriorityItem, Progress, ViewState};
+pub use present::{
+    Command, Detail, ImageHandle, MediaCommand, MediaDetail, PlayStatus, PriorityClass,
+    PriorityItem, Progress, SessionItem, ViewState,
+};
