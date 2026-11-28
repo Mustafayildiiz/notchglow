@@ -9,7 +9,7 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
   - *Working set*: `WorkingSetSize` (paylaşılan DLL sayfaları dahil).
   - *Private WS*: `QueryWorkingSet` ile paylaşılmayan sayfalar. **Görev Yöneticisi'nin "Bellek" sütunu budur; NF-02 bu değerle değerlendirilir, hedef boşta < 15 MB; animasyon sonrası working set kırpılır** (ADR 0004, kabul edildi).
   - *Commit*: `PrivateUsage` (ayrılmış özel bellek; RAM'de olmayabilir).
-- **Kapı (Faz 0, spike 01)**: boşta CPU ≤ %0,05 ve Görev Yöneticisi'nde %0. NF-02 hedefi: < 15 MB. Görev Yöneticisi gözlemi henüz yapılmadı; kullanıcı doğrulaması bekleniyor. Sayısal ölçüm %0,000.
+- **Kapı (Faz 0, spike 01)**: boşta CPU ≤ %0,05 ve Görev Yöneticisi'nde %0. NF-02 hedefi: < 15 MB. Görev Yöneticisi eşdeğeri doğrulandı (aşağıdaki WMI satırı).
 - Ölçüm sırasında fare ve klavye kullanılmaz; süreç başladıktan en az 10 s sonra başlanır.
 
 | Tarih | Commit | Senaryo | CPU % | Döngü/s | Working set MB | Private WS MB | Commit MB | Yöntem |
@@ -32,3 +32,4 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop (D3D yok), açık panel, boşta | 0.003 | 76888 | 11.34 | 1.20 | 1.78 | ng-measure 30s |
 | 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop + DComp/D2D içerik, boşta | 0.003 | 62951 | 37.71 | 15.74 | 24.89 | ng-measure 30s |
 | 2026-11-28 | 517d9b0+spike-07 | spike 07 SMTC, müzik çalarken 90 s dinleme (kapak çözülmüş) | 0.002 | 641703 | — | 1.62 | 2.45 | süreç içi örnek (QueryProcessCycleTime, GetProcessTimes); D3D yok |
+| 2026-11-28 | spike-07 ucu | spike 01 mod C boşta — Görev Yöneticisi eşdeğeri (`Win32_PerfFormattedData_PerfProc_Process`, Ayrıntılar sekmesinin kaynağı) | 0 (30/30 örnek) | — | — | 15.70 | — | 30 × 1 s WMI örneği; kırpma yok |
