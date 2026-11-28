@@ -107,7 +107,6 @@ struct Notch {
     sensor: Option<HWND>,
     scale: f64,
     win_w: f64,
-    win_h: f64,
     origin: (i32, i32), // pencerenin ekran konumu (px)
     dcomp: IDCompositionDevice,
     _target: IDCompositionTarget,
@@ -599,7 +598,7 @@ fn create_notch(hit: Hit, g: &Geometry) -> Result<Notch> {
             sensor,
             scale: g.scale,
             win_w,
-            win_h,
+
             origin: (g.x, g.y),
             dcomp,
             _target: target,
@@ -831,7 +830,7 @@ fn auto_test(hit: Hit) -> Result<()> {
     let far = (g.x + g.w / 2, g.y + g.h + px(30.0)); // pencerenin altında (yardımcı üzerinde)
 
     let mut rows = Vec::new();
-    let mut run_case = |c: Case, rows: &mut Vec<String>| {
+    let run_case = |c: Case, rows: &mut Vec<String>| {
         while rx.try_recv().is_ok() {}
         let before = with(|n| n.clicks).unwrap_or(0);
         let wfp = who(c.pt.0, c.pt.1, hwnd, sensor, "hedef");

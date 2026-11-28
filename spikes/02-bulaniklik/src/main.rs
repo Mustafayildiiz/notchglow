@@ -26,8 +26,8 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_NONE,
     D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-    D2D1_EXTEND_MODE_WRAP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT,
-    D2D1CreateFactory, ID2D1Brush, ID2D1DeviceContext, ID2D1Factory1,
+    D2D1_EXTEND_MODE_WRAP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT, D2D1CreateFactory,
+    ID2D1Brush, ID2D1DeviceContext, ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -45,8 +45,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, DXGI_PRESENT,
+    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGIFactory6,
     IDXGISurface,
 };
@@ -106,7 +106,13 @@ unsafe extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         unsafe {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            let colors = [0x0000_33E6u32, 0x00E6_9900, 0x0033_CC33, 0x00F0_F0F0, 0x0022_2222];
+            let colors = [
+                0x0000_33E6u32,
+                0x00E6_9900,
+                0x0033_CC33,
+                0x00F0_F0F0,
+                0x0022_2222,
+            ];
             let mut x = 0;
             let mut i = 0;
             while x < ps.rcPaint.right + 16 {
@@ -159,7 +165,15 @@ fn run_pattern(x: i32, y: i32, w: i32, h: i32) -> Result<()> {
             None,
         )?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
         println!("PATTERN_READY");
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -197,7 +211,11 @@ fn geo() -> Result<Geo> {
 }
 
 /// Bulanıklık penceresini kurar; dönen nesneler pencere yaşadıkça tutulmalıdır.
-fn create(way: Way, shape: (f64, f64, f64), g: &Geo) -> Result<(HWND, Vec<windows::core::IUnknown>)> {
+fn create(
+    way: Way,
+    shape: (f64, f64, f64),
+    g: &Geo,
+) -> Result<(HWND, Vec<windows::core::IUnknown>)> {
     let s = g.scale;
     let pw = (shape.0 * s).round() as i32;
     let ph = (shape.1 * s).round() as i32;
@@ -316,8 +334,9 @@ fn create(way: Way, shape: (f64, f64, f64), g: &Geo) -> Result<(HWND, Vec<window
             None,
         )?;
         let d2f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let ctx: ID2D1DeviceContext =
-            d2f.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+        let ctx: ID2D1DeviceContext = d2f
+            .CreateDevice(&dxgi)?
+            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         let dpi = (96.0 * s) as f32;
         let surface: IDXGISurface = swap.GetBuffer(0)?;
         let bmp = ctx.CreateBitmapFromDxgiSurface(
@@ -440,7 +459,15 @@ fn create(way: Way, shape: (f64, f64, f64), g: &Geo) -> Result<(HWND, Vec<window
         target.SetRoot(&visual)?;
         dcomp.Commit()?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
         if active {
             // Yalnızca tanı için: pencere etkinleşince Acrylic görünüyor mu?
             let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
@@ -486,7 +513,10 @@ fn pump_for(ms: u64) {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--pattern") {
-        let n: Vec<i32> = args[1..5].iter().map(|a| a.parse().expect("sayı")).collect();
+        let n: Vec<i32> = args[1..5]
+            .iter()
+            .map(|a| a.parse().expect("sayı"))
+            .collect();
         return run_pattern(n[0], n[1], n[2], n[3]);
     }
     let mut way = Way::Backdrop;
@@ -519,7 +549,10 @@ fn main() -> Result<()> {
     let g = geo()?;
     let Some(out) = auto else {
         let (_hwnd, _keep) = create(way, shape, &g)?;
-        eprintln!("spike 02: {way:?}, PID {} (Ctrl+C ile çık)", std::process::id());
+        eprintln!(
+            "spike 02: {way:?}, PID {} (Ctrl+C ile çık)",
+            std::process::id()
+        );
         pump();
         return Ok(());
     };
@@ -532,7 +565,13 @@ fn main() -> Result<()> {
     let cap_y = g.mon_y;
     let exe = std::env::current_exe().expect("exe");
     let mut pat = Command::new(exe)
-        .args(["--pattern", &cap_x.to_string(), &cap_y.to_string(), &cap_w.to_string(), &cap_h.to_string()])
+        .args([
+            "--pattern",
+            &cap_x.to_string(),
+            &cap_y.to_string(),
+            &cap_w.to_string(),
+            &cap_h.to_string(),
+        ])
         .stdout(Stdio::piped())
         .spawn()
         .expect("desen süreci");
@@ -546,9 +585,12 @@ fn main() -> Result<()> {
     if std::env::var_os("NG_ACTIVATE").is_some() {
         // Tanı: pencereye gerçek bir tıklama ile odak ver, imleci geri koy.
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
+            INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT,
+            SendInput,
         };
-        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect, SetCursorPos};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, GetForegroundWindow, GetWindowRect, SetCursorPos,
+        };
         // SAFETY: İmleç ve sentetik tıklama; yapılar yerel.
         unsafe {
             let mut saved = POINT::default();
@@ -556,18 +598,45 @@ fn main() -> Result<()> {
             let mut r = RECT::default();
             let _ = GetWindowRect(hwnd, &mut r);
             let _ = SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-            let mk = |f| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: f, ..Default::default() } } };
-            SendInput(&[mk(MOUSEEVENTF_LEFTDOWN), mk(MOUSEEVENTF_LEFTUP)], size_of::<INPUT>() as i32);
+            let mk = |f| INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dwFlags: f,
+                        ..Default::default()
+                    },
+                },
+            };
+            SendInput(
+                &[mk(MOUSEEVENTF_LEFTDOWN), mk(MOUSEEVENTF_LEFTUP)],
+                size_of::<INPUT>() as i32,
+            );
             pump_for(300);
             let _ = SetCursorPos(saved.x, saved.y);
-            eprintln!("ön plan bizim pencere mi: {}", GetForegroundWindow() == hwnd);
+            eprintln!(
+                "ön plan bizim pencere mi: {}",
+                GetForegroundWindow() == hwnd
+            );
         }
     }
     pump_for(1500);
     let _ = Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/gorsel/yakala.ps1"])
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/gorsel/yakala.ps1",
+        ])
         .args(["-X", &cap_x.to_string(), "-Y", &cap_y.to_string()])
-        .args(["-W", &cap_w.to_string(), "-H", &cap_h.to_string(), "-Out", &out])
+        .args([
+            "-W",
+            &cap_w.to_string(),
+            "-H",
+            &cap_h.to_string(),
+            "-Out",
+            &out,
+        ])
         .status();
     println!("PID {}", std::process::id());
     pump_for(2000);

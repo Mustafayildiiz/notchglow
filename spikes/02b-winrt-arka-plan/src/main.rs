@@ -14,7 +14,6 @@
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use windows_numerics::{Vector2, Vector3};
 use windows::System::DispatcherQueueController;
 use windows::UI::Color;
 use windows::UI::Composition::Compositor;
@@ -37,8 +36,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, DXGI_PRESENT,
+    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGIFactory6,
     IDXGISurface,
 };
@@ -63,6 +62,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_POPUP,
 };
 use windows::core::{IUnknown, Interface, PCWSTR, Result, w};
+use windows_numerics::{Vector2, Vector3};
 
 const CLOSED: (f64, f64, f64) = (190.0, 34.0, 17.0);
 const OPEN: (f64, f64, f64) = (420.0, 168.0, 28.0);
@@ -84,11 +84,26 @@ unsafe extern "system" fn pattern_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         unsafe {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
-            let colors = [0x0000_33E6u32, 0x00E6_9900, 0x0033_CC33, 0x00F0_F0F0, 0x0022_2222];
+            let colors = [
+                0x0000_33E6u32,
+                0x00E6_9900,
+                0x0033_CC33,
+                0x00F0_F0F0,
+                0x0022_2222,
+            ];
             let (mut x, mut i) = (0, 0);
             while x < ps.rcPaint.right + 16 {
                 let br = CreateSolidBrush(COLORREF(colors[i % colors.len()]));
-                FillRect(hdc, &RECT { left: x, top: 0, right: x + 16, bottom: 4000 }, br);
+                FillRect(
+                    hdc,
+                    &RECT {
+                        left: x,
+                        top: 0,
+                        right: x + 16,
+                        bottom: 4000,
+                    },
+                    br,
+                );
                 let _ = DeleteObject(br.into());
                 x += 16;
                 i += 1;
@@ -127,7 +142,15 @@ fn run_pattern(x: i32, y: i32, w: i32, h: i32) -> Result<()> {
             None,
         )?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
         println!("PATTERN_READY");
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
@@ -148,7 +171,10 @@ fn geo() -> Result<Geo> {
     // SAFETY: Monitör sorguları; çıkış yapıları yerel.
     unsafe {
         let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         let _ = GetMonitorInfoW(mon, &mut mi);
         let (mut dx, mut dy) = (96u32, 96u32);
         GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy)?;
@@ -167,7 +193,8 @@ fn dcomp_layer(hwnd: HWND, pw: i32, ph: i32) -> Result<Vec<IUnknown>> {
     // SAFETY: COM nesneleri bu iş parçacığında oluşturulur ve döndürülen listede yaşar.
     unsafe {
         let f6: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
-        let adapter: IDXGIAdapter = f6.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)?;
+        let adapter: IDXGIAdapter =
+            f6.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)?;
         let mut d3d: Option<ID3D11Device> = None;
         D3D11CreateDevice(
             &adapter,
@@ -189,7 +216,10 @@ fn dcomp_layer(hwnd: HWND, pw: i32, ph: i32) -> Result<Vec<IUnknown>> {
                 Width: pw as u32,
                 Height: ph as u32,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
                 Scaling: DXGI_SCALING_STRETCH,
@@ -200,7 +230,9 @@ fn dcomp_layer(hwnd: HWND, pw: i32, ph: i32) -> Result<Vec<IUnknown>> {
             None,
         )?;
         let d2f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let ctx = d2f.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+        let ctx = d2f
+            .CreateDevice(&dxgi)?
+            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         let surface: IDXGISurface = swap.GetBuffer(0)?;
         let bmp = ctx.CreateBitmapFromDxgiSurface(
             &surface,
@@ -216,12 +248,23 @@ fn dcomp_layer(hwnd: HWND, pw: i32, ph: i32) -> Result<Vec<IUnknown>> {
             }),
         )?;
         ctx.SetTarget(&bmp);
-        let white = ctx.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, None)?;
+        let white = ctx.CreateSolidColorBrush(
+            &D2D1_COLOR_F {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
+            None,
+        )?;
         ctx.BeginDraw();
         ctx.Clear(Some(&D2D1_COLOR_F::default()));
         ctx.FillEllipse(
             &D2D1_ELLIPSE {
-                point: Vector2 { X: pw as f32 / 2.0, Y: ph as f32 / 2.0 },
+                point: Vector2 {
+                    X: pw as f32 / 2.0,
+                    Y: ph as f32 / 2.0,
+                },
                 radiusX: 8.0,
                 radiusY: 8.0,
             },
@@ -235,7 +278,14 @@ fn dcomp_layer(hwnd: HWND, pw: i32, ph: i32) -> Result<Vec<IUnknown>> {
         visual.SetContent(&swap)?;
         target.SetRoot(&visual)?;
         dcomp.Commit()?;
-        Ok(vec![d3d.cast()?, swap.cast()?, ctx.cast()?, dcomp.cast()?, target.cast()?, visual.cast()?])
+        Ok(vec![
+            d3d.cast()?,
+            swap.cast()?,
+            ctx.cast()?,
+            dcomp.cast()?,
+            target.cast()?,
+            visual.cast()?,
+        ])
     }
 }
 
@@ -296,20 +346,41 @@ fn create(shape: (f64, f64, f64), with_dcomp: bool, g: &Geo) -> Result<Keep> {
         let target = interop.CreateDesktopWindowTarget(hwnd, false)?;
 
         let root = compositor.CreateContainerVisual()?;
-        root.SetSize(Vector2 { X: pw as f32, Y: ph as f32 })?;
+        root.SetSize(Vector2 {
+            X: pw as f32,
+            Y: ph as f32,
+        })?;
         let geom = compositor.CreateRoundedRectangleGeometry()?;
-        geom.SetSize(Vector2 { X: pw as f32, Y: ph as f32 })?;
+        geom.SetSize(Vector2 {
+            X: pw as f32,
+            Y: ph as f32,
+        })?;
         let r = (shape.2 * s) as f32;
         geom.SetCornerRadius(Vector2 { X: r, Y: r })?;
         root.SetClip(&compositor.CreateGeometricClipWithGeometry(&geom)?)?;
 
         let backdrop = compositor.CreateSpriteVisual()?;
-        backdrop.SetSize(Vector2 { X: pw as f32, Y: ph as f32 })?;
+        backdrop.SetSize(Vector2 {
+            X: pw as f32,
+            Y: ph as f32,
+        })?;
         backdrop.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
         let tint = compositor.CreateSpriteVisual()?;
-        tint.SetSize(Vector2 { X: pw as f32, Y: ph as f32 })?;
-        tint.SetBrush(&compositor.CreateColorBrushWithColor(Color { A: 90, R: 12, G: 12, B: 16 })?)?;
-        tint.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
+        tint.SetSize(Vector2 {
+            X: pw as f32,
+            Y: ph as f32,
+        })?;
+        tint.SetBrush(&compositor.CreateColorBrushWithColor(Color {
+            A: 90,
+            R: 12,
+            G: 12,
+            B: 16,
+        })?)?;
+        tint.SetOffset(Vector3 {
+            X: 0.0,
+            Y: 0.0,
+            Z: 0.0,
+        })?;
         let children = root.Children()?;
         children.InsertAtTop(&backdrop)?;
         children.InsertAtTop(&tint)?;
@@ -320,8 +391,20 @@ fn create(shape: (f64, f64, f64), with_dcomp: bool, g: &Geo) -> Result<Keep> {
             rest.extend(dcomp_layer(hwnd, pw, ph)?);
         }
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        Ok(Keep { _dq: dq, _compositor: compositor, _rest: rest })
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        Ok(Keep {
+            _dq: dq,
+            _compositor: compositor,
+            _rest: rest,
+        })
     }
 }
 
@@ -342,14 +425,23 @@ fn pump_for(ms: u64) {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--pattern") {
-        let n: Vec<i32> = args[1..5].iter().map(|a| a.parse().expect("sayı")).collect();
+        let n: Vec<i32> = args[1..5]
+            .iter()
+            .map(|a| a.parse().expect("sayı"))
+            .collect();
         return run_pattern(n[0], n[1], n[2], n[3]);
     }
     let (mut shape, mut with_dcomp, mut auto) = (OPEN, false, None::<String>);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--size" => shape = if it.next().map(String::as_str) == Some("closed") { CLOSED } else { OPEN },
+            "--size" => {
+                shape = if it.next().map(String::as_str) == Some("closed") {
+                    CLOSED
+                } else {
+                    OPEN
+                }
+            }
             "--with-dcomp" => with_dcomp = true,
             "--auto" => auto = it.next().cloned(),
             _ => panic!("bilinmeyen argüman {a}"),
@@ -377,7 +469,13 @@ fn main() -> Result<()> {
     let cap_x = g.mon_x + (g.mon_w - cap_w) / 2;
     let cap_y = g.mon_y;
     let mut pat = Command::new(std::env::current_exe().expect("exe"))
-        .args(["--pattern", &cap_x.to_string(), &cap_y.to_string(), &cap_w.to_string(), &cap_h.to_string()])
+        .args([
+            "--pattern",
+            &cap_x.to_string(),
+            &cap_y.to_string(),
+            &cap_w.to_string(),
+            &cap_h.to_string(),
+        ])
         .stdout(Stdio::piped())
         .spawn()
         .expect("desen süreci");
@@ -389,9 +487,22 @@ fn main() -> Result<()> {
     let _keep = create(shape, with_dcomp, &g)?;
     pump_for(1500);
     let _ = Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/gorsel/yakala.ps1"])
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/gorsel/yakala.ps1",
+        ])
         .args(["-X", &cap_x.to_string(), "-Y", &cap_y.to_string()])
-        .args(["-W", &cap_w.to_string(), "-H", &cap_h.to_string(), "-Out", &out])
+        .args([
+            "-W",
+            &cap_w.to_string(),
+            "-H",
+            &cap_h.to_string(),
+            "-Out",
+            &out,
+        ])
         .status();
     let _ = pat.kill();
     Ok(())

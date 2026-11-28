@@ -34,7 +34,11 @@ fn status_name(s: UserNotificationListenerAccessStatus) -> &'static str {
 fn report<T>(step: &str, r: &windows::core::Result<T>) {
     match r {
         Ok(_) => println!("| {step} | başarılı | |"),
-        Err(e) => println!("| {step} | HATA | 0x{:08X} {} |", e.code().0 as u32, e.message()),
+        Err(e) => println!(
+            "| {step} | HATA | 0x{:08X} {} |",
+            e.code().0 as u32,
+            e.message()
+        ),
     }
 }
 
@@ -51,7 +55,11 @@ fn main() {
     let rc = unsafe { GetCurrentPackageFullName(&mut len, None) };
     println!(
         "| 0. Paket kimliği | {} | GetCurrentPackageFullName = {} |",
-        if rc == APPMODEL_ERROR_NO_PACKAGE { "yok" } else { "var" },
+        if rc == APPMODEL_ERROR_NO_PACKAGE {
+            "yok"
+        } else {
+            "var"
+        },
         rc.0
     );
 
@@ -84,9 +92,10 @@ fn main() {
         println!("| 4a. Bildirim sayısı (içerik okunmadı) | {count} | |");
     }
 
-    let handler = TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(
-        |_, _| Ok(()),
-    );
+    let handler =
+        TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(
+            |_, _| Ok(()),
+        );
     let reg = listener.NotificationChanged(&handler);
     report("5. NotificationChanged olay kaydı", &reg);
     if let Ok(token) = reg {
