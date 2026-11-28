@@ -8,12 +8,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
 | N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`) |
 | N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md) |
-| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008) |
-| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` (varsayılan Aktif monitör, kullanıcı kararı 2026-11-28) |
+| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (büyü-sonra-aç 250 ms, kapanma 300 ms, kısa genişleme 2 s / kuyruk 1,5 s; 16 test) |
+| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` (varsayılan Aktif monitör, kullanıcı kararı 2026-11-28); ng-notch `placement::monitors_for` |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
-| N-07 | O | 1 | planlandı |  |
+| N-07 | O | 1 | yapılıyor | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok) |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
-| N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir) |
+| N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
 | M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
 | M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
@@ -91,8 +91,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-07 | O | 3 | planlandı |  |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
-| N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı) |
-| N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module` |
+| N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi) |
+| N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
 | M-07 | O | 1 | planlandı |  |
 | M-08 | O | 1 | planlandı |  |
 | T-08 | Z | 5 | planlandı |  |
