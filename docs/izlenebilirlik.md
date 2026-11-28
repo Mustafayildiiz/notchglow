@@ -40,7 +40,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-02 | Z | 1 | yapılıyor | crates/ng-theme: `Shape` (varsayılan Yüzen Ada), `tokens::shape::*`; test `shape_sizes` |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
-| V-05 | Z | 1 | yapılıyor | spike 02/02b, ADR 0006; `tokens::fx::{GLASS, GRAIN}`, `tokens::effect::BLUR` |
+| V-05 | Z | 1 | yapılıyor | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5 |
 | C-01 | Z | 3 | planlandı |  |
 | C-02 | Z | 3 | planlandı |  |
 | C-03 | O | 3 | planlandı |  |
