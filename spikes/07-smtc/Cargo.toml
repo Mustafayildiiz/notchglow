@@ -1,0 +1,29 @@
+[package]
+name = "spike-07-smtc"
+description = "Spike 07: SMTC oturumları, kapak ve olay güdümlü medya bilgisi (M-01, M-02, M-05)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-platform.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_UI_Shell",
+]
+
+[lints]
+workspace = true

@@ -31,3 +31,4 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-28 | a4e2d4c+spike-02 | spike 02 DComp Gauss (açık panel), boşta | 0.000 | 72403 | 35.38 | 15.38 | 24.46 | ng-measure 20s |
 | 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop (D3D yok), açık panel, boşta | 0.003 | 76888 | 11.34 | 1.20 | 1.78 | ng-measure 30s |
 | 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop + DComp/D2D içerik, boşta | 0.003 | 62951 | 37.71 | 15.74 | 24.89 | ng-measure 30s |
+| 2026-11-28 | 517d9b0+spike-07 | spike 07 SMTC, müzik çalarken 90 s dinleme (kapak çözülmüş) | 0.002 | 641703 | — | 1.62 | 2.45 | süreç içi örnek (QueryProcessCycleTime, GetProcessTimes); D3D yok |
