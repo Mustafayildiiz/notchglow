@@ -114,6 +114,7 @@ impl Shell {
         waker: HwndWaker,
         debug_toggles: u32,
         simulate_lost: bool,
+        no_glass: bool,
     ) -> Result<Self, &'static str> {
         // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
         let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
@@ -153,11 +154,20 @@ impl Shell {
         // yordamın dışında yapılır (yeniden giriş kuralı, ng_platform::window).
         let inbox = Rc::new(RefCell::new(VecDeque::new()));
         let sink = Rc::clone(&inbox);
-        let window = PopupWindow::new("NotchGlow.Notch", bounds, move |m| {
-            if matches!(m, WindowMsg::LButtonDown { .. }) {
+        // Saydamlık/güç değişimi: WinRT olayları (EffectsWatch) ve ek güvence olarak
+        // WM_SETTINGCHANGE aynı bayrağı kurar; polling yok (ADR 0006).
+        let effects_changed = Arc::new(AtomicBool::new(false));
+        let setting_flag = Arc::clone(&effects_changed);
+        let window = PopupWindow::new("NotchGlow.Notch", bounds, move |m| match m {
+            WindowMsg::LButtonDown { .. } => {
                 sink.borrow_mut().push_back(m);
                 waker.wake();
             }
+            WindowMsg::SettingChanged => {
+                setting_flag.store(true, Ordering::Release);
+                waker.wake();
+            }
+            _ => {}
         })
         .map_err(|_| "notch_window_failed")?;
         let gpu = Gpu::new().map_err(|e| e.kind)?;
@@ -195,7 +205,6 @@ impl Shell {
         } else {
             None
         };
-        let effects_changed = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&effects_changed);
         let effects_watch = backdrop.as_ref().and_then(|_| {
             EffectsWatch::new(move || {
@@ -226,7 +235,7 @@ impl Shell {
             fx_clip,
             simulate_lost,
             effect_window,
-            glass_on: backdrop.is_some() && effects_available(),
+            glass_on: backdrop.is_some() && effects_available() && !no_glass,
             backdrop,
             effects_changed,
             _effects_watch: effects_watch,
@@ -376,9 +385,20 @@ impl Shell {
     pub fn pump(&mut self) {
         if self.effects_changed.swap(false, Ordering::AcqRel) && self.backdrop.is_some() {
             // Saydamlık veya güç tasarrufu değişti: cam ↔ ton yedeği (ADR 0006).
-            self.glass_on = effects_available();
-            let r = self.apply_glass().and_then(|()| self.settle());
-            self.report(r);
+            let on = effects_available();
+            if on != self.glass_on {
+                self.glass_on = on;
+                ng_core::logging::info(
+                    "notch",
+                    if on {
+                        "glass_enabled"
+                    } else {
+                        "glass_fallback"
+                    },
+                );
+                let r = self.apply_glass().and_then(|()| self.settle());
+                self.report(r);
+            }
         }
         let msgs: Vec<WindowMsg> = self.inbox.borrow_mut().drain(..).collect();
         for m in msgs {

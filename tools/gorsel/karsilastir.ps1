@@ -53,9 +53,9 @@ function Pump([int]$ms) {
 $results = @()
 for ($t = 0; $t -lt $themes.Count; $t++) {
   for ($s = 0; $s -lt $shapes.Count; $s++) {
-    $args = @("--look", "$t", "$s", "$Tone")
-    if ($Durum -eq "acik") { $args += @("--debug-toggles", "1") }
-    $p = Start-Process -FilePath $Exe -ArgumentList $args -PassThru
+    $appArgs = @("--look", "$t", "$s", "$Tone")
+    if ($Durum -eq "acik") { $appArgs += @("--debug-toggles", "1") }
+    $p = Start-Process -FilePath $Exe -ArgumentList $appArgs -PassThru
     Pump ($(if ($Durum -eq "acik") { 2600 } else { 1500 }))
     $name = "kabuk-$($themes[$t])-$($shapes[$s])-$($tones[$Tone])-$Durum.png"
     $bmp = New-Object System.Drawing.Bitmap $W, $H

@@ -22,11 +22,13 @@ const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 /// Geliştirici seçenekleri (ölçüm ve görsel karşılaştırma için; ayarlar Faz 2'de):
 /// - `--debug-toggles N`: hapı 1,2 s arayla N kez aç/kapar
 /// - `--simulate-device-lost`: ilk aç/kapada GPU cihaz kaybını taklit eder
+/// - `--no-glass`: cam temasını ton + gren yedeğiyle başlatır (yedeği görmek için)
 /// - `--look <tema 0-4> <şekil 0-1> <ton 0-1>`: görünümü seçer (`tools/gorsel/karsilastir.ps1`)
 #[derive(Default)]
 struct DevOpts {
     toggles: u32,
     simulate_lost: bool,
+    no_glass: bool,
     look: ng_theme::Look,
 }
 
@@ -41,6 +43,7 @@ fn dev_opts() -> DevOpts {
         match a.as_str() {
             "--debug-toggles" => o.toggles = num(&mut args) as u32,
             "--simulate-device-lost" => o.simulate_lost = true,
+            "--no-glass" => o.no_glass = true,
             "--look" => {
                 let (t, s, n) = (num(&mut args), num(&mut args), num(&mut args));
                 o.look = Look {
@@ -115,6 +118,7 @@ fn main() {
         event_loop.waker(),
         dev.toggles,
         dev.simulate_lost,
+        dev.no_glass,
     ) {
         Ok(s) => Some(s),
         Err(kind) => {

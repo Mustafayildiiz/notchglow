@@ -16,7 +16,7 @@ Notch yarı saydam ve topmost bir penceredir. Ekran görüntüsü alındığınd
 - Spike 01 görüntüleri bu nedenle depoya konmadı.
 
 ## Ek (2026-11-28, Faz 1 adım 2)
-- Figma karşılaştırma çerçeveleri düz gri değil, sentetik bir "Duvar kağıdı" gradyanı kullanıyor. Cam temalarının (bulanık arka plan) adil karşılaştırılması için bu görsel (`docs/gorsel/faz1/figma/zemin-duvar-kagidi.png`) zemin olarak kullanılır. Görsel bir tasarım varlığıdır, kişisel içerik değildir.
+- Figma karşılaştırma çerçeveleri düz gri değil, sentetik bir "Duvar kağıdı" kullanıyor. Figma'da doğrulandı: doğrusal gradyan + iki bulanık elips; görsel (IMAGE) dolgu yok. Cam temalarının (bulanık arka plan) adil karşılaştırılması için bu görsel (`docs/gorsel/faz1/figma/zemin-duvar-kagidi.png`) zemin olarak kullanılır. Görsel bir tasarım varlığıdır, kişisel içerik değildir.
 - Araçlar:
   - `tools/gorsel/karsilastir.ps1`: her tema × şekil için uygulamayı `--look` ile başlatır ve yalnızca zemin penceresinin bölgesini yakalar.
   - `tools/gorsel/yan-yana.ps1`: Figma ve uygulama görüntülerini yan yana koyan sayfayı üretir.

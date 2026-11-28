@@ -14,9 +14,9 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-07 | O | 1 | planlandı |  |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
 | N-09 | Z | 1 | planlandı |  |
-| M-01 | Z | 1 | yapılıyor | spike 07 |
+| M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
-| M-03 | O | 1 | planlandı |  |
+| M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
 | M-04 | O | 1 | planlandı |  |
 | M-05 | O | 1 | yapılıyor | spike 07 |
 | M-06 | Ol | 1 | planlandı |  |
