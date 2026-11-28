@@ -7,7 +7,7 @@
 use ng_theme::Color;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER,
-    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_GRADIENT_STOP,
 };
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, CLSID_D2D1Shadow, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
@@ -18,8 +18,10 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_EXTEND_MODE_CLAMP,
-    ID2D1Bitmap1, ID2D1Brush,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_WRAP, D2D1_GAMMA_2_2, D2D1_LAYER_OPTIONS1_NONE,
+    D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Bitmap1, ID2D1Brush,
+    ID2D1Geometry, ID2D1RenderTarget,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -83,7 +85,30 @@ pub struct Painter<'a> {
     pub(crate) factory: &'a ID2D1Factory1,
     pub(crate) brush: &'a ID2D1SolidColorBrush,
     pub(crate) dwrite: &'a IDWriteFactory,
+    pub(crate) grain: &'a ID2D1Bitmap1,
     pub(crate) err: Option<RenderError>,
+}
+
+/// Gren dokusunun kenarı (piksel). Döşenerek kullanılır.
+pub(crate) const GRAIN_SIZE: u32 = 64;
+
+/// Deterministik gren dokusu (önceden çarpılmış BGRA): her piksel düşük alfalı siyah ya
+/// da beyaz. Aynı çekirdek her çalıştırmada aynı dokuyu verir (görsel karşılaştırma).
+pub(crate) fn grain_pixels() -> Vec<u8> {
+    // Figma'da gren bu ölçekte zor seçilir; `fx/grain-opacity` ile çarpılır.
+    const ALPHA: u8 = 10;
+    let mut state: u32 = 0x9E37_79B9;
+    let n = (GRAIN_SIZE * GRAIN_SIZE) as usize;
+    let mut px = Vec::with_capacity(n * 4);
+    for _ in 0..n {
+        // xorshift32
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let v = if state & 1 == 0 { ALPHA } else { 0 };
+        px.extend_from_slice(&[v, v, v, ALPHA]);
+    }
+    px
 }
 
 impl Painter<'_> {
@@ -135,6 +160,132 @@ impl Painter<'_> {
             return;
         }
         self.set_color(c);
+        let brush: ID2D1Brush = self.brush.clone().into();
+        self.stroke_with(s, &brush, width);
+    }
+
+    /// Dikey doğrusal gradyanla kenar (Figma "Kenar ışığı": üst parlak, alt sönük).
+    /// `stops`: (0 = üst, 1 = alt; renk).
+    pub fn stroke_gradient(&mut self, s: ShapeDip, stops: &[(f32, Color)], width: f32) {
+        if self.err.is_some() || stops.is_empty() || width <= 0.0 {
+            return;
+        }
+        let raw: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|(p, c)| D2D1_GRADIENT_STOP {
+                position: *p,
+                color: d2d_color(*c),
+            })
+            .collect();
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: v(s.rect.x, s.rect.y),
+            endPoint: v(s.rect.x, s.rect.bottom()),
+        };
+        // SAFETY: Duraklar yerel; fırça bu çizimde kullanılıp bırakılır.
+        let brush = unsafe {
+            let rt: &ID2D1RenderTarget = self.ctx;
+            rt.CreateGradientStopCollection(&raw, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                .and_then(|coll| rt.CreateLinearGradientBrush(&props, None, &coll))
+                .map_err(e("d2d_gradient"))
+        };
+        match brush {
+            Ok(b) => {
+                let b: ID2D1Brush = b.into();
+                self.stroke_with(s, &b, width);
+            }
+            Err(err) => self.record(Err(err)),
+        }
+    }
+
+    /// İç gölge (Figma INNER_SHADOW): şeklin dışı `c` renginde, `radius` (σ = r/2) ile
+    /// bulanıklaştırılıp `offset_y` kaydırılır ve şeklin içine kırpılır.
+    pub fn inner_shadow(&mut self, s: ShapeDip, c: Color, radius: f32, offset_y: f32) {
+        if self.err.is_some() || c.a <= 0.0 {
+            return;
+        }
+        let r = self.inner_shadow_raw(s, c, radius / 2.0, offset_y);
+        self.record(r);
+    }
+
+    fn inner_shadow_raw(
+        &mut self,
+        s: ShapeDip,
+        c: Color,
+        sigma: f32,
+        offset_y: f32,
+    ) -> Result<(), RenderError> {
+        let mask = geometry(self.factory, s)?;
+        let pad = (sigma * 3.0 + offset_y.abs() + 2.0).max(4.0);
+        let outer = ShapeDip {
+            rect: s.rect.inflate(pad),
+            radii: Radii::default(),
+        };
+        // SAFETY: Hedef geçici olarak komut listesine alınır ve geri verilir; katman
+        // maskesi bu fabrikanın geometrisi; Push/PopLayer eşlenir; BeginDraw/EndDraw arasında.
+        unsafe {
+            let target: ID2D1Image = self.ctx.GetTarget().map_err(e("d2d_target"))?;
+            let list = self.ctx.CreateCommandList().map_err(e("d2d_cmdlist"))?;
+            self.ctx.SetTarget(&list);
+            self.fill_raw(outer, c);
+            self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+            self.fill_raw(s, Color::rgba(0.0, 0.0, 0.0, 0.0));
+            self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+            self.ctx.SetTarget(&target);
+            list.Close().map_err(e("d2d_cmdlist"))?;
+
+            let fx: ID2D1Effect = self
+                .ctx
+                .CreateEffect(&CLSID_D2D1GaussianBlur)
+                .map_err(e("d2d_effect"))?;
+            fx.SetInput(
+                0,
+                &list.cast::<ID2D1Image>().map_err(e("d2d_effect"))?,
+                true,
+            );
+            fx.SetValue(
+                D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32,
+                D2D1_PROPERTY_TYPE_FLOAT,
+                &sigma.max(0.0).to_ne_bytes(),
+            )
+            .map_err(e("d2d_effect"))?;
+            let out = fx.GetOutput().map_err(e("d2d_effect"))?;
+
+            let params = D2D1_LAYER_PARAMETERS1 {
+                contentBounds: D2D_RECT_F {
+                    left: f32::MIN,
+                    top: f32::MIN,
+                    right: f32::MAX,
+                    bottom: f32::MAX,
+                },
+                geometricMask: std::mem::ManuallyDrop::new(Some(mask)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: std::mem::ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+            };
+            self.ctx.PushLayer(&params, None);
+            self.ctx.DrawImage(
+                &out,
+                Some(&v(0.0, offset_y)),
+                None,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                D2D1_COMPOSITE_MODE_SOURCE_OVER,
+            );
+            self.ctx.PopLayer();
+            // Katman parametrelerindeki geometri referansı bırakılır.
+            let D2D1_LAYER_PARAMETERS1 {
+                geometricMask,
+                opacityBrush,
+                ..
+            } = params;
+            drop(std::mem::ManuallyDrop::into_inner(geometricMask));
+            drop(std::mem::ManuallyDrop::into_inner(opacityBrush));
+        }
+        Ok(())
+    }
+
+    fn stroke_with(&mut self, s: ShapeDip, brush: &ID2D1Brush, width: f32) {
         let half = width / 2.0;
         let rect = s.rect.inflate(-half);
         let radii = Radii::new(
@@ -146,14 +297,14 @@ impl Painter<'_> {
             // SAFETY: BeginDraw/EndDraw arasında; yapılar yerel.
             unsafe {
                 self.ctx
-                    .DrawRoundedRectangle(&rounded(rect, radii.top), self.brush, width, None);
+                    .DrawRoundedRectangle(&rounded(rect, radii.top), brush, width, None);
             }
             return;
         }
         let g = path(self.factory, rect, radii);
         let r = g.map(|g| {
             // SAFETY: Geometri bu fabrikadan; BeginDraw/EndDraw arasında.
-            unsafe { self.ctx.DrawGeometry(&g, self.brush, width, None) }
+            unsafe { self.ctx.DrawGeometry(&g, brush, width, None) }
         });
         self.record(r);
     }
@@ -214,6 +365,34 @@ impl Painter<'_> {
             unsafe { self.ctx.FillGeometry(&g, brush, None) }
         });
         self.record(r);
+    }
+
+    /// Şekli gren dokusuyla kaplar (Figma `fx/grain`, opaklık 0–1). Buzlu Cam'da ve cam
+    /// temalarının ton yedeğinde kullanılır (ADR 0006).
+    pub fn grain(&mut self, s: ShapeDip, opacity: f32) {
+        if self.err.is_some() || opacity <= 0.0 {
+            return;
+        }
+        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+            extendModeX: D2D1_EXTEND_MODE_WRAP,
+            extendModeY: D2D1_EXTEND_MODE_WRAP,
+            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+        };
+        // SAFETY: Doku aynı cihazdan; fırça bu çizimde kullanılıp bırakılır.
+        let brush = unsafe {
+            self.ctx
+                .CreateBitmapBrush(self.grain, Some(&props), None)
+                .map_err(e("d2d_bitmap_brush"))
+        };
+        match brush {
+            Ok(b) => {
+                // SAFETY: Yalnızca opaklık atanır.
+                unsafe { b.SetOpacity(opacity.clamp(0.0, 1.0)) };
+                let b: ID2D1Brush = b.into();
+                self.fill_with(s, &b);
+            }
+            Err(err) => self.record(Err(err)),
+        }
     }
 
     /// Görseli şeklin içine gerer ve şekle kırpar (ör. yuvarlak köşeli kapak, M-03).
@@ -406,6 +585,20 @@ fn rounded(r: RectDip, radius: f32) -> D2D1_ROUNDED_RECT {
         radiusX: radius,
         radiusY: radius,
     }
+}
+
+/// Şeklin D2D geometrisi (katman maskesi için).
+fn geometry(factory: &ID2D1Factory1, s: ShapeDip) -> Result<ID2D1Geometry, RenderError> {
+    let radii = s.radii.clamp_to(&s.rect);
+    if (radii.top - radii.bottom).abs() < f32::EPSILON {
+        // SAFETY: Yalnızca yapı parametreli geometri oluşturma.
+        let g = unsafe { factory.CreateRoundedRectangleGeometry(&rounded(s.rect, radii.top)) }
+            .map_err(e("d2d_geometry"))?;
+        return g.cast().map_err(e("d2d_geometry"));
+    }
+    path(factory, s.rect, radii)?
+        .cast()
+        .map_err(e("d2d_geometry"))
 }
 
 fn v(x: f32, y: f32) -> Vector2 {

@@ -44,6 +44,7 @@ pub struct Surface {
     swap: IDXGISwapChain1,
     ctx: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
+    grain: crate::painter::Image,
     size_px: (u32, u32),
     dpi: u32,
 }
@@ -97,6 +98,14 @@ impl Surface {
             root.AddVisual(&body, false, None).map_err(e("dcomp_add"))?;
             target.SetRoot(&root).map_err(e("dcomp_root"))?;
 
+            let grain = upload_bitmap(
+                &ctx,
+                &crate::image::Decoded {
+                    width: crate::painter::GRAIN_SIZE,
+                    height: crate::painter::GRAIN_SIZE,
+                    pixels: crate::painter::grain_pixels(),
+                },
+            )?;
             let mut s = Self {
                 gpu: Rc::clone(gpu),
                 _target: target,
@@ -106,6 +115,7 @@ impl Surface {
                 swap,
                 ctx,
                 brush,
+                grain,
                 size_px,
                 dpi,
             };
@@ -179,6 +189,7 @@ impl Surface {
             factory: &self.gpu.d2d_factory,
             brush: &self.brush,
             dwrite: &self.gpu.dwrite,
+            grain: &self.grain.bmp,
             err: None,
         };
         // SAFETY: BeginDraw/EndDraw eşlenir; Present aynı iş parçacığında.
@@ -202,42 +213,7 @@ impl Surface {
 
     /// Çözülmüş görseli GPU'ya yükler (UI iş parçacığında, `image::decode` sonrası).
     pub fn upload(&self, img: &crate::image::Decoded) -> Result<crate::painter::Image> {
-        use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
-        use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_NONE;
-        let expected = (img.width as usize) * (img.height as usize) * 4;
-        if img.width == 0 || img.height == 0 || img.pixels.len() != expected {
-            return Err(crate::error::RenderError::new("image_bad_buffer", 0));
-        }
-        let props = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-            ..Default::default()
-        };
-        // SAFETY: Piksel tamponu boyutu yukarıda doğrulandı ve çağrı boyunca yaşar; bitmap
-        // D2D tarafından kopyalanır.
-        let bmp = unsafe {
-            self.ctx
-                .CreateBitmap(
-                    D2D_SIZE_U {
-                        width: img.width,
-                        height: img.height,
-                    },
-                    Some(img.pixels.as_ptr().cast()),
-                    img.width * 4,
-                    &props,
-                )
-                .map_err(e("d2d_bitmap"))?
-        };
-        Ok(crate::painter::Image {
-            bmp,
-            width: img.width,
-            height: img.height,
-        })
+        upload_bitmap(&self.ctx, img)
     }
 
     /// Gövde clip'ini sabit bir şekle ayarlar (DIP). Uygulanması için `Gpu::commit`.
@@ -310,4 +286,47 @@ impl Surface {
         }
         Ok(())
     }
+}
+
+/// PBGRA pikselleri bu bağlamın cihazında bir bitmap'e yükler.
+fn upload_bitmap(
+    ctx: &ID2D1DeviceContext,
+    img: &crate::image::Decoded,
+) -> Result<crate::painter::Image> {
+    use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
+
+    use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_NONE;
+    let expected = (img.width as usize) * (img.height as usize) * 4;
+    if img.width == 0 || img.height == 0 || img.pixels.len() != expected {
+        return Err(crate::error::RenderError::new("image_bad_buffer", 0));
+    }
+    let props = D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+        ..Default::default()
+    };
+    // SAFETY: Piksel tamponu boyutu yukarıda doğrulandı ve çağrı boyunca yaşar; bitmap
+    // D2D tarafından kopyalanır.
+    let bmp = unsafe {
+        ctx.CreateBitmap(
+            D2D_SIZE_U {
+                width: img.width,
+                height: img.height,
+            },
+            Some(img.pixels.as_ptr().cast()),
+            img.width * 4,
+            &props,
+        )
+        .map_err(e("d2d_bitmap"))?
+    };
+    Ok(crate::painter::Image {
+        bmp,
+        width: img.width,
+        height: img.height,
+    })
 }

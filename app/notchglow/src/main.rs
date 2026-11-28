@@ -19,15 +19,40 @@ use ng_platform::single_instance::SingleInstance;
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
-/// Geliştirici seçeneği: `--debug-toggles N` hapı 1,2 s arayla N kez aç/kapar (ölçüm için).
-fn debug_toggles() -> u32 {
+/// Geliştirici seçenekleri (ölçüm ve görsel karşılaştırma için; ayarlar Faz 2'de):
+/// - `--debug-toggles N`: hapı 1,2 s arayla N kez aç/kapar
+/// - `--simulate-device-lost`: ilk aç/kapada GPU cihaz kaybını taklit eder
+/// - `--look <tema 0-4> <şekil 0-1> <ton 0-1>`: görünümü seçer (`tools/gorsel/karsilastir.ps1`)
+#[derive(Default)]
+struct DevOpts {
+    toggles: u32,
+    simulate_lost: bool,
+    look: ng_theme::Look,
+}
+
+fn dev_opts() -> DevOpts {
+    use ng_theme::{Look, Shape, Theme, Tone};
+    let mut o = DevOpts::default();
     let mut args = std::env::args().skip(1);
+    let num = |a: &mut dyn Iterator<Item = String>| -> usize {
+        a.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+    };
     while let Some(a) = args.next() {
-        if a == "--debug-toggles" {
-            return args.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        match a.as_str() {
+            "--debug-toggles" => o.toggles = num(&mut args) as u32,
+            "--simulate-device-lost" => o.simulate_lost = true,
+            "--look" => {
+                let (t, s, n) = (num(&mut args), num(&mut args), num(&mut args));
+                o.look = Look {
+                    theme: Theme::ALL[t.min(Theme::ALL.len() - 1)],
+                    shape: Shape::ALL[s.min(1)],
+                    tone: Tone::ALL[n.min(1)],
+                };
+            }
+            _ => {}
         }
     }
-    0
+    o
 }
 
 /// Faz 0 iskeletinde olay akışını doğrulayan boş modül. Faz 1'de notch modülüyle
@@ -83,11 +108,13 @@ fn main() {
 
     // Faz 1 adım 2: geçici kabuk (kapalı hap, tıklayınca aç/kapa). Hata kabuğu durdurur,
     // uygulamayı değil (NF-06).
+    let dev = dev_opts();
     let mut shell = match shell::Shell::new(
-        ng_theme::Look::default(),
+        dev.look,
         event_loop.timers(),
         event_loop.waker(),
-        debug_toggles(),
+        dev.toggles,
+        dev.simulate_lost,
     ) {
         Ok(s) => Some(s),
         Err(kind) => {
