@@ -122,6 +122,10 @@ pub(crate) struct View {
     pub ui: Ui,
     /// GPU'ya yüklenmiş kapak; aynı tampon gelirse yeniden yüklenmez (ADR 0008).
     cover: Option<(ImageHandle, Image)>,
+    /// Son uygulanan süsler (`None`: henüz uygulanmadı). Aynıysa yeniden kurulmaz: dalga
+    /// her yeniden çizimde (süre etiketi, hover) baştan başlamasın, ilerleme akmaya devam etsin.
+    wave_applied: Option<Option<ng_render::WaveSpec>>,
+    progress_applied: Option<Option<paint::ProgressKey>>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -212,6 +216,8 @@ impl View {
             pulse: None,
             ui: Ui::default(),
             cover: None,
+            wave_applied: None,
+            progress_applied: None,
             region: closed,
             glass_theme,
             shown: false,
@@ -231,6 +237,8 @@ impl View {
     pub fn build_gfx(&mut self, gpu: &Rc<Gpu>) -> ng_render::Result<()> {
         self.gfx = None;
         self.cover = None;
+        self.wave_applied = None;
+        self.progress_applied = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
         let surface = Surface::new(
@@ -479,8 +487,15 @@ impl View {
             paint::content(p, &ctx);
         })?;
         let (wave, progress) = paint::decor(&ctx);
-        g.surface.set_wave(wave)?;
-        g.surface.set_progress(progress)?;
+        if self.wave_applied != Some(wave) {
+            g.surface.set_wave(wave)?;
+            self.wave_applied = Some(wave);
+        }
+        let key = progress.map(|(_, k)| k);
+        if self.progress_applied != Some(key) {
+            g.surface.set_progress(progress.map(|(s, _)| s))?;
+            self.progress_applied = Some(key);
+        }
         g.surface.set_decor_opacity(1.0)?;
         Ok(())
     }

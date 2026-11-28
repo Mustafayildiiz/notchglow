@@ -475,7 +475,11 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
 }
 
 /// Compositor süsleri: ses dalgası (M-03) ve akan ilerleme dolgusu (M-04).
-pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<ProgressSpec>) {
+/// İlerleme süsünün kimliği: başlangıç noktası ve iz. Aynıysa compositor animasyonu
+/// sürer, yeniden kurulmaz (oran her çizimde `now`'dan hesaplandığı için anahtar değildir).
+pub(crate) type ProgressKey = (ng_core::Progress, RectDip);
+
+pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, ProgressKey)>) {
     let Some((v, m)) = c.media() else {
         return (None, None);
     };
@@ -493,8 +497,9 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<ProgressSpec>) {
                 c.ui.drag.is_some() || (matches!(c.ui.hover, Hit::Progress(_)) && m.can_seek);
             let progress = v.progress.filter(|_| !active).map(|pr| {
                 let secs = pr.duration.as_secs_f32();
-                ProgressSpec {
-                    track: c.at(panel::track()),
+                let track = c.at(panel::track());
+                let spec = ProgressSpec {
+                    track,
                     color: c.c(tokens::color::TEXT_PRIMARY),
                     ratio: pr.ratio_at(c.now),
                     per_sec: if secs > 0.0 {
@@ -503,7 +508,8 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<ProgressSpec>) {
                         0.0
                     },
                     knob: None,
-                }
+                };
+                (spec, (pr, track))
             });
             (Some(wave(panel::wave())), progress)
         }

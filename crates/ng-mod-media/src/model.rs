@@ -150,6 +150,19 @@ pub fn view(
     }
 }
 
+/// `GetCurrentSession`'ın döndürdüğü oturumu listedekilerle eşler. Bu çağrı listedeki
+/// nesnenin aynısını döndürmez (ölçüm 2026-11-29: `IUnknown` göstericisi farklı), bu yüzden
+/// nesne kimliği tutmazsa uygulama kimliğine (AUMID), o da birden çok oturuma çıkıyorsa
+/// (aynı tarayıcının sekmeleri) başlığa bakılır. `candidates`: (anahtar, AUMID, başlık).
+pub fn match_current(candidates: &[(u64, &str, &str)], aumid: &str, title: &str) -> Option<u64> {
+    let same: Vec<&(u64, &str, &str)> = candidates.iter().filter(|c| c.1 == aumid).collect();
+    match same.as_slice() {
+        [] => None,
+        [only] => Some(only.0),
+        many => many.iter().find(|c| c.2 == title).map(|c| c.0),
+    }
+}
+
 /// Uygulama kimliğinden (AUMID) okunabilir ad; `AppInfo` adı veremediğinde kullanılır.
 /// - `Spotify.exe` → `Spotify`; yol ise dosya adı.
 /// - Paketli uygulama `Yayıncı.Ad_hash!Uygulama` → `Uygulama`'nın son noktalı parçası.
@@ -269,6 +282,31 @@ mod tests {
         assert_eq!(m.sessions.len(), 2, "boş oturum listede yok");
         assert!(m.sessions[1].active && !m.sessions[0].active);
         assert_eq!(v.accent, Some([1.0, 0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn current_session_matches_by_app_then_title() {
+        let list = [
+            (1, "Spotify.exe", "a"),
+            (2, "MSEdge", "video 1"),
+            (3, "MSEdge", "video 2"),
+        ];
+        assert_eq!(
+            match_current(&list, "Spotify.exe", "x"),
+            Some(1),
+            "tek oturumlu uygulama"
+        );
+        assert_eq!(
+            match_current(&list, "MSEdge", "video 2"),
+            Some(3),
+            "sekmeler başlıkla"
+        );
+        assert_eq!(
+            match_current(&list, "MSEdge", "başka"),
+            None,
+            "belirsiz: tahmin yok"
+        );
+        assert_eq!(match_current(&list, "Chrome", "a"), None);
     }
 
     #[test]

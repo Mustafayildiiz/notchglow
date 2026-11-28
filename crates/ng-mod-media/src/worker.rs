@@ -127,6 +127,8 @@ struct Tracked {
     session: Session,
     ident: usize,
     key: u64,
+    /// Uygulama kimliği (yalnızca eşleme için; log'a yazılmaz).
+    aumid: String,
     app: String,
     tokens: [i64; 3],
 }
@@ -258,10 +260,15 @@ impl Worker {
             let key = self.next_key;
             let tokens = self.subscribe(&s, key);
             let app = self.app_name(&s);
+            let aumid = s
+                .SourceAppUserModelId()
+                .map(|h| h.to_string_lossy())
+                .unwrap_or_default();
             next.push(Tracked {
                 session: s,
                 ident: id,
                 key,
+                aumid,
                 app,
                 tokens,
             });
@@ -341,10 +348,37 @@ impl Worker {
             .mgr
             .GetCurrentSession()
             .ok()
-            .map(|s| ident(&s))
-            .and_then(|id| self.tracked.iter().find(|t| t.ident == id))
-            .map(|t| t.key);
+            .and_then(|cur| self.match_current(&cur));
         self.emit(true, None);
+    }
+
+    /// Geçerli oturumun anahtarı: önce nesne kimliği, sonra uygulama kimliği ve başlık
+    /// (`model::match_current`).
+    fn match_current(&self, cur: &Session) -> Option<u64> {
+        let id = ident(cur);
+        if let Some(t) = self.tracked.iter().find(|t| t.ident == id) {
+            return Some(t.key);
+        }
+        let aumid = cur.SourceAppUserModelId().ok()?.to_string_lossy();
+        let title = cur
+            .TryGetMediaPropertiesAsync()
+            .and_then(|op| op.join())
+            .and_then(|p| p.Title())
+            .map(|h| h.to_string_lossy())
+            .unwrap_or_default();
+        let candidates: Vec<(u64, &str, &str)> = self
+            .tracked
+            .iter()
+            .map(|t| {
+                let title = self
+                    .snaps
+                    .iter()
+                    .find(|s| s.key == t.key)
+                    .map_or("", |s| s.title.as_str());
+                (t.key, t.aumid.as_str(), title)
+            })
+            .collect();
+        model::match_current(&candidates, &aumid, &title)
     }
 
     /// Ucuz yol: yalnızca olayın geldiği oturumların zaman çizelgesi okunur. Gösterilen

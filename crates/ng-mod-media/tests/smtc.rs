@@ -15,6 +15,42 @@ impl Waker for NoWake {
     fn wake(&self) {}
 }
 
+/// Oturum anahtarı, `GetSessions`'ın çağrılar arasında aynı nesneyi döndürmesine dayanır
+/// (COM kimliği: `IUnknown` göstericisi). Oturum yoksa test bir şey denetlemeden geçer.
+#[test]
+#[ignore = "masaüstü oturumu ve SMTC ister"]
+fn session_identity_is_stable_across_calls() {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+    use windows::core::{IUnknown, Interface};
+    let _mta = ng_platform::com::MtaGuard::enter();
+    let mgr = Manager::RequestAsync().unwrap().join().unwrap();
+    let id = |s: &windows::Media::Control::GlobalSystemMediaTransportControlsSession| {
+        s.cast::<IUnknown>().unwrap().as_raw() as usize
+    };
+    let a: Vec<usize> = mgr
+        .GetSessions()
+        .unwrap()
+        .into_iter()
+        .map(|s| id(&s))
+        .collect();
+    let b: Vec<usize> = mgr
+        .GetSessions()
+        .unwrap()
+        .into_iter()
+        .map(|s| id(&s))
+        .collect();
+    eprintln!("oturum sayısı: {}", a.len());
+    assert_eq!(a, b, "aynı oturum iki çağrıda farklı nesne");
+    // `GetCurrentSession` aynı nesneyi döndürmüyor (2026-11-29); worker bu yüzden uygulama
+    // kimliği ve başlıkla eşler (`model::match_current`). Bu satır o gözlemi kaydeder.
+    if let Ok(cur) = mgr.GetCurrentSession() {
+        eprintln!(
+            "geçerli oturum nesne kimliğiyle eşleşiyor: {}",
+            a.contains(&id(&cur))
+        );
+    }
+}
+
 #[test]
 #[ignore = "masaüstü oturumu ve SMTC ister"]
 fn reads_sessions_and_presents_or_withdraws() {
