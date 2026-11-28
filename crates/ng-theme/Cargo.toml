@@ -1,0 +1,16 @@
+[package]
+name = "ng-theme"
+description = "NotchGlow tema token'ları: Figma değişkenlerinden üretilmiş Rust sabitleri (V-01..V-05)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+ng-tokens.workspace = true
+ng-anim.workspace = true
+
+[lints]
+workspace = true

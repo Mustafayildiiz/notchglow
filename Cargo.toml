@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "app/notchglow", "tools/ng-measure", "spikes/*"]
+members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-tokens", "spikes/*"]
 
 [workspace.package]
 version = "0.0.1"
@@ -14,8 +14,10 @@ publish = false
 ng-core = { path = "crates/ng-core" }
 ng-anim = { path = "crates/ng-anim" }
 ng-platform = { path = "crates/ng-platform" }
+ng-tokens = { path = "tools/ng-tokens" }
 windows = "0.62"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "1"
 fluent-bundle = "0.16"
 unic-langid = { version = "0.9", features = ["macros"] }

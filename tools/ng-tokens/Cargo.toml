@@ -1,0 +1,16 @@
+[package]
+name = "ng-tokens"
+description = "Figma değişken dökümünden ng-theme Rust sabitlerini üreten araç (V-01..V-05)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
