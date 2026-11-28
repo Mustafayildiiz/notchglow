@@ -1,4 +1,5 @@
 # Desenli (şeritli) arka planla notch yakalama: cam bulanıklığını görmek için (ADR 0005/0006).
+# Exe `--features dev` ile derlenmelidir (--debug-toggles).
 param([string]$Exe, [string]$OutDir, [string]$Prefix = "cam", [int]$W = 760, [int]$H = 300, [string[]]$ExtraArgs = @())
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -32,7 +33,7 @@ function Grab([string]$name) {
   $bmp.Save((Join-Path $OutDir "$Prefix-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
 }
-$p = Start-Process -FilePath $Exe -ArgumentList (@("--debug-toggles","1") + $ExtraArgs) -PassThru
+$p = Start-Process -FilePath $Exe -ArgumentList (@("--debug-toggles","1","--state","closed") + $ExtraArgs) -PassThru
 Pump 1000
 Grab "kapali"
 Pump 330

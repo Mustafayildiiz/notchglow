@@ -48,6 +48,10 @@ impl Hwnd {
     pub const fn raw(self) -> isize {
         self.0
     }
+
+    pub(crate) const fn from_raw(v: isize) -> Self {
+        Self(v)
+    }
 }
 
 /// İşleyiciye iletilen pencere mesajları (pencereye göre piksel koordinatları).
@@ -422,5 +426,23 @@ mod tests {
             radius_bottom: 20,
         }));
         w.reassert_topmost().expect("topmost");
+    }
+
+    /// Göz atma şeridi (N-10, ADR 0011): içeriksiz, yönlendirme yüzeyi olmayan ince pencere
+    /// fareyi almalıdır. İmleç hareket ettirilmez; yalnızca isabet sorgulanır.
+    /// Masaüstü oturumu gerekir: `cargo test -p ng-platform -- --ignored`.
+    #[test]
+    #[ignore = "masaüstü oturumu gerekir"]
+    fn empty_strip_window_is_hit_testable() {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::WindowFromPoint;
+        let w =
+            PopupWindow::new("NgStripTest", RectPx::new(100, 0, 300, 2), |_| {}).expect("pencere");
+        w.show();
+        w.reassert_topmost().expect("topmost");
+        // SAFETY: Yalnızca nokta sorgusu.
+        let hit = unsafe { WindowFromPoint(POINT { x: 200, y: 0 }) };
+        assert_eq!(hit.0 as isize, w.hwnd().raw(), "şerit isabet almalı");
+        w.hide();
     }
 }

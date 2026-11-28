@@ -5,19 +5,19 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
-| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel) |
-| N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md) |
-| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
-| N-05 | Z | 1 | planlandı |  |
+| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); crates/ng-notch (`Notch`, `view.rs`; topmost ön plan değişiminde yeniden uygulanır) |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`) |
+| N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md); adım 3: geçişe göre yay, gölge compositor'da belirir (ADR 0010 eki) |
+| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (büyü-sonra-aç 250 ms, kapanma 300 ms, kısa genişleme 2 s / kuyruk 1,5 s; 16 test) |
+| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` Aktif (varsayılan) / Sabit (`monitor_device`, boşsa ana) / Her ekran; ng-notch `placement::monitors_for`. SRS önerisi: "yalnızca ana monitör" → "seçilen monitör (varsayılan ana)" |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
-| N-07 | O | 1 | planlandı |  |
+| N-07 | O | 1 | yapılıyor | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok); ng-platform `shell::fullscreen_hint` + `AppBar` (ADR 0011: BUSY yalnızca monitörü kaplayan ön planla) |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
-| N-09 | Z | 1 | planlandı |  |
+| N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
 | M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
 | M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
-| M-04 | O | 1 | planlandı |  |
+| M-04 | O | 1 | planlandı | ADR 0008: `Progress` başlangıç noktası (konum + an + hız), compositor animasyonu |
 | M-05 | O | 1 | yapılıyor | spike 07 |
 | M-06 | Ol | 1 | planlandı |  |
 | F-01 | Z | 2 | planlandı |  |
@@ -91,8 +91,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-07 | O | 3 | planlandı |  |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
-| N-10 | Z | 1 | planlandı |  |
-| N-11 | O | 1 | planlandı |  |
+| N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi) |
+| N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
 | M-07 | O | 1 | planlandı |  |
 | M-08 | O | 1 | planlandı |  |
 | T-08 | Z | 5 | planlandı |  |
@@ -124,16 +124,16 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |
-| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB (olcumler.md) |
+| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000 |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
 | NF-05 | — | 2 | planlandı |  |
-| NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs |
+| NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs; app: notch `catch_unwind` ile yalıtılır (ADR 0008) |
 | NF-07 | — | 1 | planlandı |  |
 | NF-08 | — | tümü | planlandı |  |
-| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs |
+| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar) |
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
-| NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs |
+| NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | planlandı |  |
 | NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu) |

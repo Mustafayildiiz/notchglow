@@ -124,6 +124,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-notch"
+version = "0.0.1"
+dependencies = [
+ "ng-anim",
+ "ng-core",
+ "ng-platform",
+ "ng-render",
+ "ng-theme",
+]
+
+[[package]]
 name = "ng-platform"
 version = "0.0.1"
 dependencies = [
@@ -163,11 +174,9 @@ dependencies = [
 name = "notchglow"
 version = "0.0.1"
 dependencies = [
- "ng-anim",
  "ng-core",
+ "ng-notch",
  "ng-platform",
- "ng-render",
- "ng-theme",
 ]
 
 [[package]]

@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+//! Görünürlük kararı (N-07, N-10).
+//!
+//! - Tam ekran uygulama veya oyun çalışırken notch her modda gizlenir; isabet şeridi de
+//!   yoktur (N-07).
+//! - Sabit: her zaman görünür.
+//! - Göz atma: yalnızca fare üst kenardaki şeride gelince veya kullanıcı notch'la
+//!   ilgilenirken görünür; aksi halde gizli ve şerit bekler.
+//! - Akıllı (varsayılan): bir pencere notch alanını örtmüyorsa görünür; örtüyorsa Göz
+//!   atma gibi davranır.
+
+use ng_core::config::Visibility;
+
+/// Kararın girdileri; hepsi olaylardan gelir (polling yok).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Env {
+    /// Tam ekran uygulama, oyun veya sunum (`SHQueryUserNotificationState`, `ABN_FULLSCREENAPP`).
+    pub fullscreen: bool,
+    /// Ön plandaki pencere notch alanını örtüyor.
+    pub covered: bool,
+    /// Fare şeride geldi (gizliyken göz atma isteği).
+    pub peeking: bool,
+    /// Kullanıcı notch'la ilgileniyor (fare üstünde veya notch kapalı değil).
+    pub engaged: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Show {
+    Shown,
+    /// Gizli. `strip`: üst kenarda göz atma şeridi bekler.
+    Hidden {
+        strip: bool,
+    },
+}
+
+pub fn decide(mode: Visibility, env: Env) -> Show {
+    if env.fullscreen {
+        return Show::Hidden { strip: false };
+    }
+    let peek = || {
+        if env.peeking || env.engaged {
+            Show::Shown
+        } else {
+            Show::Hidden { strip: true }
+        }
+    };
+    match mode {
+        Visibility::Fixed => Show::Shown,
+        Visibility::Peek => peek(),
+        Visibility::Smart if !env.covered => Show::Shown,
+        Visibility::Smart => peek(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bütün kombinasyonlar tablo halinde.
+    #[test]
+    fn decision_table() {
+        let hidden = Show::Hidden { strip: true };
+        let none = Show::Hidden { strip: false };
+        let s = Show::Shown;
+        // (fullscreen, covered, peeking, engaged) → (Fixed, Peek, Smart)
+        #[rustfmt::skip]
+        let table = [
+            ((false, false, false, false), (s, hidden, s)),
+            ((false, false, true,  false), (s, s,      s)),
+            ((false, false, false, true ), (s, s,      s)),
+            ((false, true,  false, false), (s, hidden, hidden)),
+            ((false, true,  true,  false), (s, s,      s)),
+            ((false, true,  false, true ), (s, s,      s)),
+            ((true,  false, false, false), (none, none, none)),
+            ((true,  true,  true,  true ), (none, none, none)),
+        ];
+        for ((fullscreen, covered, peeking, engaged), (fixed, peek, smart)) in table {
+            let env = Env {
+                fullscreen,
+                covered,
+                peeking,
+                engaged,
+            };
+            assert_eq!(decide(Visibility::Fixed, env), fixed, "{env:?}");
+            assert_eq!(decide(Visibility::Peek, env), peek, "{env:?}");
+            assert_eq!(decide(Visibility::Smart, env), smart, "{env:?}");
+        }
+    }
+}

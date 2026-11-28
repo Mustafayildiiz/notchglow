@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Language;
+use crate::present::PriorityItem;
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const APP_DIR: &str = "NotchGlow";
@@ -22,6 +23,219 @@ pub const FILE_NAME: &str = "config.toml";
 pub struct Config {
     pub schema_version: u32,
     pub general: General,
+    pub notch: Notch,
+}
+
+/// Bir alanı hoşgörüyle okur: değer TOML olarak geçerli ama türe uymuyorsa (ör.
+/// `visibility = "smrt"`) yalnızca bu alan varsayılana düşer. Böylece tek bir yazım hatası
+/// bütün dosyayı karantinaya göndermez (NF-09).
+///
+/// Yalnızca türün `Default`'u alanın istenen varsayılanıyla aynıysa kullanılır (buradaki
+/// enum'lar). Aksi durumda (ör. varsayılanı `true` olan `bool`) alan elle okunur.
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let v = toml::Value::deserialize(d)?;
+    Ok(T::deserialize(v).unwrap_or_default())
+}
+
+/// Öncelik sırası (N-09): bilinmeyen ve yinelenen öğeler atılır, eksik öğeler 8.1 #11
+/// sırasıyla sona eklenir. Sonuç her zaman bütün öğeleri bir kez içerir.
+fn priority_order<'de, D>(d: D) -> Result<Vec<PriorityItem>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = toml::Value::deserialize(d)?;
+    let mut out = Vec::new();
+    if let toml::Value::Array(items) = v {
+        for item in items {
+            if let Ok(p) = PriorityItem::deserialize(item)
+                && !out.contains(&p)
+            {
+                out.push(p);
+            }
+        }
+    }
+    for p in PriorityItem::DEFAULT_ORDER {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// Tema (V-01). Değerler Figma mod adlarının ASCII biçimidir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeChoice {
+    #[default]
+    LiquidGlass,
+    MaterialYou,
+    BuzluCam,
+    Duz,
+    YuksekKontrast,
+}
+
+/// Ton (V-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToneChoice {
+    #[default]
+    Koyu,
+    Acik,
+}
+
+/// Şekil (V-02); varsayılan yüzen ada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShapeChoice {
+    Notch,
+    #[default]
+    YuzenAda,
+}
+
+/// Görünürlük modu (N-10): Sabit, Göz atma, Akıllı (varsayılan).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Visibility {
+    Fixed,
+    Peek,
+    #[default]
+    Smart,
+}
+
+/// Monitör modu (N-05). Varsayılan Aktif monitör: notch odaktaki pencerenin ekranına
+/// geçer (kullanıcı kararı 2026-11-28, Figma 07). Sabit: kullanıcının seçtiği ekran
+/// (`monitor_device`; boşsa ana monitör). Her ekranda: her monitörde ayrı notch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MonitorMode {
+    /// SRS N-05'teki "yalnızca ana monitör" bunun varsayılanıdır (eski ad `primary`).
+    #[serde(alias = "primary")]
+    Fixed,
+    #[default]
+    Active,
+    Each,
+}
+
+/// Notch açılınca gelecek ekran (N-11). `Fixed` için modül `open_screen_module`'dedir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenScreen {
+    #[default]
+    Smart,
+    Last,
+    Fixed,
+}
+
+/// Tetikleyiciler (N-04); her biri ayrı açılıp kapanır.
+///
+/// Varsayılanlar `true` olduğu için `bool`'un kendi varsayılanına düşen [`lenient`]
+/// kullanılamaz: alanlar tablodan tek tek, bu yapının varsayılanlarıyla okunur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Triggers {
+    pub hover: bool,
+    pub click: bool,
+    pub hotkey: bool,
+    /// Olay gelince otomatik açılma (kısa genişleme).
+    pub auto_open: bool,
+}
+
+impl<'de> Deserialize<'de> for Triggers {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let get =
+            |k: &str, fallback: bool| v.get(k).and_then(toml::Value::as_bool).unwrap_or(fallback);
+        Ok(Self {
+            hover: get("hover", def.hover),
+            click: get("click", def.click),
+            hotkey: get("hotkey", def.hotkey),
+            auto_open: get("auto_open", def.auto_open),
+        })
+    }
+}
+
+impl Default for Triggers {
+    fn default() -> Self {
+        Self {
+            hover: true,
+            click: true,
+            hotkey: true,
+            auto_open: true,
+        }
+    }
+}
+
+/// Notch ayarları. Ayarlar penceresi Faz 2'de; o zamana kadar bu dosyadan okunur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notch {
+    #[serde(deserialize_with = "lenient")]
+    pub theme: ThemeChoice,
+    #[serde(deserialize_with = "lenient")]
+    pub tone: ToneChoice,
+    #[serde(deserialize_with = "lenient")]
+    pub shape: ShapeChoice,
+    #[serde(deserialize_with = "lenient")]
+    pub visibility: Visibility,
+    #[serde(deserialize_with = "lenient")]
+    pub monitor: MonitorMode,
+    /// `monitor = "fixed"` iken notch'un ekranı (GDI aygıt adı, ör. `\\.\DISPLAY2`);
+    /// boşsa veya bağlı değilse ana monitör.
+    #[serde(deserialize_with = "lenient_string")]
+    pub monitor_device: String,
+    pub triggers: Triggers,
+    /// Global kısayol (N-04). Varsayılan Figma 07: Win + Alt + N.
+    #[serde(deserialize_with = "lenient_hotkey")]
+    pub hotkey: String,
+    #[serde(deserialize_with = "priority_order")]
+    pub priority: Vec<PriorityItem>,
+    #[serde(deserialize_with = "lenient")]
+    pub open_screen: OpenScreen,
+    /// `open_screen = "fixed"` iken açılacak modülün kimliği (ör. `"media"`).
+    #[serde(deserialize_with = "lenient_module")]
+    pub open_screen_module: String,
+}
+
+pub const DEFAULT_HOTKEY: &str = "Win+Alt+N";
+pub const DEFAULT_OPEN_MODULE: &str = "media";
+
+fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_str().unwrap_or_default().to_owned())
+}
+
+fn lenient_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_str()
+        .map_or_else(|| DEFAULT_HOTKEY.to_owned(), str::to_owned))
+}
+
+fn lenient_module<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_str()
+        .map_or_else(|| DEFAULT_OPEN_MODULE.to_owned(), str::to_owned))
+}
+
+impl Default for Notch {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::default(),
+            tone: ToneChoice::default(),
+            shape: ShapeChoice::default(),
+            visibility: Visibility::default(),
+            monitor: MonitorMode::default(),
+            monitor_device: String::new(),
+            triggers: Triggers::default(),
+            hotkey: DEFAULT_HOTKEY.to_owned(),
+            priority: PriorityItem::DEFAULT_ORDER.to_vec(),
+            open_screen: OpenScreen::default(),
+            open_screen_module: DEFAULT_OPEN_MODULE.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +252,7 @@ impl Default for Config {
         Self {
             schema_version: SCHEMA_VERSION,
             general: General::default(),
+            notch: Notch::default(),
         }
     }
 }
@@ -170,6 +385,93 @@ mod tests {
         assert_eq!(cfg.general.language, Language::En);
         assert!(!cfg.general.hide_from_capture);
         assert_eq!(cfg.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn notch_defaults_follow_decisions() {
+        let n = Notch::default();
+        assert_eq!(n.shape, ShapeChoice::YuzenAda, "V-02");
+        assert_eq!(n.visibility, Visibility::Smart, "N-10");
+        assert_eq!(n.monitor, MonitorMode::Active, "N-05, 2026-11-28");
+        assert_eq!(n.open_screen, OpenScreen::Smart, "N-11");
+        assert_eq!(n.hotkey, "Win+Alt+N", "Figma 07");
+        assert_eq!(n.triggers, Triggers::default());
+        assert!(n.triggers.hover && n.triggers.click && n.triggers.hotkey && n.triggers.auto_open);
+        assert_eq!(n.priority, PriorityItem::DEFAULT_ORDER.to_vec(), "8.1 #11");
+    }
+
+    #[test]
+    fn notch_roundtrip() {
+        let d = temp_dir("notch-roundtrip");
+        let p = d.join(FILE_NAME);
+        let mut cfg = Config::default();
+        cfg.notch.theme = ThemeChoice::BuzluCam;
+        cfg.notch.tone = ToneChoice::Acik;
+        cfg.notch.shape = ShapeChoice::Notch;
+        cfg.notch.visibility = Visibility::Peek;
+        cfg.notch.monitor = MonitorMode::Fixed;
+        cfg.notch.monitor_device = r"\\.\DISPLAY2".to_owned();
+        cfg.notch.triggers.hover = false;
+        cfg.notch.open_screen = OpenScreen::Fixed;
+        cfg.notch.priority.reverse();
+        save(&p, &cfg).unwrap();
+        assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+    }
+
+    #[test]
+    fn bad_notch_value_only_resets_that_field() {
+        let d = temp_dir("notch-bad");
+        let p = d.join(FILE_NAME);
+        fs::write(
+            &p,
+            "[general]\nlanguage = \"en\"\n\n[notch]\nvisibility = \"smrt\"\nmonitor = 3\n\
+             tone = \"acik\"\nhotkey = 7\n\n[notch.triggers]\nhover = \"evet\"\nclick = false\n",
+        )
+        .unwrap();
+        let (cfg, out) = load(&p);
+        assert_eq!(out, LoadOutcome::Loaded, "dosya karantinaya gitmemeli");
+        assert!(p.exists());
+        assert_eq!(cfg.general.language, Language::En);
+        assert_eq!(cfg.notch.visibility, Visibility::Smart);
+        assert_eq!(cfg.notch.monitor, MonitorMode::Active);
+        assert_eq!(cfg.notch.tone, ToneChoice::Acik);
+        assert_eq!(cfg.notch.hotkey, DEFAULT_HOTKEY);
+        assert!(cfg.notch.triggers.hover, "bozuk değer varsayılana düşer");
+        assert!(!cfg.notch.triggers.click);
+    }
+
+    #[test]
+    fn old_primary_value_reads_as_fixed() {
+        let d = temp_dir("notch-primary");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[notch]\nmonitor = \"primary\"\n").unwrap();
+        let (cfg, _) = load(&p);
+        assert_eq!(cfg.notch.monitor, MonitorMode::Fixed);
+        assert!(cfg.notch.monitor_device.is_empty(), "boş: ana monitör");
+    }
+
+    #[test]
+    fn priority_is_repaired() {
+        let d = temp_dir("notch-priority");
+        let p = d.join(FILE_NAME);
+        fs::write(
+            &p,
+            "[notch]\npriority = [\"media\", \"bilinmeyen\", \"media\", \"info\"]\n",
+        )
+        .unwrap();
+        let (cfg, _) = load(&p);
+        use PriorityItem::*;
+        assert_eq!(
+            cfg.notch.priority,
+            vec![
+                Media,
+                Info,
+                Interaction,
+                CriticalTime,
+                AgentApproval,
+                Pomodoro
+            ]
+        );
     }
 
     #[test]

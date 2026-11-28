@@ -1,0 +1,19 @@
+[package]
+name = "ng-notch"
+description = "NotchGlow notch'u: durum makinesi, tetikleyiciler, görünürlük, monitör modları, öncelik seçici (N-01..N-11)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-anim.workspace = true
+ng-core.workspace = true
+ng-platform.workspace = true
+ng-render.workspace = true
+ng-theme.workspace = true
+
+[lints]
+workspace = true

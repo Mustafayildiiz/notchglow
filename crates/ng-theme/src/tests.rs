@@ -49,6 +49,18 @@ fn spring_matches_ng_anim_default() {
 }
 
 #[test]
+fn close_and_short_springs() {
+    // Figma 09: kapanış k 380 / c 34, kısa genişleme k 420 / c 30; kütle ortak.
+    use tokens::spring::*;
+    assert_eq!((CLOSE_STIFFNESS, CLOSE_DAMPING), (380.0, 34.0));
+    assert_eq!((SHORT_STIFFNESS, SHORT_DAMPING), (420.0, 30.0));
+    // İkisi de az sönümlü ama aşmaya yakın (ζ ≈ 0,87 ve 0,73; Figma 09 kesitleri).
+    let zeta = |k: f32, c: f32| c / (2.0 * (k * MASS).sqrt());
+    assert!((zeta(CLOSE_STIFFNESS, CLOSE_DAMPING) - 0.87).abs() < 0.01);
+    assert!((zeta(SHORT_STIFFNESS, SHORT_DAMPING) - 0.73).abs() < 0.01);
+}
+
+#[test]
 fn shape_sizes() {
     use tokens::shape::*;
     for s in Shape::ALL {

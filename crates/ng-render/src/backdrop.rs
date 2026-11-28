@@ -19,6 +19,7 @@
 //! Saydamlık efektleri kapalıysa veya güç tasarrufu açıksa çağıran ton + gren yedeğine
 //! geçer ([`effects_available`]); değişiklikler olay güdümlü bildirilir ([`EffectsWatch`]).
 
+use ng_anim::{Spring, SpringParams};
 use ng_platform::window::Hwnd;
 use ng_theme::Color;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
@@ -26,7 +27,8 @@ use windows::System::DispatcherQueueController;
 use windows::System::Power::{EnergySaverStatus, PowerManager};
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
-    CompositionColorBrush, CompositionEasingFunction, CompositionRoundedRectangleGeometry,
+    CompositionColorBrush, CompositionEasingFunction, CompositionLinearGradientBrush,
+    CompositionMappingMode, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
     Compositor, ContainerVisual,
 };
 use windows::UI::ViewManagement::UISettings;
@@ -37,11 +39,11 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::core::{HSTRING, IInspectable, Interface};
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 use crate::error::{Result, e};
 use crate::geom::ShapeDip;
-use crate::motion::{STEP, ShapeMotion};
+use crate::motion::{POS_EPS, STEP, ShapeMotion, VEL_EPS};
 
 /// UI iş parçacığının WinRT kompozitörü. **UI iş parçacığında, COM başka bir kipte
 /// başlatılmadan önce** oluşturulmalıdır (dağıtıcı kuyruğu STA ister).
@@ -103,31 +105,54 @@ fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
     )
 }
 
+/// Notch penceresinin WinRT katmanı (DComp içeriğinin altında, ADR 0006):
+/// - cam: HostBackdropBrush + ton, şekle kırpılmış (yalnızca cam temalarda)
+/// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`).
+///   Geometri compositor'da şekille aynı yaydan canlanır; kenar her aşamada (büyürken,
+///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizgi şeklin kenarında
+///   ortalanır: dış yarısı DComp içeriğinin dışında kalır ve her temada görünür.
 pub struct Backdrop {
     comp: Compositor,
     _target: DesktopWindowTarget,
+    /// Kırpılmamış kök: kaydırma (iniş/çekilme) buna uygulanır.
     root: ContainerVisual,
+    /// Cam: kırpılmış kap (yalnızca cam temalarda).
+    glass: Option<ContainerVisual>,
     geom: CompositionRoundedRectangleGeometry,
+    edge_geom: CompositionRoundedRectangleGeometry,
+    hair: CompositionSpriteShape,
+    hair_brush: CompositionColorBrush,
+    rim: CompositionSpriteShape,
+    rim_brush: CompositionLinearGradientBrush,
     tint: CompositionColorBrush,
     linear: CompositionEasingFunction,
     scale: f32,
 }
 
 impl Backdrop {
-    /// `hwnd` notch penceresidir; DComp içerik hedefi aynı pencerede üstte durur.
-    pub fn new(c: &WinrtCompositor, hwnd: Hwnd, size_px: (u32, u32), scale: f32) -> Result<Self> {
+    /// `hwnd` notch penceresidir; DComp içerik hedefi aynı pencerede üstte durur. `glass`:
+    /// bulanık cam katmanı kurulsun mu (`effect/blur > 0` temalar).
+    pub fn new(
+        c: &WinrtCompositor,
+        hwnd: Hwnd,
+        size_px: (u32, u32),
+        scale: f32,
+        glass: bool,
+    ) -> Result<Self> {
         let hwnd = HWND(hwnd.raw() as *mut _);
-        let on: i32 = 1;
-        // SAFETY: Belgelenmiş DWM özniteliği; değer yerel bir i32 (ADR 0006: verilmezse
-        // fırça siyah çizer).
-        unsafe {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_HOSTBACKDROPBRUSH,
-                (&raw const on).cast(),
-                size_of::<i32>() as u32,
-            )
-            .map_err(e("dwm_hostbackdrop"))?;
+        if glass {
+            let on: i32 = 1;
+            // SAFETY: Belgelenmiş DWM özniteliği; değer yerel bir i32 (ADR 0006: verilmezse
+            // fırça siyah çizer).
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_USE_HOSTBACKDROPBRUSH,
+                    (&raw const on).cast(),
+                    size_of::<i32>() as u32,
+                )
+                .map_err(e("dwm_hostbackdrop"))?;
+            }
         }
         let comp = c.comp.clone();
         let interop: ICompositorDesktopInterop = comp.cast().map_err(e("winrt_interop"))?;
@@ -138,28 +163,61 @@ impl Backdrop {
         let w = |r: windows::core::Result<()>| r.map_err(e("winrt_visual"));
         let root = comp.CreateContainerVisual().map_err(e("winrt_visual"))?;
         w(root.SetSize(size))?;
+        let top = root.Children().map_err(e("winrt_visual"))?;
         let geom = comp
             .CreateRoundedRectangleGeometry()
             .map_err(e("winrt_geometry"))?;
-        let clip = comp
-            .CreateGeometricClipWithGeometry(&geom)
-            .map_err(e("winrt_clip"))?;
-        w(root.SetClip(&clip))?;
-        let backdrop = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
-        w(backdrop.SetSize(size))?;
-        let brush = comp
-            .CreateHostBackdropBrush()
-            .map_err(e("winrt_backdrop_brush"))?;
-        w(backdrop.SetBrush(&brush))?;
-        let tint_visual = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
-        w(tint_visual.SetSize(size))?;
         let tint = comp
             .CreateColorBrushWithColor(ui_color(Color::rgba(0.0, 0.0, 0.0, 0.0)))
             .map_err(e("winrt_tint"))?;
-        w(tint_visual.SetBrush(&tint))?;
-        let children = root.Children().map_err(e("winrt_visual"))?;
-        w(children.InsertAtTop(&backdrop))?;
-        w(children.InsertAtTop(&tint_visual))?;
+        let glass_root = if glass {
+            let g = comp.CreateContainerVisual().map_err(e("winrt_visual"))?;
+            w(g.SetSize(size))?;
+            let clip = comp
+                .CreateGeometricClipWithGeometry(&geom)
+                .map_err(e("winrt_clip"))?;
+            w(g.SetClip(&clip))?;
+            let backdrop = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
+            w(backdrop.SetSize(size))?;
+            let brush = comp
+                .CreateHostBackdropBrush()
+                .map_err(e("winrt_backdrop_brush"))?;
+            w(backdrop.SetBrush(&brush))?;
+            let tint_visual = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
+            w(tint_visual.SetSize(size))?;
+            w(tint_visual.SetBrush(&tint))?;
+            let children = g.Children().map_err(e("winrt_visual"))?;
+            w(children.InsertAtTop(&backdrop))?;
+            w(children.InsertAtTop(&tint_visual))?;
+            w(top.InsertAtTop(&g))?;
+            Some(g)
+        } else {
+            None
+        };
+        // Kenar: aynı şekli izleyen ayrı geometri üzerinde iki çizgi.
+        let edge_geom = comp
+            .CreateRoundedRectangleGeometry()
+            .map_err(e("winrt_geometry"))?;
+        let shapes = comp.CreateShapeVisual().map_err(e("winrt_visual"))?;
+        w(shapes.SetSize(size))?;
+        let hair_brush = comp
+            .CreateColorBrushWithColor(ui_color(Color::rgba(0.0, 0.0, 0.0, 0.0)))
+            .map_err(e("winrt_brush"))?;
+        let hair = comp
+            .CreateSpriteShapeWithGeometry(&edge_geom)
+            .map_err(e("winrt_shape"))?;
+        w(hair.SetStrokeBrush(&hair_brush))?;
+        let rim_brush = comp.CreateLinearGradientBrush().map_err(e("winrt_brush"))?;
+        w(rim_brush.SetMappingMode(CompositionMappingMode::Absolute))?;
+        let rim = comp
+            .CreateSpriteShapeWithGeometry(&edge_geom)
+            .map_err(e("winrt_shape"))?;
+        w(rim.SetStrokeBrush(&rim_brush))?;
+        w(rim.SetStrokeThickness(0.0))?;
+        let list = shapes.Shapes().map_err(e("winrt_shape"))?;
+        w(list.Append(&hair))?;
+        w(list.Append(&rim))?;
+        w(top.InsertAtTop(&shapes))?;
         w(target.SetRoot(&root))?;
         let linear: CompositionEasingFunction = comp
             .CreateLinearEasingFunction()
@@ -170,11 +228,48 @@ impl Backdrop {
             comp,
             _target: target,
             root,
+            glass: glass_root,
             geom,
+            edge_geom,
+            hair,
+            hair_brush,
+            rim,
+            rim_brush,
             tint,
             linear,
             scale,
         })
+    }
+
+    /// Kenar görünümü. `opaque`: gövde opak (çizginin iç yarısı içeriğin altında kalır;
+    /// görünen genişlik aynı kalsın diye çizgi iki kat kalın). `rim`: kenar ışığı
+    /// duraklarıyla (konum 0–1 yukarıdan aşağı, renk) veya yok.
+    pub fn set_edges(
+        &self,
+        hair: Color,
+        hair_w: f32,
+        rim: Option<(&[(f32, Color)], f32)>,
+        opaque: bool,
+    ) -> Result<()> {
+        let k = if opaque { 2.0 } else { 1.0 } * self.scale;
+        let w = |r: windows::core::Result<()>| r.map_err(e("winrt_shape"));
+        w(self.hair_brush.SetColor(ui_color(hair)))?;
+        w(self.hair.SetStrokeThickness(hair_w * k))?;
+        match rim {
+            Some((stops, rim_w)) => {
+                let list = self.rim_brush.ColorStops().map_err(e("winrt_brush"))?;
+                w(list.Clear())?;
+                for (o, c) in stops {
+                    let stop = self
+                        .comp
+                        .CreateColorGradientStopWithOffsetAndColor(*o, ui_color(*c))
+                        .map_err(e("winrt_brush"))?;
+                    w(list.Append(&stop))?;
+                }
+                w(self.rim.SetStrokeThickness(rim_w * k))
+            }
+            None => w(self.rim.SetStrokeThickness(0.0)),
+        }
     }
 
     /// Ton rengi (V-06 "bulanıklık yoğunluğu" da ton/opaklık karışımıyla uygulanır).
@@ -182,21 +277,80 @@ impl Backdrop {
         self.tint.SetColor(ui_color(c)).map_err(e("winrt_tint"))
     }
 
+    /// Cam görünürlüğü (saydamlık kapalıysa ton + gren yedeği; kenar kalır).
     pub fn set_visible(&self, on: bool) -> Result<()> {
-        self.root.SetIsVisible(on).map_err(e("winrt_visual"))
+        match &self.glass {
+            Some(g) => g.SetIsVisible(on).map_err(e("winrt_visual")),
+            None => Ok(()),
+        }
+    }
+
+    /// Cam katmanını dikey kaydırır (DIP; negatif = yukarı), animasyonu durdurarak.
+    pub fn set_offset_y(&self, y: f32) -> Result<()> {
+        let _ = self.root.StopAnimation(&HSTRING::from("Offset.Y"));
+        self.root
+            .SetOffset(Vector3 {
+                X: 0.0,
+                Y: y * self.scale,
+                Z: 0.0,
+            })
+            .map_err(e("winrt_visual"))
+    }
+
+    /// DComp yüzeyinin `slide`'ıyla aynı yaydan anahtar kareler üretip cam katmanını
+    /// kaydırır (notch yukarıdan iner / yukarı çekilir).
+    pub fn slide(&self, from: f32, to: f32, params: SpringParams) -> Result<()> {
+        let s = f64::from(self.scale);
+        let spring = Spring::new(params, f64::from(from) * s, f64::from(to) * s);
+        let n = spring.cubic_segments(STEP, POS_EPS, VEL_EPS).len().max(1);
+        let dur = n as f64 * STEP;
+        let a = self
+            .comp
+            .CreateScalarKeyFrameAnimation()
+            .map_err(e("winrt_anim"))?;
+        for i in 0..=n {
+            let t = (i as f64 * STEP).min(dur);
+            let y = if i == n {
+                f64::from(to) * s
+            } else {
+                spring.sample(t).0
+            };
+            a.InsertKeyFrameWithEasingFunction((t / dur) as f32, y as f32, &self.linear)
+                .map_err(e("winrt_anim"))?;
+        }
+        a.SetDuration(TimeSpan {
+            Duration: (dur * 1e7) as i64,
+        })
+        .map_err(e("winrt_anim"))?;
+        self.root
+            .StartAnimation(&HSTRING::from("Offset.Y"), &a)
+            .map_err(e("winrt_anim"))
     }
 
     /// Sabit şekil (yerleşmiş durum).
     pub fn set_shape(&self, shape: ShapeDip) -> Result<()> {
-        let (o, s, r) = geometry(shape, self.scale);
-        for p in ["Offset", "Size", "CornerRadius"] {
-            let _ = self.geom.StopAnimation(&HSTRING::from(p));
+        let (o, sz, r) = geometry(shape, self.scale);
+        for g in [&self.geom, &self.edge_geom] {
+            for p in ["Offset", "Size", "CornerRadius"] {
+                let _ = g.StopAnimation(&HSTRING::from(p));
+            }
+            g.SetOffset(o).map_err(e("winrt_geometry"))?;
+            g.SetSize(sz).map_err(e("winrt_geometry"))?;
+            g.SetCornerRadius(v2(r, r)).map_err(e("winrt_geometry"))?;
         }
-        self.geom.SetOffset(o).map_err(e("winrt_geometry"))?;
-        self.geom.SetSize(s).map_err(e("winrt_geometry"))?;
-        self.geom
-            .SetCornerRadius(v2(r, r))
-            .map_err(e("winrt_geometry"))
+        self.set_rim_span(shape)
+    }
+
+    /// Kenar ışığı gradyanı şeklin üstünden altına uzanır (mutlak koordinat).
+    fn set_rim_span(&self, shape: ShapeDip) -> Result<()> {
+        let s = self.scale;
+        let r = shape.rect;
+        self.rim_brush
+            .SetStartPoint(v2(0.0, r.y * s))
+            .map_err(e("winrt_brush"))?;
+        self.rim_brush
+            .SetEndPoint(v2(0.0, r.bottom() * s))
+            .map_err(e("winrt_brush"))
     }
 
     /// DComp clip'iyle aynı yaydan anahtar kareler üretip geometriyi canlandırır.
@@ -230,14 +384,16 @@ impl Backdrop {
             let r = geometry(s, sc).2;
             v2(r, r)
         })?;
-        let start = |p: &str, a: &windows::UI::Composition::Vector2KeyFrameAnimation| {
-            self.geom
-                .StartAnimation(&HSTRING::from(p), a)
-                .map_err(e("winrt_anim"))
-        };
-        start("Offset", &offset)?;
-        start("Size", &size)?;
-        start("CornerRadius", &radius)
+        for g in [&self.geom, &self.edge_geom] {
+            let start = |p: &str, a: &windows::UI::Composition::Vector2KeyFrameAnimation| {
+                g.StartAnimation(&HSTRING::from(p), a)
+                    .map_err(e("winrt_anim"))
+            };
+            start("Offset", &offset)?;
+            start("Size", &size)?;
+            start("CornerRadius", &radius)?;
+        }
+        self.set_rim_span(motion.target())
     }
 }
 
