@@ -1,0 +1,4752 @@
+{
+  "source": "Figma eRwVevpPYdMpgEi7iVfiBt (Windows Notch & Taskbar - Tasarım)",
+  "exported": "2026-11-28",
+  "exporter": "crates/ng-theme/figma/export.js",
+  "collections": [
+    {
+      "name": "Tema",
+      "modes": [
+        "Liquid Glass",
+        "Material You",
+        "Buzlu Cam",
+        "Düz",
+        "Yüksek Kontrast"
+      ],
+      "variables": [
+        {
+          "name": "brand/body",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (body)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/body"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/body"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/body"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/duz/body"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/hc/body"
+              }
+            }
+          }
+        },
+        {
+          "name": "brand/eye",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (eye)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/eye"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/eye"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/eye"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/surface"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/surface"
+              }
+            }
+          }
+        },
+        {
+          "name": "brand/glow",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (glow)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/glow"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/glow"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/glow"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/duz/glow"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/hc/glow"
+              }
+            }
+          }
+        },
+        {
+          "name": "brand/rim",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (rim)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/rim"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/rim"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/rim"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/duz/rim"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/hc/rim"
+              }
+            }
+          }
+        },
+        {
+          "name": "brand/tile",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (tile)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/tile"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/tile"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/tile"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/duz/tile"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/hc/tile"
+              }
+            }
+          }
+        },
+        {
+          "name": "brand/wing",
+          "type": "COLOR",
+          "description": "NotchGlow simgesi — temaya özgü marka rengi (wing)",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/lg/wing"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/my/wing"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/bc/wing"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/duz/wing"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "brand/hc/wing"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/accent"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/accent"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/accent"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/accent"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/danger"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/danger"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/danger"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/danger"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/danger"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/divider"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/divider"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/divider"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/divider"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/divider"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/focus-ring",
+          "type": "COLOR",
+          "description": "Klavye odak halkası (2 px, 2 px dış boşluk).",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/focus-ring"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/focus-ring"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/focus-ring"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/focus-ring"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/focus-ring"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/focus-scrim"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/focus-scrim"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/focus-scrim"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/focus-scrim"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/focus-scrim"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/on-accent"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/on-accent"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/on-accent"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/on-accent"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/on-accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/shadow"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/shadow"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/shadow"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/shadow"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/shadow"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/stroke"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/stroke"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/stroke"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/stroke"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/stroke"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/success"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/success"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/success"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/success"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/success"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/surface"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/surface"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/surface"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/surface"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/surface"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/surface-pressed"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/surface-pressed"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/surface-pressed"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/surface-pressed"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/surface-pressed"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/surface-raised"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/surface-raised"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/surface-raised"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/surface-raised"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/surface-raised"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/text-disabled"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/text-disabled"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/text-disabled"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/text-disabled"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/text-disabled"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/text-primary"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/text-primary"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/text-primary"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/text-primary"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/text-primary"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/text-scrim"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/text-scrim"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/text-scrim"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/text-scrim"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/text-scrim"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/text-secondary"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/text-secondary"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/text-secondary"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/text-secondary"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/text-secondary"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/track"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/track"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/track"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/track"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/track"
+              }
+            }
+          }
+        },
+        {
+          "name": "color/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/warning"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/warning"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/warning"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/warning"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/warning"
+              }
+            }
+          }
+        },
+        {
+          "name": "effect/blur",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "number": 40
+            },
+            "Material You": {
+              "number": 0
+            },
+            "Buzlu Cam": {
+              "number": 24
+            },
+            "Düz": {
+              "number": 0
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
+          "name": "effect/shadow-opacity",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "number": 0.25
+            },
+            "Material You": {
+              "number": 0.3
+            },
+            "Buzlu Cam": {
+              "number": 0.3
+            },
+            "Düz": {
+              "number": 0
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
+          "name": "fx/glass",
+          "type": "BOOLEAN",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "bool": true
+            },
+            "Material You": {
+              "bool": false
+            },
+            "Buzlu Cam": {
+              "bool": false
+            },
+            "Düz": {
+              "bool": false
+            },
+            "Yüksek Kontrast": {
+              "bool": false
+            }
+          }
+        },
+        {
+          "name": "fx/glow-strength",
+          "type": "FLOAT",
+          "description": "Parıltı katman opaklığı (yüzde, 0–100).",
+          "values": {
+            "Liquid Glass": {
+              "number": 70
+            },
+            "Material You": {
+              "number": 50
+            },
+            "Buzlu Cam": {
+              "number": 55
+            },
+            "Düz": {
+              "number": 40
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
+          "name": "fx/grain",
+          "type": "BOOLEAN",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "bool": false
+            },
+            "Material You": {
+              "bool": false
+            },
+            "Buzlu Cam": {
+              "bool": true
+            },
+            "Düz": {
+              "bool": false
+            },
+            "Yüksek Kontrast": {
+              "bool": false
+            }
+          }
+        },
+        {
+          "name": "fx/grain-opacity",
+          "type": "FLOAT",
+          "description": "Gren katman opaklığı (yüzde, 0–100).",
+          "values": {
+            "Liquid Glass": {
+              "number": 0
+            },
+            "Material You": {
+              "number": 0
+            },
+            "Buzlu Cam": {
+              "number": 60
+            },
+            "Düz": {
+              "number": 0
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
+          "name": "fx/rim",
+          "type": "BOOLEAN",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "bool": true
+            },
+            "Material You": {
+              "bool": false
+            },
+            "Buzlu Cam": {
+              "bool": false
+            },
+            "Düz": {
+              "bool": false
+            },
+            "Yüksek Kontrast": {
+              "bool": false
+            }
+          }
+        },
+        {
+          "name": "fx/shadow",
+          "type": "BOOLEAN",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "bool": true
+            },
+            "Material You": {
+              "bool": true
+            },
+            "Buzlu Cam": {
+              "bool": true
+            },
+            "Düz": {
+              "bool": false
+            },
+            "Yüksek Kontrast": {
+              "bool": false
+            }
+          }
+        },
+        {
+          "name": "radius/card",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "number": 14
+            },
+            "Material You": {
+              "number": 16
+            },
+            "Buzlu Cam": {
+              "number": 8
+            },
+            "Düz": {
+              "number": 8
+            },
+            "Yüksek Kontrast": {
+              "number": 6
+            }
+          }
+        },
+        {
+          "name": "radius/control",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "number": 10
+            },
+            "Material You": {
+              "number": 20
+            },
+            "Buzlu Cam": {
+              "number": 4
+            },
+            "Düz": {
+              "number": 6
+            },
+            "Yüksek Kontrast": {
+              "number": 4
+            }
+          }
+        },
+        {
+          "name": "radius/inner",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Liquid Glass": {
+              "number": 10
+            },
+            "Material You": {
+              "number": 12
+            },
+            "Buzlu Cam": {
+              "number": 6
+            },
+            "Düz": {
+              "number": 4
+            },
+            "Yüksek Kontrast": {
+              "number": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ton",
+      "modes": [
+        "Koyu",
+        "Açık"
+      ],
+      "variables": [
+        {
+          "name": "bc/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.3765,
+                0.8039,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0.3725,
+                0.7216,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.6,
+                0.6431,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.7686,
+                0.1686,
+                0.1098,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.08
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.08
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/focus-ring",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/accent"
+              }
+            },
+            "Açık": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "bc/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.5
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.36
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.14
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.12
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.08
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.4235,
+                0.7961,
+                0.3725,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.0588,
+                0.4824,
+                0.0588,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.13,
+                0.13,
+                0.14,
+                0.78
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.95,
+                0.95,
+                0.95,
+                0.78
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.04
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.04
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.07
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.7
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.36
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.36
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.9
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.2
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.3
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.77
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.62
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.22
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.2
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9882,
+                0.8824,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.6157,
+                0.3647,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/body",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9412,
+                0.9569,
+                0.9725,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.102,
+                0.1098,
+                0.1255,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/eye",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1176,
+                0.1333,
+                0.1569,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9529,
+                0.9608,
+                0.9725,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/glow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.3765,
+                0.8039,
+                1,
+                0.3
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0.3725,
+                0.7216,
+                0.22
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/rim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.18
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.08
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/tile",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.08
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.45
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/bc/wing",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9412,
+                0.9569,
+                0.9725,
+                0.4
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.102,
+                0.1098,
+                0.1255,
+                0.32
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/duz/body",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9216,
+                0.9216,
+                0.9216,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1098,
+                0.1098,
+                0.1098,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/duz/glow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/duz/rim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/duz/tile",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/duz/wing",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9216,
+                0.9216,
+                0.9216,
+                0.4
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1098,
+                0.1098,
+                0.1098,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/hc/body",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/hc/glow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/hc/rim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/hc/tile",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/hc/wing",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/body",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.0941,
+                0.1098,
+                0.1569,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/eye",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.0784,
+                0.0941,
+                0.1412,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9608,
+                0.9686,
+                0.9882,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/glow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.4784,
+                0.7216,
+                1,
+                0.35
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0.4196,
+                0.8784,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/rim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.35
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.9
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/tile",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.12
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.55
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/lg/wing",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.5
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.0941,
+                0.1098,
+                0.1569,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/body",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9098,
+                0.8706,
+                0.9725,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1137,
+                0.098,
+                0.1686,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/eye",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2902,
+                0.2667,
+                0.3451,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9098,
+                0.8706,
+                0.9725,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/glow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.8157,
+                0.7373,
+                1,
+                0.3
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.4039,
+                0.3137,
+                0.6431,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/rim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/tile",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2902,
+                0.2667,
+                0.3451,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9098,
+                0.8706,
+                0.9725,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "brand/my/wing",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.9098,
+                0.8706,
+                0.9725,
+                0.45
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1137,
+                0.098,
+                0.1686,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.19,
+                0.82,
+                0.35,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.05,
+                0.55,
+                0.2,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.27,
+                0.23,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.8,
+                0.1,
+                0.1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/focus-ring",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/accent"
+              }
+            },
+            "Açık": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "duz/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.7
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.45
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.08
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.19,
+                0.82,
+                0.35,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.05,
+                0.55,
+                0.2,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1412,
+                0.1412,
+                0.149,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.898,
+                0.898,
+                0.898,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.0863,
+                0.0863,
+                0.0941,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.949,
+                0.949,
+                0.949,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.35
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.6314,
+                0.6314,
+                0.651,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.3529,
+                0.3529,
+                0.3725,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.18
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.12
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.8,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.6,
+                0.4,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1,
+                0.92,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.22,
+                0,
+                0.43,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.42,
+                0.42,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.69,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.7
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.7
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/focus-ring",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.22,
+                0,
+                0.43,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.85
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.6
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.25,
+                0.95,
+                0.25,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0.4,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1,
+                0.1,
+                0.1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9,
+                0.9,
+                0.9,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.25,
+                0.95,
+                0.25,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.38,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.5,
+                0.5,
+                0.5,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.5,
+                0.5,
+                0.5,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.48,
+                0.3,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.48,
+                0.72,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0.42,
+                0.88,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.45,
+                0.45,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.82,
+                0.18,
+                0.18,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.12
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.08
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/focus-ring",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/accent"
+              }
+            },
+            "Açık": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "lg/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.55
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.02,
+                0.1,
+                0.2,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.28
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.14
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.35
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.85
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.3,
+                0.85,
+                0.45,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.08,
+                0.55,
+                0.22,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1,
+                0.1,
+                0.14,
+                0.45
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.55
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.18
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.05
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.38
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.07,
+                0.07,
+                0.1,
+                0.36
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.07,
+                0.07,
+                0.1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.22
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.35
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.74
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.07,
+                0.07,
+                0.1,
+                0.7
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.22
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.12
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                0.76,
+                0.28,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.7,
+                0.42,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.8157,
+                0.7373,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.4039,
+                0.3137,
+                0.6431,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/danger",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.949,
+                0.7216,
+                0.7098,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.702,
+                0.149,
+                0.1176,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/divider",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2863,
+                0.2706,
+                0.3098,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.7922,
+                0.7686,
+                0.8157,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/focus-ring",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/accent"
+              }
+            },
+            "Açık": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/accent"
+              }
+            }
+          }
+        },
+        {
+          "name": "my/focus-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.6
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.4
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/on-accent",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2196,
+                0.1176,
+                0.4471,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/shadow",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.32
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.16
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/stroke",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2902,
+                0.2667,
+                0.3451,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.7922,
+                0.7686,
+                0.8157,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/success",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.4902,
+                0.8627,
+                0.6039,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1176,
+                0.4196,
+                0.2275,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/surface",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1294,
+                0.1216,
+                0.149,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9529,
+                0.9294,
+                0.9686,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/surface-pressed",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2118,
+                0.2039,
+                0.2314,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.902,
+                0.8784,
+                0.9137,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/surface-raised",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1686,
+                0.1608,
+                0.1882,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9255,
+                0.902,
+                0.9412,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/text-disabled",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.902,
+                0.8784,
+                0.9137,
+                0.38
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1137,
+                0.1059,
+                0.1255,
+                0.38
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/text-primary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.902,
+                0.8784,
+                0.9137,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1137,
+                0.1059,
+                0.1255,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/text-scrim",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/text-secondary",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.7922,
+                0.7686,
+                0.8157,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.2863,
+                0.2706,
+                0.3098,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/track",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2863,
+                0.2706,
+                0.3098,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.7922,
+                0.7686,
+                0.8157,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/warning",
+          "type": "COLOR",
+          "description": "",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.949,
+                0.7686,
+                0.4275,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.4784,
+                0.349,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/bg",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.125,
+                0.125,
+                0.125,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.953,
+                0.953,
+                0.953,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/card",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.17,
+                0.17,
+                0.17,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.99,
+                0.99,
+                0.99,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/card-stroke",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0,
+                0,
+                0,
+                0.25
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.06
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/control",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.06
+              ]
+            },
+            "Açık": {
+              "color": [
+                1,
+                1,
+                1,
+                0.85
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/control-stroke",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.09
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.12
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/divider",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.08
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.08
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/nav-selected",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.06
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.04
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/text",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.1,
+                0.1,
+                0.1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "win/text-secondary",
+          "type": "COLOR",
+          "description": "Ayarlar penceresi (yerel Win32, Mica benzeri) nötr rolü; temadan bağımsız, yalnızca Koyu/Açık.",
+          "values": {
+            "Koyu": {
+              "color": [
+                1,
+                1,
+                1,
+                0.78
+              ]
+            },
+            "Açık": {
+              "color": [
+                0,
+                0,
+                0,
+                0.62
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Şekil",
+      "modes": [
+        "Notch",
+        "Yüzen Ada"
+      ],
+      "variables": [
+        {
+          "name": "shape/closed-height",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 34
+            },
+            "Yüzen Ada": {
+              "number": 34
+            }
+          }
+        },
+        {
+          "name": "shape/closed-radius-bottom",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 14
+            },
+            "Yüzen Ada": {
+              "number": 17
+            }
+          }
+        },
+        {
+          "name": "shape/closed-radius-top",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 0
+            },
+            "Yüzen Ada": {
+              "number": 17
+            }
+          }
+        },
+        {
+          "name": "shape/closed-width",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 190
+            },
+            "Yüzen Ada": {
+              "number": 190
+            }
+          }
+        },
+        {
+          "name": "shape/hover-height",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 38
+            },
+            "Yüzen Ada": {
+              "number": 38
+            }
+          }
+        },
+        {
+          "name": "shape/hover-radius-bottom",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 16
+            },
+            "Yüzen Ada": {
+              "number": 19
+            }
+          }
+        },
+        {
+          "name": "shape/hover-radius-top",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 0
+            },
+            "Yüzen Ada": {
+              "number": 19
+            }
+          }
+        },
+        {
+          "name": "shape/hover-width",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 206
+            },
+            "Yüzen Ada": {
+              "number": 206
+            }
+          }
+        },
+        {
+          "name": "shape/margin-top",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 0
+            },
+            "Yüzen Ada": {
+              "number": 14
+            }
+          }
+        },
+        {
+          "name": "shape/open-height",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 168
+            },
+            "Yüzen Ada": {
+              "number": 168
+            }
+          }
+        },
+        {
+          "name": "shape/open-radius-bottom",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 28
+            },
+            "Yüzen Ada": {
+              "number": 32
+            }
+          }
+        },
+        {
+          "name": "shape/open-radius-top",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 0
+            },
+            "Yüzen Ada": {
+              "number": 32
+            }
+          }
+        },
+        {
+          "name": "shape/open-width",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 420
+            },
+            "Yüzen Ada": {
+              "number": 420
+            }
+          }
+        },
+        {
+          "name": "shape/pad-x",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 14
+            },
+            "Yüzen Ada": {
+              "number": 14
+            }
+          }
+        },
+        {
+          "name": "shape/short-height",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 40
+            },
+            "Yüzen Ada": {
+              "number": 40
+            }
+          }
+        },
+        {
+          "name": "shape/short-min-width",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 260
+            },
+            "Yüzen Ada": {
+              "number": 260
+            }
+          }
+        },
+        {
+          "name": "shape/short-radius-bottom",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 18
+            },
+            "Yüzen Ada": {
+              "number": 20
+            }
+          }
+        },
+        {
+          "name": "shape/short-radius-top",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Notch": {
+              "number": 0
+            },
+            "Yüzen Ada": {
+              "number": 20
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Hareket",
+      "modes": [
+        "Değer"
+      ],
+      "variables": [
+        {
+          "name": "dock/gap",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 6
+            }
+          }
+        },
+        {
+          "name": "dock/icon-size",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 44
+            }
+          }
+        },
+        {
+          "name": "dock/influence-radius",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 120
+            }
+          }
+        },
+        {
+          "name": "dock/max-scale",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 1.6
+            }
+          }
+        },
+        {
+          "name": "spring/damping",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 26
+            }
+          }
+        },
+        {
+          "name": "spring/mass",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 1
+            }
+          }
+        },
+        {
+          "name": "spring/stiffness",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 300
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ölçü",
+      "modes": [
+        "Değer"
+      ],
+      "variables": [
+        {
+          "name": "control/height-md",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 32
+            }
+          }
+        },
+        {
+          "name": "control/height-sm",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 28
+            }
+          }
+        },
+        {
+          "name": "doc/bg",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.945,
+                0.945,
+                0.955,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/card",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/line",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.86,
+                0.86,
+                0.89,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/oneri",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.95,
+                0.55,
+                0.1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/stage",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.11,
+                0.11,
+                0.14,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/tag",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.36,
+                0.27,
+                0.9,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/text",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.08,
+                0.08,
+                0.1,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "doc/text-secondary",
+          "type": "COLOR",
+          "description": "Yalnızca Figma belge çerçeveleri (başlık, not, etiket) için; ürün arayüzünde kullanılmaz.",
+          "values": {
+            "Değer": {
+              "color": [
+                0.38,
+                0.38,
+                0.43,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "icon/lg",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 24
+            }
+          }
+        },
+        {
+          "name": "icon/md",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 20
+            }
+          }
+        },
+        {
+          "name": "icon/sm",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 16
+            }
+          }
+        },
+        {
+          "name": "radius/full",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 999
+            }
+          }
+        },
+        {
+          "name": "radius/xs",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 2
+            }
+          }
+        },
+        {
+          "name": "space/1",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 4
+            }
+          }
+        },
+        {
+          "name": "space/10",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 40
+            }
+          }
+        },
+        {
+          "name": "space/12",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 48
+            }
+          }
+        },
+        {
+          "name": "space/2",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 8
+            }
+          }
+        },
+        {
+          "name": "space/3",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 12
+            }
+          }
+        },
+        {
+          "name": "space/4",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 16
+            }
+          }
+        },
+        {
+          "name": "space/5",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 20
+            }
+          }
+        },
+        {
+          "name": "space/6",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 24
+            }
+          }
+        },
+        {
+          "name": "space/8",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 32
+            }
+          }
+        },
+        {
+          "name": "stroke/hairline",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 1
+            }
+          }
+        },
+        {
+          "name": "type/11",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 11
+            }
+          }
+        },
+        {
+          "name": "type/12",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 12
+            }
+          }
+        },
+        {
+          "name": "type/13",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 13
+            }
+          }
+        },
+        {
+          "name": "type/15",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 15
+            }
+          }
+        },
+        {
+          "name": "type/20",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 20
+            }
+          }
+        },
+        {
+          "name": "type/28",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 28
+            }
+          }
+        },
+        {
+          "name": "type/44",
+          "type": "FLOAT",
+          "description": "",
+          "values": {
+            "Değer": {
+              "number": 44
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
