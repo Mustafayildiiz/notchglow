@@ -11,8 +11,8 @@ Her konunun tek bir kaynağı vardır:
 
 | Konu | Kaynak | Diğer taraf |
 | --- | --- | --- |
-| Spike raporları, ölçümler, izlenebilirlik, ADR'ler, CLAUDE.md | Depo (`docs/`) | Obsidian kısa özet + GitHub bağlantısı verir |
-| SRS | Claude Docs canlı belgesi (+ Obsidian kopyası) | Depo yalnızca kimliklere atıf yapar |
+| Spike raporları, ölçümler, izlenebilirlik, ADR'ler | Depo (`docs/`) | Obsidian kısa özet + GitHub bağlantısı verir |
+| SRS | Canlı SRS belgesi (+ Obsidian kopyası) | Depo yalnızca kimliklere atıf yapar |
 | Yol haritası, değişiklik günlüğü, TODO, kararlar | Obsidian | Depo kopyalamaz |
 
 Kullanıcı oturumdayken faz planı depoya (`docs/plan/`) yazılmaz; plan Obsidian yol haritasında yaşar. Yalnızca kullanıcı yokken plan `docs/plan/faz-N.md` olarak kaydedilir.
