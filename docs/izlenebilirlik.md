@@ -70,7 +70,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-05 | O | 3 | planlandı |  |
 | E-06 | O | 3 | planlandı |  |
 | E-07 | O | 3 | planlandı |  |
-| E-08 | Ol | 3 | yapılıyor | spike 06: karar bekliyor |
+| E-08 | Ol | 3 | yapılıyor | spike 06: Radio.StateChanged, "radyolar kapandı/açıldı" |
 | E-09 | Ol | 3 | planlandı |  |
 | E-10 | Z | 3 | planlandı |  |
 | E-11 | Z | 3 | yapılıyor | spike 06: on_key süzgeci |

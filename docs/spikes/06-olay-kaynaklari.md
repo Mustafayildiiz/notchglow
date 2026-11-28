@@ -53,7 +53,9 @@
 3. Belgelenmemiş kayıt defteri anahtarı uçak modunu doğrudan ve ~1 s daha erken bildiriyor. Ancak belgelenmemiş bir sözleşme olduğu için değişmez kural gereği kullanılmaz; kullanılması kullanıcı onayı gerektirir.
 4. Wi-Fi ve Bluetooth radyo olayları E-05 / E-07 için doğrudan kullanılabilir.
 
-**Seçenekler (E-08, öncelik Ol, Faz 3; faz sonu raporunda soruldu):**
+**Karar (kullanıcı onayı 2026-11-28):** seçenek (a). E-08, belgelenmiş `Radio.StateChanged` ile "kablosuz radyolar kapandı/açıldı" olarak gösterilir. Belgelenmemiş anahtar kullanılmaz. SRS önerisi: E-08 metni buna göre güncellensin.
+
+**Değerlendirilen seçenekler:**
 - **(a)** E-08 "uçak modu" yerine "kablosuz radyolar kapandı/açıldı" olarak gösterilir. Belgelenmiş `Radio.StateChanged` kullanılır. **Önerilen.**
 - **(b)** Belgelenmemiş kayıt defteri anahtarı izin verilerek kullanılır. Kural istisnası olur.
 - **(c)** E-08 bırakılır.
