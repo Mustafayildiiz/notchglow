@@ -1,3 +1,14 @@
 * text=auto eol=lf
+
+# Açık kurallar: `text=auto` git'in sezgisine dayanır. Üretilmiş dosyaların bayt bayt
+# karşılaştırıldığı testler (ng-theme generated.rs) her makinede LF görmelidir.
+*.rs   text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.ftl  text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.js   text eol=lf
+
 *.png binary
 *.ico binary
