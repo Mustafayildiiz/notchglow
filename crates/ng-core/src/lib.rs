@@ -7,6 +7,7 @@
 //! - [`config`]: sürümlü, bozulmaya dayanıklı yapılandırma (NF-09)
 //! - [`i18n`]: TR/EN Fluent metinleri (NF-10)
 //! - [`logging`]: boyut sınırlı, dönen, kişisel veri içermeyen log
+//! - [`present`]: modüllerin notch'a verdiği içerik ve öncelik sınıfları (N-09, ADR 0008)
 //!
 //! Bu crate `unsafe` içermez; platform kodu `ng-platform` içindedir.
 #![forbid(unsafe_code)]
@@ -16,8 +17,10 @@ pub mod event;
 pub mod i18n;
 pub mod logging;
 pub mod module;
+pub mod present;
 pub mod time;
 pub mod timer;
 
 pub use event::{Event, EventBus, EventSender, Waker};
 pub use module::{Ctx, Module, ModuleError, ModuleHost, ModuleId, ModuleState};
+pub use present::{ImageHandle, PriorityClass, PriorityItem, Progress, ViewState};

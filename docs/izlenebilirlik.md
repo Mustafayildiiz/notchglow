@@ -6,18 +6,18 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
 | N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel) |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`) |
 | N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md) |
-| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
-| N-05 | Z | 1 | planlandı |  |
+| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008) |
+| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` (varsayılan Aktif monitör, kullanıcı kararı 2026-11-28) |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
 | N-07 | O | 1 | planlandı |  |
 | N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
-| N-09 | Z | 1 | planlandı |  |
+| N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir) |
 | M-01 | Z | 1 | yapılıyor | spike 07; ng-render `image::decode` (kapak, arka plan iş parçacığı, WIC) |
 | M-02 | Z | 1 | yapılıyor | spike 07 |
 | M-03 | O | 1 | yapılıyor | ng-render `Painter::image` (şekle kırpılmış kapak); ses dalgası adım 4 |
-| M-04 | O | 1 | planlandı |  |
+| M-04 | O | 1 | planlandı | ADR 0008: `Progress` başlangıç noktası (konum + an + hız), compositor animasyonu |
 | M-05 | O | 1 | yapılıyor | spike 07 |
 | M-06 | Ol | 1 | planlandı |  |
 | F-01 | Z | 2 | planlandı |  |
@@ -91,8 +91,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-07 | O | 3 | planlandı |  |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
-| N-10 | Z | 1 | planlandı |  |
-| N-11 | O | 1 | planlandı |  |
+| N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı) |
+| N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module` |
 | M-07 | O | 1 | planlandı |  |
 | M-08 | O | 1 | planlandı |  |
 | T-08 | Z | 5 | planlandı |  |
@@ -132,8 +132,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs |
 | NF-07 | — | 1 | planlandı |  |
 | NF-08 | — | tümü | planlandı |  |
-| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs |
+| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar) |
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
-| NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs |
+| NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | planlandı |  |
 | NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu) |

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::module::ModuleId;
+use crate::present::{PriorityClass, ViewState};
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -28,6 +29,21 @@ pub enum Event {
     VisibilityChanged { module: ModuleId, visible: bool },
     /// Yapılandırma yeniden yüklendi.
     ConfigChanged,
+    /// Modül notch'ta içerik sunuyor veya sunumunu güncelliyor (ADR 0008). Görünüm
+    /// kutulanır: küçük olaylar kanalda büyük bir enum taşımasın.
+    Present {
+        module: ModuleId,
+        class: PriorityClass,
+        view: Box<ViewState>,
+    },
+    /// Modül sunumunu geri çekti.
+    Withdraw { module: ModuleId },
+    /// Kısa genişleme isteği (N-04 "olay gelince açılma"): notch kısa süre genişleyip
+    /// görünümü gösterir, sonra önceki duruma döner.
+    Pulse {
+        module: ModuleId,
+        view: Box<ViewState>,
+    },
     /// Uygulama kapanıyor.
     Shutdown,
 }
