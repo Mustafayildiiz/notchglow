@@ -10,7 +10,6 @@ mod shell;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use ng_core::config::{self, LoadOutcome};
 use ng_core::i18n::I18n;
@@ -19,10 +18,17 @@ use ng_platform::event_loop::{Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
-/// İlk çizimden sonra working set kırpma gecikmesi (ADR 0004). Kimlik, `TimerRegistry`
-/// kimliklerinden (1'den başlar) ayrı bir aralıktadır.
-const TRIM_TIMER: u32 = 0x4000_0001;
-const TRIM_DELAY: Duration = Duration::from_secs(2);
+
+/// Geliştirici seçeneği: `--debug-toggles N` hapı 1,2 s arayla N kez aç/kapar (ölçüm için).
+fn debug_toggles() -> u32 {
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--debug-toggles" {
+            return args.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        }
+    }
+    0
+}
 
 /// Faz 0 iskeletinde olay akışını doğrulayan boş modül. Faz 1'de notch modülüyle
 /// değiştirilecek.
@@ -75,31 +81,37 @@ fn main() {
     host.borrow_mut().register(Box::new(DemoModule));
     host.borrow_mut().start_all();
 
-    // Faz 1 adım 2: geçici kabuk (statik kapalı hap). Hata modülü durdurur, uygulamayı değil.
-    let shell = match shell::Shell::new(ng_theme::Look::default()) {
+    // Faz 1 adım 2: geçici kabuk (kapalı hap, tıklayınca aç/kapa). Hata kabuğu durdurur,
+    // uygulamayı değil (NF-06).
+    let mut shell = match shell::Shell::new(
+        ng_theme::Look::default(),
+        event_loop.timers(),
+        event_loop.waker(),
+        debug_toggles(),
+    ) {
         Ok(s) => Some(s),
         Err(kind) => {
             logging::error("notch", kind);
             None
         }
     };
-    let timers = event_loop.timers();
-    timers.start(TRIM_TIMER, TRIM_DELAY);
     logging::info("app", "started");
 
     let loop_host = Rc::clone(&host);
     let code = event_loop.run(move |signal| {
-        let _keep = &shell;
         match signal {
             Signal::EndSession => return Control::Quit,
-            Signal::Timer(TRIM_TIMER) => {
-                timers.stop(TRIM_TIMER);
-                if ng_platform::process::trim_working_set() {
-                    logging::info("app", "working_set_trimmed");
+            Signal::Timer(id) => {
+                if let Some(s) = shell.as_mut() {
+                    s.on_timer(id);
                 }
                 return Control::Continue;
             }
-            Signal::Timer(_) | Signal::Events => {}
+            Signal::Events => {
+                if let Some(s) = shell.as_mut() {
+                    s.pump();
+                }
+            }
         }
         let mut quit = false;
         bus.drain(|ev| {

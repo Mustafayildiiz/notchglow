@@ -15,12 +15,14 @@
 pub mod error;
 pub mod geom;
 pub mod gpu;
+pub mod motion;
 pub mod painter;
 pub mod surface;
 
 pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
+pub use motion::ShapeMotion;
 pub use painter::Painter;
 pub use surface::Surface;
 

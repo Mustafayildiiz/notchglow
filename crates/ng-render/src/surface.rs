@@ -18,8 +18,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionRectangleClip, IDCompositionTarget,
-    IDCompositionVisual,
+    DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionAnimation, IDCompositionRectangleClip,
+    IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -32,6 +32,7 @@ use windows::Win32::Graphics::Dxgi::{
 use crate::error::{Result, e};
 use crate::geom::{ShapeDip, scale_of};
 use crate::gpu::Gpu;
+use crate::motion::{STEP, ShapeMotion};
 use crate::painter::{Painter, d2d_color};
 
 pub struct Surface {
@@ -219,6 +220,52 @@ impl Surface {
             c.SetBottomLeftRadiusY2(bottom).map_err(e("clip"))?;
             c.SetBottomRightRadiusX2(bottom).map_err(e("clip"))?;
             c.SetBottomRightRadiusY2(bottom).map_err(e("clip"))?;
+        }
+        Ok(())
+    }
+
+    /// Clip'i yayların hareketine bağlar (N-02, spike 01 mod C). Hareketi compositor
+    /// yürütür; çağrıdan hemen sonra `Gpu::commit` yapılmalıdır, çünkü animasyon zamanı
+    /// commit anında başlar ve `ShapeMotion`'ın çapası da o andır.
+    pub fn animate_clip(&self, motion: &ShapeMotion) -> Result<()> {
+        let s = f64::from(self.scale());
+        let segs = motion.segments();
+        let ends = motion.targets();
+        // SAFETY: Animasyon nesneleri bu cihazdan oluşturulur ve clip'e bağlanır; clip bu
+        // yüzeye aittir. Yalnızca sayısal değerler yazılır.
+        unsafe {
+            let build = |i: usize| -> Result<IDCompositionAnimation> {
+                let anim = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+                for sg in &segs[i] {
+                    anim.AddCubic(
+                        sg.begin,
+                        (s * sg.constant) as f32,
+                        (s * sg.linear) as f32,
+                        (s * sg.quadratic) as f32,
+                        (s * sg.cubic) as f32,
+                    )
+                    .map_err(e("dcomp_anim"))?;
+                }
+                let t_end = segs[i].last().map_or(0.0, |sg| sg.begin + STEP);
+                anim.End(t_end, (s * ends[i].max(0.0)) as f32)
+                    .map_err(e("dcomp_anim"))?;
+                Ok(anim)
+            };
+            let c = &self.clip;
+            c.SetLeft(&build(0)?).map_err(e("clip"))?;
+            c.SetTop(&build(1)?).map_err(e("clip"))?;
+            c.SetRight(&build(2)?).map_err(e("clip"))?;
+            c.SetBottom(&build(3)?).map_err(e("clip"))?;
+            let top = build(4)?;
+            c.SetTopLeftRadiusX(&top).map_err(e("clip"))?;
+            c.SetTopLeftRadiusY(&top).map_err(e("clip"))?;
+            c.SetTopRightRadiusX(&top).map_err(e("clip"))?;
+            c.SetTopRightRadiusY(&top).map_err(e("clip"))?;
+            let bottom = build(5)?;
+            c.SetBottomLeftRadiusX(&bottom).map_err(e("clip"))?;
+            c.SetBottomLeftRadiusY(&bottom).map_err(e("clip"))?;
+            c.SetBottomRightRadiusX(&bottom).map_err(e("clip"))?;
+            c.SetBottomRightRadiusY(&bottom).map_err(e("clip"))?;
         }
         Ok(())
     }

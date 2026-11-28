@@ -135,6 +135,7 @@ dependencies = [
 name = "ng-render"
 version = "0.0.1"
 dependencies = [
+ "ng-anim",
  "ng-core",
  "ng-platform",
  "ng-theme",
@@ -162,6 +163,7 @@ dependencies = [
 name = "notchglow"
 version = "0.0.1"
 dependencies = [
+ "ng-anim",
  "ng-core",
  "ng-platform",
  "ng-render",
