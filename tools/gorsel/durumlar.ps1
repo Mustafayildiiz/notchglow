@@ -6,25 +6,34 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/gorsel/durumlar.ps1 `
 #     -Dir docs/gorsel/faz1/durumlar -Figma docs/gorsel/faz1/figma -Shape yuzen-ada `
 #     -Out docs/gorsel/faz1/durumlar-yuzen-ada-koyu.png
+#
+# Medya (adım 4; yakalamalar `karsilastir.ps1 -Medya`, aynı W×H):
+#   ... -Prefix medya -States kapali,hover,acik `
+#     -Refs figma/figma-medya-kapali.png,figma/figma-hover-onizleme.png,figma/figma-medya-acik.png
 param(
   [Parameter(Mandatory)][string]$Dir,
   [Parameter(Mandatory)][string]$Figma,
   [Parameter(Mandatory)][string]$Out,
   [ValidateSet("notch", "yuzen-ada")][string]$Shape = "yuzen-ada",
-  [double]$Scale = 0.5
+  [double]$Scale = 0.5,
+  [string]$Prefix = "kabuk",
+  [string[]]$States = @("kapali", "hover", "kisa", "acik"),
+  [string[]]$Refs = @()
 )
 Add-Type -AssemblyName System.Drawing
 $themes = @("liquid-glass", "material-you", "buzlu-cam", "duz", "yuksek-kontrast")
-$states = @("kapali", "hover", "kisa", "acik")
+$states = $States
 # Figma referansları (Liquid Glass, Yüzen Ada, Koyu): içerikli bileşenler; yalnızca şekil,
 # yüzey, kenar ve gölge karşılaştırılır. İçerik sonraki adımlarda gelir.
+$refList = $Refs  # PowerShell adları büyük/küçük harf ayırmaz: $refs parametreyi ezer
 $refs = @(
   (Join-Path $Figma "figma-liquid-glass-$Shape-koyu-kapali.png"),
   (Join-Path $Figma "figma-hover-onizleme.png"),
   (Join-Path $Figma "figma-kisa-wifi.png"),
   (Join-Path $Figma "figma-acik-medya-yok.png")
 )
-$sample = [System.Drawing.Image]::FromFile((Join-Path $Dir "kabuk-liquid-glass-$Shape-koyu-kapali.png"))
+if ($refList.Count -gt 0) { $refs = $refList | ForEach-Object { Join-Path (Split-Path $Figma -Parent) $_ } }
+$sample = [System.Drawing.Image]::FromFile((Join-Path $Dir "$Prefix-liquid-glass-$Shape-koyu-$($states[0]).png"))
 $cw = [int]($sample.Width * $Scale); $ch = [int]($sample.Height * $Scale); $sample.Dispose()
 $label = 130; $head = 24
 $W = $label + $states.Count * $cw
@@ -56,7 +65,7 @@ for ($r = 0; $r -lt $themes.Count; $r++) {
   $y = $head + ($r + 1) * $ch
   $g.DrawString($themes[$r], $font, $fg, 6, $y + 6)
   for ($c = 0; $c -lt $states.Count; $c++) {
-    Put (Join-Path $Dir "kabuk-$($themes[$r])-$Shape-koyu-$($states[$c]).png") ($label + $c * $cw) $y $false
+    Put (Join-Path $Dir "$Prefix-$($themes[$r])-$Shape-koyu-$($states[$c]).png") ($label + $c * $cw) $y $false
   }
 }
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
