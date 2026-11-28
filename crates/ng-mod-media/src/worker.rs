@@ -9,6 +9,10 @@
 //! Her uyanışta kuyruk boşaltılır ve tek bir okuma yapılır (birleştirme). Sonuç
 //! `Event::Present` / `Event::Withdraw` ile UI'ya gider.
 //!
+//! Zaman çizelgesi olayları ucuz yoldan işlenir: tarayıcılar oynatırken bunu sık gönderir
+//! (ölçüm 2026-11-29: tam okumayla ~2,5 M döngü/s). Yalnızca o oturumun çizelgesi okunur;
+//! süre değiştiyse (parça değişti) tam okumaya geçilir.
+//!
 //! Spike 07 kuralları:
 //! - `SessionsChanged`'de bütün oturumlara yeniden abone olunur;
 //! - `MediaPropertiesChanged` güvenilmez olduğu için her olayda özellikler yeniden okunur;
@@ -53,8 +57,10 @@ const EPOCH_DIFF_100NS: i64 = 116_444_736_000_000_000;
 pub(crate) enum Msg {
     /// Oturum listesi değişti: yeniden abone ol.
     Sessions,
-    /// Bir oturumun durumu, zaman çizelgesi ya da özellikleri değişti.
+    /// Bir oturumun durumu ya da özellikleri değişti: tam okuma.
     Changed,
+    /// Yalnızca bu oturumun zaman çizelgesi değişti.
+    Timeline(u64),
     Command(MediaCommand),
     Stop,
 }
@@ -84,13 +90,21 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
     w.resync();
     w.publish();
     while let Ok(first) = rx.recv() {
-        let mut resync = false;
-        let mut stop = false;
+        let (mut resync, mut full, mut stop) = (false, false, false);
+        let mut timelines: Vec<u64> = Vec::new();
         for m in std::iter::once(first).chain(rx.try_iter()) {
             match m {
                 Msg::Sessions => resync = true,
-                Msg::Changed => {}
-                Msg::Command(c) => w.command(c),
+                Msg::Changed => full = true,
+                Msg::Timeline(k) => {
+                    if !timelines.contains(&k) {
+                        timelines.push(k);
+                    }
+                }
+                Msg::Command(c) => {
+                    w.command(c);
+                    full = true;
+                }
                 Msg::Stop => stop = true,
             }
         }
@@ -100,7 +114,11 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
         if resync {
             w.resync();
         }
-        w.publish();
+        if resync || full {
+            w.publish();
+        } else {
+            w.publish_timelines(&timelines);
+        }
     }
     w.unsubscribe_all();
 }
@@ -132,6 +150,9 @@ struct Worker {
     cover: Cover,
     apps: HashMap<String, String>,
     last: Option<ViewState>,
+    /// Son tam okumanın anlık görüntüleri ve geçerli oturum (ucuz yol bunları günceller).
+    snaps: Vec<Snapshot>,
+    current: Option<u64>,
 }
 
 /// Bir oturum nesnesinin kimliği: `IUnknown` göstericisi (COM kimlik kuralı). Nesneler
@@ -153,6 +174,8 @@ impl Worker {
             cover: Cover::default(),
             apps: HashMap::new(),
             last: None,
+            snaps: Vec::new(),
+            current: None,
         }
     }
 
@@ -174,7 +197,7 @@ impl Worker {
         Ok(())
     }
 
-    fn subscribe(&self, s: &Session) -> [i64; 3] {
+    fn subscribe(&self, s: &Session, key: u64) -> [i64; 3] {
         static PROPS_SEEN: AtomicBool = AtomicBool::new(false);
         let tx = self.tx.clone();
         let a = s
@@ -197,7 +220,7 @@ impl Worker {
         let tx = self.tx.clone();
         let c = s
             .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
-                let _ = tx.send(Msg::Changed);
+                let _ = tx.send(Msg::Timeline(key));
                 Ok(())
             }))
             .unwrap_or(0);
@@ -232,12 +255,13 @@ impl Worker {
                 next.push(self.tracked.swap_remove(i));
                 continue;
             }
-            let tokens = self.subscribe(&s);
+            let key = self.next_key;
+            let tokens = self.subscribe(&s, key);
             let app = self.app_name(&s);
             next.push(Tracked {
                 session: s,
                 ident: id,
-                key: self.next_key,
+                key,
                 app,
                 tokens,
             });
@@ -301,60 +325,76 @@ impl Worker {
                 };
             }
         }
-        if let Ok(tl) = s.GetTimelineProperties() {
-            let ticks = |r: windows::core::Result<windows::Foundation::TimeSpan>| {
-                r.map(|t| t.Duration).unwrap_or(0)
-            };
-            let (start, end, pos) = (
-                ticks(tl.StartTime()),
-                ticks(tl.EndTime()),
-                ticks(tl.Position()),
-            );
-            let updated = tl.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
-            if end > start {
-                snap.timeline = Some(Timeline {
-                    position: dur_100ns(pos - start),
-                    duration: dur_100ns(end - start),
-                    updated_ago: if updated > 0 {
-                        dur_100ns(now_100ns - updated)
-                    } else {
-                        Duration::ZERO
-                    },
-                });
-            }
-        }
+        snap.timeline = read_timeline(s, now_100ns);
         snap
     }
 
-    /// Bütün oturumları okur, gösterileni seçer ve değiştiyse notch'a gönderir.
+    /// Tam okuma: bütün oturumlar ve kapak; gösterileni seçer, değiştiyse gönderir.
     fn publish(&mut self) {
-        let now = Instant::now();
         let now_100ns = now_100ns();
-        let snaps: Vec<Snapshot> = self
+        self.snaps = self
             .tracked
             .iter()
             .map(|t| Self::snapshot(t, now_100ns))
             .collect();
-        let current = self
+        self.current = self
             .mgr
             .GetCurrentSession()
             .ok()
             .map(|s| ident(&s))
             .and_then(|id| self.tracked.iter().find(|t| t.ident == id))
             .map(|t| t.key);
-        if self.pick.is_some_and(|k| !snaps.iter().any(|s| s.key == k)) {
+        self.emit(true, None);
+    }
+
+    /// Ucuz yol: yalnızca olayın geldiği oturumların zaman çizelgesi okunur. Gösterilen
+    /// oturum aralarında değilse görünüm değişmez (seçici satırı çizelgeyi göstermez).
+    /// Süre değiştiyse parça değişmiştir: tam okuma.
+    fn publish_timelines(&mut self, keys: &[u64]) {
+        let now_100ns = now_100ns();
+        for &k in keys {
+            let Some(t) = self.tracked.iter().find(|t| t.key == k) else {
+                continue;
+            };
+            let tl = read_timeline(&t.session, now_100ns);
+            let Some(s) = self.snaps.iter_mut().find(|s| s.key == k) else {
+                return self.publish();
+            };
+            if tl.map(|x| x.duration) != s.timeline.map(|x| x.duration) {
+                return self.publish();
+            }
+            s.timeline = tl;
+        }
+        self.emit(false, Some(keys));
+    }
+
+    /// Seçer, (tam okumada) kapağı yeniler, görünümü kurar ve değiştiyse gönderir.
+    /// `only`: yalnızca bu oturumlardan biri gösteriliyorsa görünüm yeniden kurulur.
+    fn emit(&mut self, read_cover: bool, only: Option<&[u64]>) {
+        let now = Instant::now();
+        if self
+            .pick
+            .is_some_and(|k| !self.snaps.iter().any(|s| s.key == k))
+        {
             self.pick = None;
         }
-        let Some(chosen) = model::choose(&snaps, current, self.pick) else {
+        let Some(chosen) = model::choose(&self.snaps, self.current, self.pick) else {
             if self.last.take().is_some() {
                 let _ = self.events.send(Event::Withdraw { module: ID });
             }
             self.cover = Cover::default();
             return;
         };
-        self.refresh_cover(chosen, &snaps);
+        if only.is_some_and(|keys| !keys.contains(&self.snaps[chosen].key)) {
+            return;
+        }
+        if read_cover {
+            let snaps = std::mem::take(&mut self.snaps);
+            self.refresh_cover(chosen, &snaps);
+            self.snaps = snaps;
+        }
         let view = model::view(
-            &snaps,
+            &self.snaps,
             chosen,
             self.cover.image.clone(),
             self.cover.accent,
@@ -443,6 +483,29 @@ impl Worker {
             logging::info(ID, "smtc_command_refused");
         }
     }
+}
+
+/// Oturumun zaman çizelgesi; süre bilinmiyorsa `None`.
+fn read_timeline(s: &Session, now_100ns: i64) -> Option<Timeline> {
+    let tl = s.GetTimelineProperties().ok()?;
+    let ticks = |r: windows::core::Result<windows::Foundation::TimeSpan>| {
+        r.map(|t| t.Duration).unwrap_or(0)
+    };
+    let (start, end, pos) = (
+        ticks(tl.StartTime()),
+        ticks(tl.EndTime()),
+        ticks(tl.Position()),
+    );
+    let updated = tl.LastUpdatedTime().map(|d| d.UniversalTime).unwrap_or(0);
+    (end > start).then(|| Timeline {
+        position: dur_100ns(pos - start),
+        duration: dur_100ns(end - start),
+        updated_ago: if updated > 0 {
+            dur_100ns(now_100ns - updated)
+        } else {
+            Duration::ZERO
+        },
+    })
 }
 
 /// Kapak baytları (güvenli WinRT akışı; WIC çözme `ng_render::image::decode`'da).
