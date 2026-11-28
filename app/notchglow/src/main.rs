@@ -80,6 +80,9 @@ fn main() {
     };
     let bus = EventBus::new(Box::new(event_loop.waker()));
     let host = Rc::new(RefCell::new(ModuleHost::new(bus.sender())));
+    // Medya (M-01..M-05): SMTC iş parçacığı; içerik sunum olaylarıyla notch'a gider.
+    host.borrow_mut()
+        .register(Box::new(ng_mod_media::MediaModule::new()));
     host.borrow_mut().start_all();
 
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
