@@ -20,6 +20,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
 };
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter,
     IDXGIDevice, IDXGIFactory2, IDXGIFactory6,
@@ -45,6 +48,7 @@ pub struct Gpu {
     pub(crate) d2d_factory: ID2D1Factory1,
     pub(crate) d2d: ID2D1Device,
     pub(crate) dcomp: IDCompositionDevice,
+    pub(crate) dwrite: IDWriteFactory,
     backend: Backend,
     adapter: String,
     simulate_lost: Cell<bool>,
@@ -106,12 +110,15 @@ impl Gpu {
             let d2d = d2d_factory.CreateDevice(&dxgi).map_err(e("d2d_device"))?;
             let dcomp: IDCompositionDevice =
                 DCompositionCreateDevice(&dxgi).map_err(e("dcomp_device"))?;
+            let dwrite: IDWriteFactory =
+                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).map_err(e("dwrite_factory"))?;
             Ok(Rc::new(Self {
                 d3d,
                 dxgi_factory,
                 d2d_factory,
                 d2d,
                 dcomp,
+                dwrite,
                 backend,
                 adapter: adapter_name,
                 simulate_lost: Cell::new(false),

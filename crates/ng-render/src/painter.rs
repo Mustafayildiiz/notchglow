@@ -17,11 +17,57 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, ID2D1DeviceContext, ID2D1Effect,
     ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
 };
-use windows::core::{GUID, Interface};
-use windows_numerics::Vector2;
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_EXTEND_MODE_CLAMP,
+    ID2D1Bitmap1, ID2D1Brush,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    IDWriteFactory,
+};
+use windows::core::{GUID, Interface, w};
+use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::error::{RenderError, e};
 use crate::geom::{Radii, RectDip, ShapeDip};
+
+/// Yazı tipi ailesi (Figma'da Inter; ürün Windows 11 sistem yazı tipini kullanır).
+const FONT_FAMILY: windows::core::PCWSTR = w!("Segoe UI Variable");
+
+/// Yatay hizalama.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Metin biçimi: boyut (DIP, Figma `type/*`), kalınlık (400 normal, 600 yarı kalın), renk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStyle {
+    pub size: f32,
+    pub weight: u16,
+    pub color: Color,
+    pub align: Align,
+}
+
+/// GPU'ya yüklenmiş görsel (`Surface::upload`). Aynı `Gpu`'daki bütün yüzeylerde çizilir.
+#[derive(Clone)]
+pub struct Image {
+    pub(crate) bmp: ID2D1Bitmap1,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+impl Image {
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+}
 
 pub(crate) fn d2d_color(c: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F {
@@ -36,6 +82,7 @@ pub struct Painter<'a> {
     pub(crate) ctx: &'a ID2D1DeviceContext,
     pub(crate) factory: &'a ID2D1Factory1,
     pub(crate) brush: &'a ID2D1SolidColorBrush,
+    pub(crate) dwrite: &'a IDWriteFactory,
     pub(crate) err: Option<RenderError>,
 }
 
@@ -147,21 +194,132 @@ impl Painter<'_> {
 
     fn fill_raw(&mut self, s: ShapeDip, c: Color) {
         self.set_color(c);
+        let brush: ID2D1Brush = self.brush.clone().into();
+        self.fill_with(s, &brush);
+    }
+
+    fn fill_with(&mut self, s: ShapeDip, brush: &ID2D1Brush) {
         let radii = s.radii.clamp_to(&s.rect);
         if (radii.top - radii.bottom).abs() < f32::EPSILON {
             // SAFETY: BeginDraw/EndDraw arasında; yapılar yerel.
             unsafe {
                 self.ctx
-                    .FillRoundedRectangle(&rounded(s.rect, radii.top), self.brush);
+                    .FillRoundedRectangle(&rounded(s.rect, radii.top), brush);
             }
             return;
         }
         let g = path(self.factory, s.rect, radii);
         let r = g.map(|g| {
             // SAFETY: Geometri bu fabrikadan; BeginDraw/EndDraw arasında.
-            unsafe { self.ctx.FillGeometry(&g, self.brush, None) }
+            unsafe { self.ctx.FillGeometry(&g, brush, None) }
         });
         self.record(r);
+    }
+
+    /// Görseli şeklin içine gerer ve şekle kırpar (ör. yuvarlak köşeli kapak, M-03).
+    pub fn image(&mut self, img: &Image, s: ShapeDip) {
+        if self.err.is_some() || img.width == 0 || img.height == 0 {
+            return;
+        }
+        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+            extendModeX: D2D1_EXTEND_MODE_CLAMP,
+            extendModeY: D2D1_EXTEND_MODE_CLAMP,
+            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+        };
+        // Görsel 96 DPI ile yüklenir: 1 piksel = 1 DIP; dönüşüm şekle gerer.
+        let m = Matrix3x2 {
+            M11: s.rect.w / img.width as f32,
+            M12: 0.0,
+            M21: 0.0,
+            M22: s.rect.h / img.height as f32,
+            M31: s.rect.x,
+            M32: s.rect.y,
+        };
+        // SAFETY: Bitmap aynı D2D cihazından; fırça bu çizim içinde kullanılıp bırakılır.
+        let brush = unsafe {
+            self.ctx
+                .CreateBitmapBrush(&img.bmp, Some(&props), None)
+                .map_err(e("d2d_bitmap_brush"))
+        };
+        match brush {
+            Ok(b) => {
+                // SAFETY: Yalnızca dönüşüm atanır.
+                unsafe { b.SetTransform(&m) };
+                let b: ID2D1Brush = b.into();
+                self.fill_with(s, &b);
+            }
+            Err(err) => self.record(Err(err)),
+        }
+    }
+
+    /// Tek satır metin; sığmazsa üç noktayla kısaltılır, dikeyde ortalanır.
+    pub fn text(&mut self, text: &str, rect: RectDip, style: TextStyle) {
+        if self.err.is_some() || text.is_empty() || style.color.a <= 0.0 {
+            return;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let align: DWRITE_TEXT_ALIGNMENT = match style.align {
+            Align::Start => DWRITE_TEXT_ALIGNMENT_LEADING,
+            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+            Align::End => DWRITE_TEXT_ALIGNMENT_TRAILING,
+        };
+        self.set_color(style.color);
+        let r = self.draw_text(&wide, rect, style, align);
+        self.record(r);
+    }
+
+    fn draw_text(
+        &self,
+        wide: &[u16],
+        rect: RectDip,
+        style: TextStyle,
+        align: DWRITE_TEXT_ALIGNMENT,
+    ) -> Result<(), RenderError> {
+        // SAFETY: Biçim ve kısaltma işareti bu çağrıda oluşturulur; metin tamponu çağrı
+        // boyunca yaşar; BeginDraw/EndDraw arasında.
+        unsafe {
+            let fmt = self
+                .dwrite
+                .CreateTextFormat(
+                    FONT_FAMILY,
+                    None,
+                    DWRITE_FONT_WEIGHT(i32::from(style.weight)),
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    style.size,
+                    w!("tr-tr"),
+                )
+                .map_err(e("dwrite_format"))?;
+            fmt.SetTextAlignment(align).map_err(e("dwrite_format"))?;
+            fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
+                .map_err(e("dwrite_format"))?;
+            fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
+                .map_err(e("dwrite_format"))?;
+            let sign = self
+                .dwrite
+                .CreateEllipsisTrimmingSign(&fmt)
+                .map_err(e("dwrite_trim"))?;
+            let trim = DWRITE_TRIMMING {
+                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                delimiter: 0,
+                delimiterCount: 0,
+            };
+            fmt.SetTrimming(&trim, &sign).map_err(e("dwrite_trim"))?;
+            self.ctx.DrawText(
+                wide,
+                &fmt,
+                &D2D_RECT_F {
+                    left: rect.x,
+                    top: rect.y,
+                    right: rect.right(),
+                    bottom: rect.bottom(),
+                },
+                self.brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+        Ok(())
     }
 
     /// Şekli bir komut listesine çizer, gölge (renkli) ya da Gauss bulanıklığı (fırça

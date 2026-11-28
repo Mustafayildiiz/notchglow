@@ -178,6 +178,7 @@ impl Surface {
             ctx: &self.ctx,
             factory: &self.gpu.d2d_factory,
             brush: &self.brush,
+            dwrite: &self.gpu.dwrite,
             err: None,
         };
         // SAFETY: BeginDraw/EndDraw eşlenir; Present aynı iş parçacığında.
@@ -197,6 +198,46 @@ impl Surface {
             }
         }
         Ok(())
+    }
+
+    /// Çözülmüş görseli GPU'ya yükler (UI iş parçacığında, `image::decode` sonrası).
+    pub fn upload(&self, img: &crate::image::Decoded) -> Result<crate::painter::Image> {
+        use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
+        use windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_NONE;
+        let expected = (img.width as usize) * (img.height as usize) * 4;
+        if img.width == 0 || img.height == 0 || img.pixels.len() != expected {
+            return Err(crate::error::RenderError::new("image_bad_buffer", 0));
+        }
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            ..Default::default()
+        };
+        // SAFETY: Piksel tamponu boyutu yukarıda doğrulandı ve çağrı boyunca yaşar; bitmap
+        // D2D tarafından kopyalanır.
+        let bmp = unsafe {
+            self.ctx
+                .CreateBitmap(
+                    D2D_SIZE_U {
+                        width: img.width,
+                        height: img.height,
+                    },
+                    Some(img.pixels.as_ptr().cast()),
+                    img.width * 4,
+                    &props,
+                )
+                .map_err(e("d2d_bitmap"))?
+        };
+        Ok(crate::painter::Image {
+            bmp,
+            width: img.width,
+            height: img.height,
+        })
     }
 
     /// Gövde clip'ini sabit bir şekle ayarlar (DIP). Uygulanması için `Gpu::commit`.

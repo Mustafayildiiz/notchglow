@@ -15,6 +15,7 @@
 pub mod error;
 pub mod geom;
 pub mod gpu;
+pub mod image;
 pub mod motion;
 pub mod painter;
 pub mod surface;
@@ -23,7 +24,7 @@ pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
 pub use motion::ShapeMotion;
-pub use painter::Painter;
+pub use painter::{Align, Image, Painter, TextStyle};
 pub use surface::Surface;
 
 #[cfg(test)]
@@ -59,9 +60,26 @@ mod tests {
             rect: RectDip::new(105.0, 0.0, 190.0, 34.0),
             radii: Radii::new(0.0, 14.0),
         };
+        let decoded = crate::image::Decoded {
+            width: 2,
+            height: 2,
+            pixels: vec![255; 16],
+        };
+        let img = s.upload(&decoded).expect("görsel yükleme");
         s.draw(|p| {
             p.fill_shape(pill, Color::rgba(0.1, 0.1, 0.14, 0.9));
             p.stroke_shape(pill, Color::rgba(1.0, 1.0, 1.0, 0.35), 1.0);
+            p.image(&img, pill);
+            p.text(
+                "Şarkı adı — çok uzun bir başlık kısaltılır",
+                pill.rect,
+                TextStyle {
+                    size: 13.0,
+                    weight: 600,
+                    color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+                    align: Align::Center,
+                },
+            );
         })
         .expect("çizim");
         s.set_clip(pill).expect("clip");
