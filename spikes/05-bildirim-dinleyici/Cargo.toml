@@ -1,0 +1,24 @@
+[package]
+name = "spike-05-notify"
+description = "Spike 05: UserNotificationListener paketsiz exe'de çalışıyor mu (U-01..U-04, NF-12)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+    "Win32_Foundation",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+]
+
+[lints]
+workspace = true
