@@ -132,6 +132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-render"
+version = "0.0.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+ "ng-theme",
+ "windows",
+ "windows-numerics",
+]
+
+[[package]]
 name = "ng-theme"
 version = "0.0.1"
 dependencies = [
@@ -153,6 +164,8 @@ version = "0.0.1"
 dependencies = [
  "ng-core",
  "ng-platform",
+ "ng-render",
+ "ng-theme",
 ]
 
 [[package]]

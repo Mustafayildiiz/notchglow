@@ -6,8 +6,11 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod shell;
+
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use ng_core::config::{self, LoadOutcome};
 use ng_core::i18n::I18n;
@@ -16,6 +19,10 @@ use ng_platform::event_loop::{Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
+/// İlk çizimden sonra working set kırpma gecikmesi (ADR 0004). Kimlik, `TimerRegistry`
+/// kimliklerinden (1'den başlar) ayrı bir aralıktadır.
+const TRIM_TIMER: u32 = 0x4000_0001;
+const TRIM_DELAY: Duration = Duration::from_secs(2);
 
 /// Faz 0 iskeletinde olay akışını doğrulayan boş modül. Faz 1'de notch modülüyle
 /// değiştirilecek.
@@ -67,12 +74,32 @@ fn main() {
     let host = Rc::new(RefCell::new(ModuleHost::new(bus.sender())));
     host.borrow_mut().register(Box::new(DemoModule));
     host.borrow_mut().start_all();
+
+    // Faz 1 adım 2: geçici kabuk (statik kapalı hap). Hata modülü durdurur, uygulamayı değil.
+    let shell = match shell::Shell::new(ng_theme::Look::default()) {
+        Ok(s) => Some(s),
+        Err(kind) => {
+            logging::error("notch", kind);
+            None
+        }
+    };
+    let timers = event_loop.timers();
+    timers.start(TRIM_TIMER, TRIM_DELAY);
     logging::info("app", "started");
 
     let loop_host = Rc::clone(&host);
     let code = event_loop.run(move |signal| {
-        if signal == Signal::EndSession {
-            return Control::Quit;
+        let _keep = &shell;
+        match signal {
+            Signal::EndSession => return Control::Quit,
+            Signal::Timer(TRIM_TIMER) => {
+                timers.stop(TRIM_TIMER);
+                if ng_platform::process::trim_working_set() {
+                    logging::info("app", "working_set_trimmed");
+                }
+                return Control::Continue;
+            }
+            Signal::Timer(_) | Signal::Events => {}
         }
         let mut quit = false;
         bus.drain(|ev| {
