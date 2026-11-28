@@ -39,7 +39,7 @@ Birincil çalışma alanı (DPI farkında olmayan süreçten): her aşamada `0,0
    - **ÖNERİ (Faz 5):** belgelenmiş `SHAppBarMessage(ABM_SETSTATE, ABS_AUTOHIDE)` ile Windows görev çubuğu otomatik gizlemeye alınır, böylece alanı serbest kalır. Bu, kullanıcının ayarını değiştirir; T-14'te ve çıkışta eski durum geri yüklenmelidir.
    - Bu spike'ta denenmedi.
 5. **Belgelenmemiş sözleşme riski:** sınıf adları (`Shell_TrayWnd`, `Shell_SecondaryTrayWnd`) belgelenmiş bir API sözleşmesi değil; `TaskbarCreated` ve `ShowWindow` belgelenmiş. Bu, SRS 8.3'teki "kırılgan" riskiyle uyumlu. Windows sürüm güncellemelerinde Faz 5 test listesine eklenir.
-6. **Geri yükleme güvencesi** çalıştı; ürün de T-14 için aynı yolu kullanır. Uygulama çökerse kendiliğinden geri gelmez; Explorer'ı yeniden başlatmak her zaman geri getirir.
+6. **Geri yükleme güvencesi:** yalnızca `--restore` yolu ve otomatik zamanlayıcı fiilen denendi, ikisi de çalıştı. Ctrl+C işleyicisi, panik kancası ve `WM_ENDSESSION` kodda var ama bu spike'ta **tetiklenmedi**; Faz 5'te test listesine eklenir. Uygulama çökerse görev çubuğu kendiliğinden geri gelmez; Explorer'ı yeniden başlatmak her zaman geri getirir.
 
 ## Karar
 - T-06/T-14 yolu: `EnumWindows` + sınıf adı + `ShowWindow(SW_HIDE / SW_SHOWNA)`; `TaskbarCreated` ile yeniden gizleme; `EVENT_OBJECT_SHOW` ile gizli tutma (Faz 5).

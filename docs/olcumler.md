@@ -9,7 +9,7 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
   - *Working set*: `WorkingSetSize` (paylaşılan DLL sayfaları dahil).
   - *Private WS*: `QueryWorkingSet` ile paylaşılmayan sayfalar. **Görev Yöneticisi'nin "Bellek" sütunu budur; NF-02 bu değerle değerlendirilir, hedef boşta < 15 MB; animasyon sonrası working set kırpılır** (ADR 0004, kabul edildi).
   - *Commit*: `PrivateUsage` (ayrılmış özel bellek; RAM'de olmayabilir).
-- **Kapı (Faz 0, spike 01)**: boşta CPU ≤ %0,05 ve Görev Yöneticisi'nde %0. NF-02 hedefi: < 15 MB.
+- **Kapı (Faz 0, spike 01)**: boşta CPU ≤ %0,05 ve Görev Yöneticisi'nde %0. NF-02 hedefi: < 15 MB. Görev Yöneticisi gözlemi henüz yapılmadı; kullanıcı doğrulaması bekleniyor. Sayısal ölçüm %0,000.
 - Ölçüm sırasında fare ve klavye kullanılmaz; süreç başladıktan en az 10 s sonra başlanır.
 
 | Tarih | Commit | Senaryo | CPU % | Döngü/s | Working set MB | Private WS MB | Commit MB | Yöntem |
