@@ -36,8 +36,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
 | S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
-| V-01 | Z | 1 | yapılıyor | crates/ng-theme (5 tema token'ı, Figma'dan üretildi; ADR 0009); seçim ve çizim: ng-render/ng-notch |
-| V-02 | Z | 1 | yapılıyor | crates/ng-theme: `Shape` (varsayılan Yüzen Ada), `tokens::shape::*`; test `shape_sizes` |
+| V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); kabuk 5 tema çiziliyor, Figma karşılaştırması docs/gorsel/faz1/karsilastirma-koyu-kapali.png; tema seçimi ayarlardan Faz 2 |
+| V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1) |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
 | V-05 | Z | 1 | yapılıyor | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5 |
