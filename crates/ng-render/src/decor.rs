@@ -385,6 +385,11 @@ unsafe fn solid_surface(
                 .CreateBitmapFromDxgiSurface(&dxgi, Some(&props))
                 .map_err(e("d2d_target"))?;
             ctx.SetTarget(&bmp);
+            // Bağlamın DPI'ı pencereninkidir (ör. 120); burada koordinatlar piksel olmalı,
+            // yoksa boyanan bölge atlas ofsetiyle birlikte kayar. Çizimden sonra geri alınır.
+            let (mut dx, mut dy) = (0.0f32, 0.0f32);
+            ctx.GetDpi(&mut dx, &mut dy);
+            ctx.SetDpi(96.0, 96.0);
             ctx.BeginDraw();
             // Güncelleme dikdörtgeni yüzey atlasında `off`'tan başlar; yalnızca o bölge
             // boyanır (atlas başka yüzeylerle paylaşılabilir).
@@ -401,6 +406,7 @@ unsafe fn solid_surface(
             ctx.Clear(Some(&d2d_color(color)));
             ctx.PopAxisAlignedClip();
             let r = ctx.EndDraw(None, None).map_err(e("d2d_end_draw"));
+            ctx.SetDpi(dx, dy);
             // `Surface::draw` hedefi her çizimde yeniden atar.
             ctx.SetTarget(None);
             r

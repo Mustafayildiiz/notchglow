@@ -450,6 +450,12 @@ impl Notch {
     }
 
     fn settle(&mut self, i: usize) {
+        // İçerik yay sürerken değişmiş olabilir (ör. medya geldi): açık panel yeni
+        // yüksekliğe yayla geçer. Görünmüyorsa yükseklik doğrudan uygulanır.
+        if self.fit_open(i) && self.views[i].shown && !self.views[i].hiding {
+            self.animate(i, Phase::Open, SpringKind::Open);
+            return;
+        }
         let style = self.style();
         let content = self.content_for(i);
         let r = self.views[i].settle(style, content.as_ref(), &self.texts);
@@ -625,9 +631,8 @@ impl Notch {
         if phase == Phase::Closed {
             return;
         }
-        self.animate(0, phase, SpringKind::Open);
-        // Durum makinesi kapalıda kalır; yerleşme çizimi zorlanan şekli kullansın diye
-        // makineyi aynı duruma getiren girdiler verilir (zamanlayıcılar durdurulur).
+        // Yerleşme çizimi ve açık panel yüksekliği zorlanan durumu kullansın diye önce
+        // makine aynı duruma getirilir (zamanlayıcılar durdurulur), sonra canlandırılır.
         let inputs: &[Input] = match phase {
             Phase::Hover => &[Input::PointerEnter],
             Phase::Short => &[Input::Pulse],
@@ -640,6 +645,8 @@ impl Notch {
         for t in [Timer::Dwell, Timer::Close, Timer::Pulse] {
             self.timers.stop(ViewTimer::Machine(t).id(0));
         }
+        self.fit_open(0);
+        self.animate(0, phase, SpringKind::Open);
     }
 
     // ---- Görünürlük (N-07, N-10) ----
