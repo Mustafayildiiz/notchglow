@@ -132,6 +132,8 @@ fn main() {
     let code = event_loop.run(move |signal| {
         match signal {
             Signal::EndSession => return Control::Quit,
+            // Dilim 5'te ng-notch'a bağlanır.
+            Signal::Hotkey(_) | Signal::Shell(_) => return Control::Continue,
             Signal::Timer(id) => {
                 if let Some(s) = shell.as_mut() {
                     s.on_timer(id);

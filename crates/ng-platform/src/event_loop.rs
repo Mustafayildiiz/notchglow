@@ -14,18 +14,33 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
-    WM_APP, WM_ENDSESSION, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WM_APP, WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
 use crate::guard::guarded;
+use crate::hotkey::HotkeyHandle;
+use crate::shell::{self, ShellEvents};
 use crate::wide::wide;
 
 /// Olay yolu uyandırma mesajı.
 pub const WM_APP_EVENT: u32 = WM_APP + 1;
+/// Bekleyen kabuk olayları var (`shell` modülü bırakır).
+pub(crate) const WM_APP_SHELL: u32 = WM_APP + 2;
+/// AppBar bildirimi (`ABN_FULLSCREENAPP`).
+pub(crate) const WM_APP_APPBAR: u32 = WM_APP + 3;
+
+/// Zamanlayıcı kimlik aralıkları (tek yer; ADR 0008):
+/// - `1..`: `ng_core::timer::TimerRegistry` (modül zamanlayıcıları, `Event::TimerFired`)
+/// - [`APP_TIMER_BASE`]`..`: uygulama ve notch zamanlayıcıları (`Signal::Timer`)
+/// - [`SHELL_COALESCE_TIMER`]: platformun iç zamanlayıcısı; işleyiciye `Signal::Timer`
+///   olarak gelmez
+pub const APP_TIMER_BASE: u32 = 0x4000_0000;
+pub(crate) const SHELL_COALESCE_TIMER: u32 = 0x4000_F000;
 
 const CLASS_NAME: &str = "NotchGlow.EventLoop";
 
@@ -40,6 +55,10 @@ pub enum Signal {
     /// tek atımlık kullanımda işleyici [`TimerHandle::stop`] çağırır. İşleyici meşgulken
     /// gelen tetik düşer ama zamanlayıcı çalışmaya devam ettiği için bir sonraki tetik gelir.
     Timer(u32),
+    /// Kayıtlı global kısayol basıldı (`HotkeyHandle::register`).
+    Hotkey(i32),
+    /// Kabuk olayları (`shell::ShellHooks`, `shell::AppBar`).
+    Shell(ShellEvents),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,7 +161,18 @@ impl EventLoop {
                 Some(hinst.into()),
                 None,
             )?;
+            shell::LOOP_HWND.with(|h| h.set(hwnd.0 as isize));
             Ok(Self { hwnd })
+        }
+    }
+
+    pub(crate) fn raw_hwnd(&self) -> isize {
+        self.hwnd.0 as isize
+    }
+
+    pub fn hotkeys(&self) -> HotkeyHandle {
+        HotkeyHandle {
+            hwnd: self.raw_hwnd(),
         }
     }
 
@@ -174,43 +204,81 @@ impl EventLoop {
             }
         };
         HANDLER.with(|h| *h.borrow_mut() = None);
+        shell::LOOP_HWND.with(|h| h.set(0));
         // SAFETY: Pencere bu iş parçacığında oluşturuldu ve hâlâ geçerli.
         let _ = unsafe { DestroyWindow(self.hwnd) };
         code
     }
 }
 
-fn call_handler(hwnd: HWND, signal: Signal) {
+/// İşleyiciyi çağırır. İşleyici zaten çalışıyorsa (ör. modal döngü içinden yeniden giriş)
+/// `false` döner; çağıran kaybolmaması gereken sinyali yeniden kuyruğa koyar.
+fn call_handler(signal: Signal) -> bool {
     let control = HANDLER.with(|h| match h.try_borrow_mut() {
-        Ok(mut slot) => slot.as_mut().map(|f| f(signal)),
-        Err(_) => {
-            // İşleyici zaten çalışıyor (ör. modal döngü içinden yeniden giriş). Olayı
-            // kaybetmemek için mesajı yeniden kuyruğa koy.
-            if signal == Signal::Events {
-                // SAFETY: Kendi penceremize mesaj gönderme.
-                let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0)) };
-            }
-            None
-        }
+        Ok(mut slot) => Some(slot.as_mut().map(|f| f(signal))),
+        Err(_) => None,
     });
-    if control == Some(Control::Quit) {
-        // SAFETY: Bu iş parçacığının mesaj kuyruğuna WM_QUIT bırakır.
-        unsafe { PostQuitMessage(0) };
+    match control {
+        None => false,
+        Some(c) => {
+            if c == Some(Control::Quit) {
+                // SAFETY: Bu iş parçacığının mesaj kuyruğuna WM_QUIT bırakır.
+                unsafe { PostQuitMessage(0) };
+            }
+            true
+        }
+    }
+}
+
+fn repost(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) {
+    // SAFETY: Kendi penceremize mesaj bırakma.
+    let _ = unsafe { PostMessageW(Some(hwnd), msg, wparam, lparam) };
+}
+
+fn deliver_shell(ev: ShellEvents) {
+    if !ev.is_empty() && !call_handler(Signal::Shell(ev)) {
+        shell::requeue(ev);
     }
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     guarded(hwnd, msg, wparam, lparam, || match msg {
         WM_APP_EVENT => {
-            call_handler(hwnd, Signal::Events);
+            if !call_handler(Signal::Events) {
+                repost(hwnd, msg, wparam, lparam);
+            }
             LRESULT(0)
         }
         WM_ENDSESSION if wparam.0 != 0 => {
-            call_handler(hwnd, Signal::EndSession);
+            call_handler(Signal::EndSession);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 as u32 == SHELL_COALESCE_TIMER => {
+            deliver_shell(shell::take_coalesced(hwnd.0 as isize));
             LRESULT(0)
         }
         WM_TIMER => {
-            call_handler(hwnd, Signal::Timer(wparam.0 as u32));
+            call_handler(Signal::Timer(wparam.0 as u32));
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            if !call_handler(Signal::Hotkey(wparam.0 as i32)) {
+                repost(hwnd, msg, wparam, lparam);
+            }
+            LRESULT(0)
+        }
+        WM_APP_SHELL => {
+            deliver_shell(shell::take_posted());
+            LRESULT(0)
+        }
+        WM_APP_APPBAR => {
+            if wparam.0 as u32 == ABN_FULLSCREENAPP {
+                shell::push(if lparam.0 != 0 {
+                    ShellEvents::FULLSCREEN_ON
+                } else {
+                    ShellEvents::FULLSCREEN_OFF
+                });
+            }
             LRESULT(0)
         }
         // SAFETY: Parametreler değiştirilmeden varsayılan yordama iletilir.

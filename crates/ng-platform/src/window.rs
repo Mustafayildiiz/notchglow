@@ -48,6 +48,10 @@ impl Hwnd {
     pub const fn raw(self) -> isize {
         self.0
     }
+
+    pub(crate) const fn from_raw(v: isize) -> Self {
+        Self(v)
+    }
 }
 
 /// İşleyiciye iletilen pencere mesajları (pencereye göre piksel koordinatları).

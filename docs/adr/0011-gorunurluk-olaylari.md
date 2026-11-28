@@ -1,0 +1,64 @@
+# ADR 0011: Görünürlük, monitör ve tam ekran kararları olay güdümlü
+
+- **Tarih:** 2026-11-28
+- **Durum:** Kabul edildi (ölçüm adım 3 sonunda eklenecek)
+- **İlgili:** N-04, N-05, N-07, N-10, NF-01, NF-04; spike 03
+
+## Bağlam
+Varsayılan görünürlük Akıllı (N-10): masaüstünde görünür, tam ekranda veya bir pencere notch alanını örtünce gizlenir, fare üst kenara gelince açılır. Varsayılan monitör modu Aktif monitör (N-05, kullanıcı kararı 2026-11-28). Tam ekranda notch her modda gizlenir (N-07). Kısayol Win + Alt + N (N-04, Figma 07).
+
+Bunların hepsi için şu soruların cevabı gerekir:
+- Ön plandaki pencere hangisi?
+- Nerede duruyor?
+- Tam ekran mı?
+
+Polling yasak (NF-04).
+
+## Karar
+
+**Olay kaynakları** (`ng_platform::shell`):
+
+| Kaynak | Ne için | Ne zaman kurulu |
+| --- | --- | --- |
+| `EVENT_SYSTEM_FOREGROUND` | Aktif monitör, örtülme, topmost'u yeniden uygulama, tam ekran yedek sorgusu | her zaman |
+| `EVENT_SYSTEM_MOVESIZEEND` | Taşıma veya boyutlama bitti | her zaman |
+| `EVENT_SYSTEM_MINIMIZESTART` / `END` | Küçültme | her zaman |
+| `EVENT_OBJECT_LOCATIONCHANGE` | Başlık çubuğuna çift tıklayıp büyütme, Win+↑ gibi taşıma dışı konum değişimleri | yalnızca Akıllı modda |
+| `ABN_FULLSCREENAPP` (döngü penceresi `ABM_NEW` ile AppBar) | Tam ekran açıldı veya kapandı | her zaman |
+| `SHQueryUserNotificationState` | Tam ekran yedek sorgusu (BUSY, D3D tam ekran, sunum) | ön plan değişiminde |
+| `RegisterHotKey` | Kısayol | kısayol tetikleyicisi açıkken |
+
+Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri çağrı bu iş parçacığında, mesaj beklenirken gelir.
+
+**Geri çağrı iş yapmaz.**
+- Olayı süzer, bekleyen bit kümesine ekler ve döngüye tek bir mesaj bırakır.
+- Döngü bunu `Signal::Shell` olarak iletir.
+- İşleyici meşgulse bitler geri konur ve yeniden denenir.
+- Bu, pencere yordamlarındaki yeniden giriş kuralıyla aynıdır.
+
+**Konum olayları baştan süzülür ve birleştirilir** (kullanıcı geri bildirimi 2026-11-28):
+- Kancada yalnızca `OBJID_WINDOW` + `CHILDID_SELF` olayları geçer. İmleç ve düzeltme işareti olayları hemen döner.
+- Bunlardan da yalnızca ön plan penceresininki geçer. Ucuz denetimler önce yapılır, `GetForegroundWindow` sonra çağrılır.
+- Geçen olay değerlendirilmez. Yalnızca bit kurulur ve 100 ms'lik tek atımlık bir zamanlayıcı başlatılır; zamanlayıcı zaten kuruluysa dokunulmaz.
+- Zamanlayıcı dolunca tek bir sinyal gider. Sürüklemedeki yüzlerce olay saniyede ~10 sinyale iner. Pencere durunca hiçbir şey çalışmaz.
+- Yalnızca taşıma, küçültme ve ön plan olaylarıyla yetinmek bir boşluk bırakırdı: başlık çubuğuna çift tıklayıp büyütmek yalnızca konum olayı üretir.
+
+**Örtülme:**
+- Ön plan penceresinin DWM çerçevesi (`DWMWA_EXTENDED_FRAME_BOUNDS`; görünmez kenarlıklar hariç) notch'un kapalı şekliyle kesişiyorsa notch örtülmüş sayılır.
+- Yok sayılan pencereler: masaüstü (`Progman`, `WorkerW`), görev çubukları, bu süreç, küçültülmüş, görünmez veya gizlenmiş (cloaked).
+- Yalnızca ön plan penceresi dikkate alınır. Arkadaki pencerelerin örtmesi notch'u gizlemez.
+
+**Göz atma şeridi (N-10):**
+- Göz atma ve Akıllı modda notch gizliyken üst kenarda 1 DIP yüksekliğinde, notch genişliğinde bir pencere kalır. Fare olayı bu şeritten gelir; polling yapılmaz.
+- Tam ekranda şerit de yoktur (N-07).
+
+**Testler:**
+- CI'da saf mantık çalışır: süzme kararı, bit kümesi ayrımı, kısayol ayrıştırıcısı.
+- Gerçek masaüstü oturumu isteyen kanca, AppBar ve kısayol testleri `#[ignore]` olur ve yerelde `cargo test -p ng-platform -- --ignored` ile çalışır. GitHub'ın Windows çalıştırıcısında etkileşimli masaüstü yok.
+
+## Sonuçlar ve riskler
+- **Şerit tıklama yutar:** ekranı kaplayan bir tarayıcının sekme çubuğunun en üst 1 px'lik satırı, notch genişliğinde şerit tarafından yakalanır. Şerit yalnızca notch gizliyken ve notch genişliğinde vardır.
+- **`ABN_FULLSCREENAPP` her durumda gelmeyebilir:** yedek olarak ön plan değişiminde `SHQueryUserNotificationState` sorgulanır.
+- **Kısayol başka bir uygulamada kayıtlıysa:** `hotkey_in_use` log'lanır, uygulama çalışmaya devam eder. Kısayolu değiştirme ayarı Faz 2'de (S-08).
+- **Ölçüm durma noktası:** varsayılan Akıllı mod üç kancayı her kurulumda açık tutar. Boşta CPU %0'dan saparsa kullanıcıya varsayılanı "Göz atma"ya çekmesi önerilir.
+- **Gizliyken gelen kısa genişleme istekleri düşer.** Akıllı modda ekranı kaplayan bir pencere varken olay bildirimleri görünmez. Bu, adım 3 sonunda kullanıcıya açık soru olarak sunulur.
