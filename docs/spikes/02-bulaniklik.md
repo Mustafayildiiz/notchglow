@@ -4,7 +4,7 @@
 - **SRS:** V-05 (V-01 Liquid Glass ve Buzlu Cam temaları), NF-01, NF-02
 - **Kod:** `spikes/02-bulaniklik/`. Kullanım: `spike-02-blur --way backdrop|backdrop-region|gauss|grain --size open|closed --auto <png>`. Tanı varyantları ortam değişkenleriyle seçilir: `NG_ACTIVATE=1`, `NG_FRAME=1`, `NG_NO_NRB=1`.
 - **Görüntüler (ADR 0005):** ayrı süreçte açılan renkli şeritli desen penceresinin üstünde, yalnızca desen alanı yakalandı: `docs/gorsel/spike02-*.png`.
-- **Durum:** Ölçümler tamam. **Karar kullanıcıda** (durup sorma koşulu: izinli yığınla şekilli gerçek bulanıklık mümkün değil).
+- **Durum:** Tamam. Karar: Windows.UI.Composition yalnızca cam arka plan için (ADR 0006, kullanıcı onayı).
 
 ## Soru
 Notch'un arkasındaki masaüstü, izinli çizim yığınıyla (D3D11 + D2D + DComp) ve belgelenmiş DWM öznitelikleriyle hap/panel şeklinde bulanıklaştırılabilir mi?
@@ -75,4 +75,12 @@ Gren dokusu private WS'e ~1,5 MB ekliyor (spike 01 düz dolguya göre). Animasyo
 - Bu öneri SRS'teki çizim yığını kararını etkiler ve ayrıca onay gerektirir.
 
 ## Karar
-Kullanıcıya soruldu; yanıt bu bölüme ve ADR'ye işlenecek.
+- **Cam temalar** (Liquid Glass, Buzlu Cam): arka plan katmanı Windows.UI.Composition HostBackdropBrush ile çizilir; içerik D2D/DComp'ta kalır (ADR 0006, kullanıcı onayı 2026-11-28).
+- **Yedek görünüm** (ton + gren) şu durumlarda kullanılır:
+  - saydamlık efektleri kapalıyken,
+  - güç tasarrufu açıkken,
+  - diğer temalarda gerektiğinde.
+- **Kullanılmayacaklar:**
+  - DWM `DWMWA_SYSTEMBACKDROP_TYPE`: notch etkinleşmediği ve çerçevesiz olduğu için çalışmıyor.
+  - Belgelenmemiş `SetWindowCompositionAttribute`.
+- **SRS önerisi:** 2.3 ve 3'teki çizim yığını satırına Windows.UI.Composition (yalnızca cam arka plan) eklenmesi.
