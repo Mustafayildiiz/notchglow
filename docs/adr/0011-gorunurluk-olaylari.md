@@ -74,7 +74,7 @@ Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıkt�
 
 ## Sonuçlar ve riskler
 - **Her monitörde kipi:** tam ekran kararı yalnızca ön plan penceresine bakar. Odak 1. monitördeyken 2. monitörde oynayan tam ekran video, oradaki notch'u gizlemez. Varsayılan Aktif monitör kipini etkilemez; bilinen sınırlama.
-- **Gizlenme:** animasyon bitmeden gizlenmez; notch, gölge ve cam 120 ms'de söner (Figma 09), sonra pencereler gizlenir.
+- **Görünme ve gizlenme** (kullanıcı isteği 2026-11-28): notch birden belirmez. Pencereler açılmadan önce yüzeyler ekranın üstüne park edilir, notch açılış yayıyla yukarıdan iner. Gizlenirken kapanış yayıyla yukarı çekilir, sonra pencereler kapanır. DComp kök visual'ı ve WinRT cam katmanı aynı yaydan kayar; uygulama kare üretmez. Animasyon bitmeden gizlenmez. Notch hemen ardından gizlenecekse kenar ışığı çizilmez (kaybolurken beyaz çizgi belirmesin).
 - **Aktif monitör yeniden kurulumu:** odak monitör değiştirince görünümler yeniden kurulur. 116 yeniden kurulum denemesinde tanıtıcı, GDI/USER nesnesi ve iş parçacığı sayısı sabit kaldı, commit +0,4 MB (`--debug-rebuilds`).
 - **Şerit tıklama yutar:** ekranı kaplayan bir tarayıcının sekme çubuğunun en üst 1 px'lik satırı, notch genişliğinde şerit tarafından yakalanır. Şerit yalnızca notch gizliyken ve notch genişliğinde vardır.
 - **`ABN_FULLSCREENAPP` her durumda gelmeyebilir:** yedek olarak ön plan değişiminde `SHQueryUserNotificationState` sorgulanır.

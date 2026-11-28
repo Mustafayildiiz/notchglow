@@ -19,6 +19,7 @@
 //! Saydamlık efektleri kapalıysa veya güç tasarrufu açıksa çağıran ton + gren yedeğine
 //! geçer ([`effects_available`]); değişiklikler olay güdümlü bildirilir ([`EffectsWatch`]).
 
+use ng_anim::{Spring, SpringParams};
 use ng_platform::window::Hwnd;
 use ng_theme::Color;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
@@ -37,11 +38,11 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions,
 };
 use windows::core::{HSTRING, IInspectable, Interface};
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 use crate::error::{Result, e};
 use crate::geom::ShapeDip;
-use crate::motion::{STEP, ShapeMotion};
+use crate::motion::{POS_EPS, STEP, ShapeMotion, VEL_EPS};
 
 /// UI iş parçacığının WinRT kompozitörü. **UI iş parçacığında, COM başka bir kipte
 /// başlatılmadan önce** oluşturulmalıdır (dağıtıcı kuyruğu STA ister).
@@ -186,29 +187,46 @@ impl Backdrop {
         self.root.SetIsVisible(on).map_err(e("winrt_visual"))
     }
 
-    /// Cam katmanını `secs` içinde söndürür (gizlenirken; compositor'da).
-    pub fn fade_out(&self, secs: f64) -> Result<()> {
+    /// Cam katmanını dikey kaydırır (DIP; negatif = yukarı), animasyonu durdurarak.
+    pub fn set_offset_y(&self, y: f32) -> Result<()> {
+        let _ = self.root.StopAnimation(&HSTRING::from("Offset.Y"));
+        self.root
+            .SetOffset(Vector3 {
+                X: 0.0,
+                Y: y * self.scale,
+                Z: 0.0,
+            })
+            .map_err(e("winrt_visual"))
+    }
+
+    /// DComp yüzeyinin `slide`'ıyla aynı yaydan anahtar kareler üretip cam katmanını
+    /// kaydırır (notch yukarıdan iner / yukarı çekilir).
+    pub fn slide(&self, from: f32, to: f32, params: SpringParams) -> Result<()> {
+        let s = f64::from(self.scale);
+        let spring = Spring::new(params, f64::from(from) * s, f64::from(to) * s);
+        let n = spring.cubic_segments(STEP, POS_EPS, VEL_EPS).len().max(1);
+        let dur = n as f64 * STEP;
         let a = self
             .comp
             .CreateScalarKeyFrameAnimation()
             .map_err(e("winrt_anim"))?;
-        a.InsertKeyFrameWithEasingFunction(0.0, 1.0, &self.linear)
-            .map_err(e("winrt_anim"))?;
-        a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &self.linear)
-            .map_err(e("winrt_anim"))?;
+        for i in 0..=n {
+            let t = (i as f64 * STEP).min(dur);
+            let y = if i == n {
+                f64::from(to) * s
+            } else {
+                spring.sample(t).0
+            };
+            a.InsertKeyFrameWithEasingFunction((t / dur) as f32, y as f32, &self.linear)
+                .map_err(e("winrt_anim"))?;
+        }
         a.SetDuration(TimeSpan {
-            Duration: (secs.max(STEP) * 1e7) as i64,
+            Duration: (dur * 1e7) as i64,
         })
         .map_err(e("winrt_anim"))?;
         self.root
-            .StartAnimation(&HSTRING::from("Opacity"), &a)
+            .StartAnimation(&HSTRING::from("Offset.Y"), &a)
             .map_err(e("winrt_anim"))
-    }
-
-    /// Solmayı durdurup tam opaklığa döner.
-    pub fn reset_opacity(&self) -> Result<()> {
-        let _ = self.root.StopAnimation(&HSTRING::from("Opacity"));
-        self.root.SetOpacity(1.0).map_err(e("winrt_visual"))
     }
 
     /// Sabit şekil (yerleşmiş durum).

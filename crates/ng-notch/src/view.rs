@@ -115,6 +115,10 @@ pub(crate) struct View {
     pub pulse: Option<(ModuleId, ViewState)>,
     /// Bölgenin şu an uyduğu durum (spike 03: büyürken hemen, küçülürken yerleşince).
     region_phase: Phase,
+    /// Pencereler görünür.
+    pub shown: bool,
+    /// Yukarı çekilme sürüyor (bitince pencereler gizlenir).
+    pub hiding: bool,
     // Bırakma sırası: önce GPU yüzeyleri ve cam, sonra pencereler.
     pub gfx: Option<ViewGfx>,
     pub backdrop: Option<Backdrop>,
@@ -197,6 +201,8 @@ impl View {
             pulses: VecDeque::new(),
             pulse: None,
             region_phase: Phase::Closed,
+            shown: false,
+            hiding: false,
             gfx: None,
             backdrop,
             strip,
@@ -236,7 +242,8 @@ impl View {
         Ok(())
     }
 
-    pub fn show(&self, visible: bool) {
+    pub fn show(&mut self, visible: bool) {
+        self.shown = visible;
         if visible {
             self.strip.hide();
             self.effect_window.show();
@@ -248,34 +255,53 @@ impl View {
         }
     }
 
-    /// Gizlenmeyi başlatır: notch, gölge ve cam `secs` içinde söner; pencereler
-    /// [`View::finish_hide`] ile gizlenir.
-    pub fn begin_hide(&self, secs: f64) -> ng_render::Result<()> {
+    /// Notch'un ekranın üstünde, görünmez olduğu konum (DIP): kapalı şekil ve gölgesi
+    /// pencerenin üst kenarının üstünde kalır.
+    fn hidden_y(&self) -> f32 {
+        -(self.layout.shape(Phase::Closed).rect.bottom() + EFFECT_PAD)
+    }
+
+    /// Yüzeyleri ekranın üstüne park eder (pencereler gösterilmeden önce; ilk karede
+    /// notch tam konumunda belirmesin).
+    pub fn park(&self) -> ng_render::Result<()> {
+        let y = self.hidden_y();
         if let Some(g) = &self.gfx {
-            g.surface.fade_out(secs)?;
-            g.effects.fade_out(secs)?;
+            g.surface.set_offset_y(y)?;
+            g.effects.set_offset_y(y)?;
         }
         if let Some(b) = &self.backdrop {
-            b.fade_out(secs)?;
+            b.set_offset_y(y)?;
         }
         Ok(())
     }
 
-    /// Pencereleri gizler ve opaklıkları sıfırlar (bir sonraki gösterim tam opak başlar).
-    pub fn finish_hide(&self) -> ng_render::Result<()> {
-        self.show(false);
-        self.reset_fade()
+    /// Notch yukarıdan yayla iner (kullanıcı isteği 2026-11-28; açılış yayı). Hareketin
+    /// süresini döner.
+    pub fn slide_in(&self) -> ng_render::Result<std::time::Duration> {
+        self.slide(self.hidden_y(), 0.0, SpringKind::Open)
     }
 
-    pub fn reset_fade(&self) -> ng_render::Result<()> {
-        if let Some(g) = &self.gfx {
-            g.surface.set_opacity(1.0)?;
-            g.effects.set_opacity(1.0)?;
-        }
+    /// Notch yukarı çekilir (kapanış yayı); bitince pencereler gizlenir.
+    pub fn slide_out(&self) -> ng_render::Result<std::time::Duration> {
+        self.slide(0.0, self.hidden_y(), SpringKind::Close)
+    }
+
+    fn slide(
+        &self,
+        from: f32,
+        to: f32,
+        kind: SpringKind,
+    ) -> ng_render::Result<std::time::Duration> {
+        let params = spring(kind);
+        let Some(g) = &self.gfx else {
+            return Err(ng_render::RenderError::new("gpu_unavailable", 0));
+        };
+        let d = g.surface.slide(from, to, params)?;
+        g.effects.slide(from, to, params)?;
         if let Some(b) = &self.backdrop {
-            b.reset_opacity()?;
+            b.slide(from, to, params)?;
         }
-        Ok(())
+        Ok(d)
     }
 
     pub fn show_strip(&self, on: bool) {
@@ -317,6 +343,7 @@ impl View {
         to: Phase,
         kind: SpringKind,
         style: Style,
+        edges: bool,
     ) -> ng_render::Result<std::time::Duration> {
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
@@ -345,7 +372,13 @@ impl View {
         })?;
         // Kenar çizgisi ve kenar ışığı hedef şekle göre üst katmana çizilir; gölge gibi
         // yayın sonunda belirir (önceden yerleşince birden geliyordu).
-        g.surface.draw_overlay(|p| paint_edges(p, target, look))?;
+        // Notch hemen ardından gizlenecekse kenar hiç çizilmez: kaybolurken beyaz çizgi
+        // belirmesin (kullanıcı denemesi 2026-11-28).
+        g.surface.draw_overlay(|p| {
+            if edges {
+                paint_edges(p, target, look);
+            }
+        })?;
         paint_effects(&mut g.effects, look, target)?;
         let s = settle.as_secs_f64();
         let (delay, dur) = (s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START));
@@ -366,7 +399,12 @@ impl View {
 
     /// Yerleşmiş durumu çizer: Figma "Kabuk" katman sırası (yüzey dolgusu + gren + kenar →
     /// metin perdesi → kenar ışığı), içerik, sabit clip, gölge, dar bölge.
-    pub fn settle(&mut self, style: Style, content: Option<&ViewState>) -> ng_render::Result<()> {
+    pub fn settle(
+        &mut self,
+        style: Style,
+        content: Option<&ViewState>,
+        edges: bool,
+    ) -> ng_render::Result<()> {
         self.animating = false;
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
@@ -387,7 +425,11 @@ impl View {
             }
         })?;
         g.surface.set_clip(shape)?;
-        g.surface.draw_overlay(|p| paint_edges(p, shape, look))?;
+        g.surface.draw_overlay(|p| {
+            if edges {
+                paint_edges(p, shape, look);
+            }
+        })?;
         g.surface.set_overlay_opacity(1.0)?;
         g.surface.set_opacity(1.0)?;
         g.effects.set_opacity(1.0)?;

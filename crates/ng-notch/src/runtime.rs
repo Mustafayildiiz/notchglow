@@ -36,8 +36,6 @@ use crate::visibility::{self, Env, Show};
 pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 /// Şeride gelen fare notch'u bu süre görünür tutar; fare notch'a girerse ilgi sürer.
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
-/// Gizlenirken solma süresi (Figma 09: içerik opaklığı / hareketi azalt, 120 ms).
-pub const HIDE_FADE: Duration = Duration::from_millis(120);
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -191,6 +189,10 @@ impl Notch {
         n.refresh_cover();
         n.reevaluate_all();
         if let Some(phase) = dev.state {
+            // Görünürlük kararı atlanır (görsel karşılaştırma): hepsi gösterilir.
+            for i in 0..n.views.len() {
+                n.reveal(i);
+            }
             n.force(phase);
         }
         if dev.rebuilds > 0 {
@@ -247,9 +249,8 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            let r = self.views[i].settle(style, content.as_ref());
+            let r = self.views[i].settle(style, content.as_ref(), true);
             self.report(r);
-            self.views[i].show(true);
         }
         self.commit();
         self.timers.start(TRIM_TIMER, TRIM_DELAY);
@@ -338,29 +339,74 @@ impl Notch {
             }
         }
         match visible {
-            Some(true) => {
-                self.timers.stop(ViewTimer::Hide.id(i));
-                let r = self.views[i].reset_fade();
-                self.report(r);
-                self.views[i].show(true);
-                self.commit();
-            }
-            Some(false) => {
-                // Birden kaybolmak yerine solar (kullanıcı denemesi 2026-11-28).
-                let r = self.views[i].begin_hide(HIDE_FADE.as_secs_f64());
-                self.report(r);
-                self.commit();
-                self.timers
-                    .start(ViewTimer::Hide.id(i), HIDE_FADE + Duration::from_millis(16));
-            }
+            Some(true) => self.reveal(i),
+            Some(false) => self.conceal(i),
             None => {}
         }
+    }
+
+    /// Notch'u gösterir: yüzeyler ekranın üstüne park edilir, pencereler açılır, notch
+    /// yayla iner (kullanıcı isteği 2026-11-28: birden belirmesin).
+    fn reveal(&mut self, i: usize) {
+        self.timers.stop(ViewTimer::Hide.id(i));
+        if self.views[i].shown && !self.views[i].hiding {
+            return;
+        }
+        if !self.views[i].shown {
+            let r = self.views[i].park();
+            self.report(r);
+            self.settle(i);
+            self.views[i].show(true);
+        }
+        self.views[i].hiding = false;
+        let r = self.views[i].slide_in().map(|_| ());
+        self.report(r);
+        self.commit();
+    }
+
+    /// Notch'u gizler: yukarı çekilir, bitince pencereler kapanır.
+    fn conceal(&mut self, i: usize) {
+        if !self.views[i].shown || self.views[i].hiding {
+            return;
+        }
+        match self.views[i].slide_out() {
+            Ok(d) => {
+                self.views[i].hiding = true;
+                self.commit();
+                self.timers
+                    .start(ViewTimer::Hide.id(i), d + Duration::from_millis(16));
+            }
+            Err(e) => {
+                self.report(Err(e));
+                self.views[i].show(false);
+            }
+        }
+    }
+
+    /// Kapalı durumda notch hemen ardından gizlenecek mi (kenar çizilmesin diye).
+    fn hide_pending(&self, i: usize) -> bool {
+        if self.dev.state.is_some() {
+            return false;
+        }
+        let v = &self.views[i];
+        let env = Env {
+            fullscreen: self.fullscreen(i),
+            covered: v.covered,
+            peeking: v.peeking,
+            engaged: v.pointer_in,
+        };
+        visibility::decide(self.cfg.visibility, env) != Show::Shown
+    }
+
+    fn edges(&self, i: usize, phase: Phase) -> bool {
+        !(phase == Phase::Closed && self.hide_pending(i))
     }
 
     fn animate(&mut self, i: usize, to: Phase, spring: crate::state::SpringKind) {
         self.timers.stop(TRIM_TIMER);
         let style = self.style();
-        let r = self.views[i].animate(to, spring, style);
+        let edges = self.edges(i, to);
+        let r = self.views[i].animate(to, spring, style, edges);
         match r {
             Ok(settle) => {
                 self.commit();
@@ -376,7 +422,8 @@ impl Notch {
     fn settle(&mut self, i: usize) {
         let style = self.style();
         let content = self.content_for(i);
-        let r = self.views[i].settle(style, content.as_ref());
+        let edges = self.edges(i, self.views[i].machine.phase());
+        let r = self.views[i].settle(style, content.as_ref(), edges);
         self.report(r);
         self.commit();
         self.timers.start(TRIM_TIMER, TRIM_DELAY);
@@ -437,6 +484,8 @@ impl Notch {
                 if self.views[i].machine.is_hidden() {
                     logging::info("notch", "shown");
                     self.step(i, Input::Show);
+                } else if !self.views[i].shown || self.views[i].hiding {
+                    self.reveal(i);
                 }
                 self.views[i].show_strip(false);
             }
@@ -602,9 +651,10 @@ impl Notch {
             ViewTimer::Settle => self.settle(i),
             ViewTimer::Peek => self.views[i].peeking = false,
             ViewTimer::Hide => {
-                let r = self.views[i].finish_hide();
-                self.report(r);
-                self.commit();
+                if self.views[i].hiding {
+                    self.views[i].hiding = false;
+                    self.views[i].show(false);
+                }
             }
         }
         self.reevaluate(i);
@@ -746,7 +796,7 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            self.views[i].settle(style, content.as_ref())?;
+            self.views[i].settle(style, content.as_ref(), true)?;
         }
         if let Some(g) = &self.gpu {
             g.commit()?;

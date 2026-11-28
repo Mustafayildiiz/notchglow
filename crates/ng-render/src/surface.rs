@@ -32,8 +32,10 @@ use windows::Win32::Graphics::Dxgi::{
 use crate::error::{Result, e};
 use crate::geom::{ShapeDip, scale_of};
 use crate::gpu::Gpu;
-use crate::motion::{STEP, ShapeMotion};
+use crate::motion::{POS_EPS, STEP, ShapeMotion, VEL_EPS};
 use crate::painter::{Painter, d2d_color};
+use ng_anim::{Spring, SpringParams};
+use std::time::Duration;
 
 /// Gövdenin üstünde, aynı clip'i paylaşan ikinci içerik katmanı (ör. kenar ışığı).
 /// Kendi opaklığıyla belirip kaybolabilir; gövde yeniden çizilmeden.
@@ -301,9 +303,40 @@ impl Surface {
         fade(&self.gpu, &self.fx, 0.0, 1.0, delay, duration)
     }
 
-    /// Yüzeyin tamamını `duration` içinde söndürür (gizlenirken; Figma 09: 120 ms solma).
-    pub fn fade_out(&self, duration: f64) -> Result<()> {
-        fade(&self.gpu, &self.fx, 1.0, 0.0, 0.0, duration)
+    /// Yüzeyin tamamını dikey kaydırır (DIP; negatif = yukarı). Uygulanması için
+    /// `Gpu::commit`.
+    pub fn set_offset_y(&self, y: f32) -> Result<()> {
+        // SAFETY: Kök visual bu yüzeye aittir; yalnızca sayısal değer atanır.
+        unsafe { self.root.SetOffsetY2(y * self.scale()) }.map_err(e("offset"))
+    }
+
+    /// Yüzeyin tamamını `from`'dan `to`'ya (DIP) yayla kaydırır; compositor yürütür,
+    /// uygulama kare üretmez (notch yukarıdan iner / yukarı çekilir). Hareketin süresini
+    /// döner; çağrıdan sonra `Gpu::commit`.
+    pub fn slide(&self, from: f32, to: f32, params: SpringParams) -> Result<Duration> {
+        let s = f64::from(self.scale());
+        let spring = Spring::new(params, f64::from(from) * s, f64::from(to) * s);
+        let segs = spring.cubic_segments(STEP, POS_EPS, VEL_EPS);
+        // SAFETY: Animasyon bu cihazdan oluşturulur ve bu yüzeyin kök visual'ına bağlanır;
+        // yalnızca sayısal değerler yazılır.
+        unsafe {
+            let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+            for sg in &segs {
+                a.AddCubic(
+                    sg.begin,
+                    sg.constant as f32,
+                    sg.linear as f32,
+                    sg.quadratic as f32,
+                    sg.cubic as f32,
+                )
+                .map_err(e("dcomp_anim"))?;
+            }
+            let t_end = segs.last().map_or(0.0, |sg| sg.begin + STEP);
+            a.End(t_end, (f64::from(to) * s) as f32)
+                .map_err(e("dcomp_anim"))?;
+            self.root.SetOffsetY(&a).map_err(e("offset"))?;
+            Ok(Duration::from_secs_f64(t_end))
+        }
     }
 
     /// Üst katmanın opaklığı.
