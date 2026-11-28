@@ -29,6 +29,12 @@ const OPEN_MARGIN: f32 = 8.0;
 const CLOSED_MARGIN: f32 = 2.0;
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
 const HAIRLINE: f32 = tokens::stroke::HAIRLINE;
+/// Figma kapalı notch DROP_SHADOW: yarıçap 24, y +8 (değişken değil, efekt değeri).
+const SHADOW_RADIUS: f32 = 24.0;
+const SHADOW_OFFSET_Y: f32 = 8.0;
+/// Efekt penceresinin notch penceresine göre payı (DIP): gölge ~24 yana, ~32 aşağı,
+/// parıltı ~22 taşar (ADR 0010).
+const EFFECT_PAD: f32 = 40.0;
 
 /// Uygulama içi tek atımlık zamanlayıcılar (`TimerRegistry` kimliklerinden ayrı aralık).
 pub const TRIM_TIMER: u32 = 0x4000_0001;
@@ -59,6 +65,9 @@ pub struct Shell {
     gpu: Rc<Gpu>,
     surface: Surface,
     window: PopupWindow,
+    /// Gölge/parıltı yüzeyi: tıklama geçiren, notch'un hemen altındaki pencere.
+    effects: Surface,
+    effect_window: PopupWindow,
 }
 
 impl Shell {
@@ -114,6 +123,29 @@ impl Shell {
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         let surface = Surface::new(&gpu, window.hwnd(), (w_px as u32, h_px as u32), mon.dpi)
             .map_err(|e| e.kind)?;
+
+        let pad_px = (EFFECT_PAD * scale).round() as i32;
+        let fx_bounds = RectPx::new(
+            bounds.left - pad_px,
+            bounds.top,
+            bounds.right + pad_px,
+            bounds.bottom + pad_px,
+        );
+        let effect_window = PopupWindow::new_click_through("NotchGlow.NotchEffects", fx_bounds)
+            .map_err(|_| "effect_window_failed")?;
+        let effects = Surface::new(
+            &gpu,
+            effect_window.hwnd(),
+            (fx_bounds.width() as u32, fx_bounds.height() as u32),
+            mon.dpi,
+        )
+        .map_err(|e| e.kind)?;
+        effects
+            .set_clip(ShapeDip {
+                rect: RectDip::new(0.0, 0.0, win_w + 2.0 * EFFECT_PAD, win_h + EFFECT_PAD),
+                radii: Radii::default(),
+            })
+            .map_err(|e| e.kind)?;
         let mut shell = Self {
             look,
             scale,
@@ -127,9 +159,13 @@ impl Shell {
             gpu,
             surface,
             window,
+            effects,
+            effect_window,
         };
         shell.settle().map_err(|e| e.kind)?;
+        shell.effect_window.show();
         shell.window.show();
+        let _ = shell.effect_window.place_below(shell.window.hwnd());
         if debug_toggles > 0 {
             timers.start(DEBUG_TIMER, DEBUG_INTERVAL);
         }
@@ -152,6 +188,7 @@ impl Shell {
             p.stroke_shape(shape, stroke, HAIRLINE);
         })?;
         self.surface.set_clip(shape)?;
+        self.draw_effects(Some(shape))?;
         self.gpu.commit()?;
         let margin = if self.is_open {
             OPEN_MARGIN
@@ -169,6 +206,8 @@ impl Shell {
         // Animasyon boyunca açık şeklin tamamı dolgu; clip neyin görüneceğini seçer.
         let (open, fill) = (self.open, tokens::color::SURFACE.at(self.look));
         self.surface.draw(|p| p.fill_shape(open, fill))?;
+        // Gölge yerleşmiş şekle göre çizilir; animasyon süresince gizli (ADR 0010).
+        self.draw_effects(None)?;
         if self.is_open {
             // Spike 03: açılırken bölge hemen açık şekle genişler.
             self.window.set_region(open.region(OPEN_MARGIN, self.scale));
@@ -182,6 +221,25 @@ impl Shell {
             self.motion.settle_after() + Duration::from_millis(16),
         );
         Ok(())
+    }
+
+    /// Efekt penceresine gölgeyi çizer (`None`: temizle). Gölge saydam dolgunun arkasında
+    /// görünmez (Figma varsayılanı), bu yüzden şeklin içi kesilir.
+    fn draw_effects(&mut self, shape: Option<ShapeDip>) -> ng_render::Result<()> {
+        let look = self.look;
+        let on = tokens::fx::SHADOW.at(look);
+        let color = tokens::color::SHADOW.at(look);
+        self.effects.draw(|p| {
+            let Some(s) = shape else { return };
+            if !on {
+                return;
+            }
+            // Notch penceresi koordinatlarından efekt penceresine: x + pay.
+            let mut fx = s;
+            fx.rect.x += EFFECT_PAD;
+            p.drop_shadow(fx, color, SHADOW_RADIUS, SHADOW_OFFSET_Y);
+            p.cut_out(fx);
+        })
     }
 
     /// Pencere kuyruğunu işler (olay döngüsünden, pencere yordamının dışında).

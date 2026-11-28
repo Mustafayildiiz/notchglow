@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::mem::size_of;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_OR,
     SetWindowRgn,
@@ -22,11 +22,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, RegisterClassW,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
+    RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -96,8 +97,49 @@ impl PopupWindow {
         bounds: RectPx,
         handler: impl FnMut(WindowMsg) + 'static,
     ) -> windows::core::Result<Self> {
+        Self::create(class, bounds, WINDOW_EX_STYLE(0), Box::new(handler))
+    }
+
+    /// Fare olaylarını hiç almayan, tıklamaları alttaki pencerelere (başka süreçler dahil)
+    /// geçiren pencere: gölge ve parıltı gibi şeklin dışına taşan efektler için (ADR 0010).
+    /// `WS_EX_LAYERED | WS_EX_TRANSPARENT`; içerik yine DirectComposition'dan gelir.
+    pub fn new_click_through(class: &str, bounds: RectPx) -> windows::core::Result<Self> {
+        let w = Self::create(
+            class,
+            bounds,
+            WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            Box::new(|_| {}),
+        )?;
+        // SAFETY: Katmanlı pencere görünür olmadan önce öznitelik ister; tam opak alfa,
+        // içerik DComp'tan.
+        unsafe { SetLayeredWindowAttributes(w.hwnd, COLORREF(0), 255, LWA_ALPHA)? };
+        Ok(w)
+    }
+
+    /// Bu pencereyi `above` penceresinin hemen altına yerleştirir (ikisi de topmost).
+    pub fn place_below(&self, above: Hwnd) -> windows::core::Result<()> {
+        // SAFETY: İki pencere de bu sürece aittir; yalnızca z sırası değişir.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND(above.0 as *mut _)),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+    }
+
+    fn create(
+        class: &str,
+        bounds: RectPx,
+        extra: WINDOW_EX_STYLE,
+        handler: Handler,
+    ) -> windows::core::Result<Self> {
         let slot = Box::new(Slot {
-            handler: RefCell::new(Box::new(handler)),
+            handler: RefCell::new(handler),
             tracking: std::cell::Cell::new(false),
         });
         let class_w = wide(class);
@@ -115,7 +157,11 @@ impl PopupWindow {
             // Sınıf zaten kayıtlıysa 0 döner; CreateWindowExW yine çalışır.
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                WS_EX_NOREDIRECTIONBITMAP
+                    | WS_EX_TOPMOST
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_NOACTIVATE
+                    | extra,
                 PCWSTR(class_w.as_ptr()),
                 PCWSTR::null(),
                 WS_POPUP,

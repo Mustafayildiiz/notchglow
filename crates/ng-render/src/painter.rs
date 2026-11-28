@@ -6,12 +6,18 @@
 
 use ng_theme::Color;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+    D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_ROUNDED_RECT, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-    ID2D1DeviceContext, ID2D1Factory1, ID2D1PathGeometry1, ID2D1SolidColorBrush,
+    CLSID_D2D1GaussianBlur, CLSID_D2D1Shadow, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
+    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
+    D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_PROPERTY_TYPE_FLOAT,
+    D2D1_PROPERTY_TYPE_VECTOR4, D2D1_ROUNDED_RECT, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
+    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, ID2D1DeviceContext, ID2D1Effect,
+    ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
 };
+use windows::core::{GUID, Interface};
 use windows_numerics::Vector2;
 
 use crate::error::{RenderError, e};
@@ -103,6 +109,131 @@ impl Painter<'_> {
             unsafe { self.ctx.DrawGeometry(&g, self.brush, width, None) }
         });
         self.record(r);
+    }
+
+    /// Şeklin alanını saydam yapar (alttaki katmanları siler). Gölgenin saydam dolgunun
+    /// arkasında görünmemesi için kullanılır (Figma varsayılanı).
+    pub fn cut_out(&mut self, s: ShapeDip) {
+        if self.err.is_some() {
+            return;
+        }
+        // SAFETY: Karışım kipi yalnızca bu dolgu için değişir ve geri alınır.
+        unsafe { self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY) };
+        self.fill_raw(s, Color::rgba(0.0, 0.0, 0.0, 0.0));
+        // SAFETY: Varsayılan karışım kipine dönüş.
+        unsafe { self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER) };
+    }
+
+    /// Dış gölge (Figma DROP_SHADOW): `radius` Figma bulanıklık yarıçapıdır (σ = r/2),
+    /// `offset_y` aşağı kayma (DIP). Renk alfası gölgenin opaklığıdır.
+    pub fn drop_shadow(&mut self, s: ShapeDip, c: Color, radius: f32, offset_y: f32) {
+        if self.err.is_some() || c.a <= 0.0 {
+            return;
+        }
+        let r = self.blurred(s, Some(c), radius / 2.0, offset_y);
+        self.record(r);
+    }
+
+    /// Bulanık parıltı katmanı (Figma LAYER_BLUR uygulanmış dolgu): `radius` Figma
+    /// bulanıklık yarıçapı (σ = r/2). X-01 albüm rengi parıltısı bunu kullanır.
+    pub fn glow(&mut self, s: ShapeDip, c: Color, radius: f32) {
+        if self.err.is_some() || c.a <= 0.0 {
+            return;
+        }
+        self.set_color(c);
+        let r = self.blurred(s, None, radius / 2.0, 0.0);
+        self.record(r);
+    }
+
+    fn fill_raw(&mut self, s: ShapeDip, c: Color) {
+        self.set_color(c);
+        let radii = s.radii.clamp_to(&s.rect);
+        if (radii.top - radii.bottom).abs() < f32::EPSILON {
+            // SAFETY: BeginDraw/EndDraw arasında; yapılar yerel.
+            unsafe {
+                self.ctx
+                    .FillRoundedRectangle(&rounded(s.rect, radii.top), self.brush);
+            }
+            return;
+        }
+        let g = path(self.factory, s.rect, radii);
+        let r = g.map(|g| {
+            // SAFETY: Geometri bu fabrikadan; BeginDraw/EndDraw arasında.
+            unsafe { self.ctx.FillGeometry(&g, self.brush, None) }
+        });
+        self.record(r);
+    }
+
+    /// Şekli bir komut listesine çizer, gölge (renkli) ya da Gauss bulanıklığı (fırça
+    /// rengiyle) uygular ve hedefe bırakır.
+    fn blurred(
+        &mut self,
+        s: ShapeDip,
+        shadow: Option<Color>,
+        sigma: f32,
+        offset_y: f32,
+    ) -> Result<(), RenderError> {
+        // SAFETY: Hedef geçici olarak komut listesine alınır ve her yolda geri verilir;
+        // efekt ve liste bu bağlamdan oluşturulur. BeginDraw/EndDraw arasında.
+        unsafe {
+            let target: ID2D1Image = self.ctx.GetTarget().map_err(e("d2d_target"))?;
+            let list = self.ctx.CreateCommandList().map_err(e("d2d_cmdlist"))?;
+            self.ctx.SetTarget(&list);
+            let fill = if shadow.is_some() {
+                Color::rgba(0.0, 0.0, 0.0, 1.0)
+            } else {
+                // `glow` fırça rengini önceden ayarladı.
+                let c = self.brush.GetColor();
+                Color::rgba(c.r, c.g, c.b, c.a)
+            };
+            self.fill_raw(s, fill);
+            self.ctx.SetTarget(&target);
+            list.Close().map_err(e("d2d_cmdlist"))?;
+
+            let (clsid, prop): (GUID, u32) = match shadow {
+                Some(_) => (
+                    CLSID_D2D1Shadow,
+                    D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION.0 as u32,
+                ),
+                None => (
+                    CLSID_D2D1GaussianBlur,
+                    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32,
+                ),
+            };
+            let fx: ID2D1Effect = self.ctx.CreateEffect(&clsid).map_err(e("d2d_effect"))?;
+            fx.SetInput(
+                0,
+                &list.cast::<ID2D1Image>().map_err(e("d2d_effect"))?,
+                true,
+            );
+            fx.SetValue(
+                prop,
+                D2D1_PROPERTY_TYPE_FLOAT,
+                &sigma.max(0.0).to_ne_bytes(),
+            )
+            .map_err(e("d2d_effect"))?;
+            if let Some(c) = shadow {
+                let mut v = [0u8; 16];
+                for (i, x) in [c.r, c.g, c.b, c.a].iter().enumerate() {
+                    v[i * 4..i * 4 + 4].copy_from_slice(&x.to_ne_bytes());
+                }
+                fx.SetValue(
+                    D2D1_SHADOW_PROP_COLOR.0 as u32,
+                    D2D1_PROPERTY_TYPE_VECTOR4,
+                    &v,
+                )
+                .map_err(e("d2d_effect"))?;
+            }
+            let out = fx.GetOutput().map_err(e("d2d_effect"))?;
+            self.ctx.DrawImage(
+                &out,
+                Some(&v(0.0, offset_y)),
+                None,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                D2D1_COMPOSITE_MODE_SOURCE_OVER,
+            );
+        }
+        Ok(())
     }
 }
 
