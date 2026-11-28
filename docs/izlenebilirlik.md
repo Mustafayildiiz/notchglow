@@ -6,8 +6,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
 | N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); app/notchglow/src/shell.rs (geçici) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim (spring çözücü) |
-| N-03 | Z | 1 | yapılıyor | crates/ng-anim is_settled; spike 01 |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel) |
+| N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md) |
 | N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
 | N-05 | Z | 1 | planlandı |  |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
