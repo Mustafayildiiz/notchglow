@@ -1,7 +1,7 @@
 # ADR 0011: Görünürlük, monitör ve tam ekran kararları olay güdümlü
 
 - **Tarih:** 2026-11-28
-- **Durum:** Kabul edildi (ölçüm adım 3 sonunda eklenecek)
+- **Durum:** Kabul edildi
 - **İlgili:** N-04, N-05, N-07, N-10, NF-01, NF-04; spike 03
 
 ## Bağlam
@@ -25,7 +25,7 @@ Polling yasak (NF-04).
 | `EVENT_SYSTEM_MINIMIZESTART` / `END` | Küçültme | her zaman |
 | `EVENT_OBJECT_LOCATIONCHANGE` | Başlık çubuğuna çift tıklayıp büyütme, Win+↑ gibi taşıma dışı konum değişimleri | yalnızca Akıllı modda |
 | `ABN_FULLSCREENAPP` (döngü penceresi `ABM_NEW` ile AppBar) | Tam ekran açıldı veya kapandı | her zaman |
-| `SHQueryUserNotificationState` | Tam ekran yedek sorgusu (BUSY, D3D tam ekran, sunum) | ön plan değişiminde |
+| `SHQueryUserNotificationState` | Tam ekran ipucu (D3D tam ekran, sunum, BUSY) | ön plan değişiminde |
 | `RegisterHotKey` | Kısayol | kısayol tetikleyicisi açıkken |
 
 Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri çağrı bu iş parçacığında, mesaj beklenirken gelir.
@@ -43,6 +43,12 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 - Zamanlayıcı dolunca tek bir sinyal gider. Sürüklemedeki yüzlerce olay saniyede ~10 sinyale iner. Pencere durunca hiçbir şey çalışmaz.
 - Yalnızca taşıma, küçültme ve ön plan olaylarıyla yetinmek bir boşluk bırakırdı: başlık çubuğuna çift tıklayıp büyütmek yalnızca konum olayı üretir.
 
+**Tam ekran kuralı (N-07):**
+- `QUNS_RUNNING_D3D_FULL_SCREEN` ve `QUNS_PRESENTATION_MODE` kesindir: notch her monitörde gizlenir.
+- `QUNS_BUSY` ("tam ekran uygulama veya sunum ayarları") 2026-11-28'de geliştirme makinesinde tam ekran pencere yokken de döndü. Bu yüzden BUSY ve `ABN_FULLSCREENAPP` yalnızca ön plan penceresi o görünümün monitörünü tamamen kaplıyorsa sayılır.
+- Ekranı kaplayan (maximized) pencere çalışma alanında kalır, tam ekran sayılmaz; o durum örtülmedir.
+- Karar monitör başınadır: ikinci monitördeki tam ekran yalnızca oradaki notch'u gizler.
+
 **Örtülme:**
 - Ön plan penceresinin DWM çerçevesi (`DWMWA_EXTENDED_FRAME_BOUNDS`; görünmez kenarlıklar hariç) notch'un kapalı şekliyle kesişiyorsa notch örtülmüş sayılır.
 - Yok sayılan pencereler: masaüstü (`Progman`, `WorkerW`), görev çubukları, bu süreç, küçültülmüş, görünmez veya gizlenmiş (cloaked).
@@ -55,6 +61,14 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 **Testler:**
 - CI'da saf mantık çalışır: süzme kararı, bit kümesi ayrımı, kısayol ayrıştırıcısı.
 - Gerçek masaüstü oturumu isteyen kanca, AppBar ve kısayol testleri `#[ignore]` olur ve yerelde `cargo test -p ng-platform -- --ignored` ile çalışır. GitHub'ın Windows çalıştırıcısında etkileşimli masaüstü yok.
+
+## Ölçüm (2026-11-28, notchglow.exe, 77e5310)
+| Senaryo | CPU % | Bellek |
+| --- | --- | --- |
+| Ürün varsayılanı (Akıllı + Aktif, 4 kanca), örtülü, boşta 60 s | 0,000 | 1,08 MB |
+| Akıllı, ön plan penceresi 10 s sürükleniyor (382 hareket, notch örtülüp açılıyor) | 0,059 | 0,25 MB |
+
+Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıktı; yöntem dışıdır, kapı ölçümü dokunulmadan tekrarlanır.
 
 ## Sonuçlar ve riskler
 - **Şerit tıklama yutar:** ekranı kaplayan bir tarayıcının sekme çubuğunun en üst 1 px'lik satırı, notch genişliğinde şerit tarafından yakalanır. Şerit yalnızca notch gizliyken ve notch genişliğinde vardır.

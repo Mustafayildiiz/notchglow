@@ -47,3 +47,8 @@ Bölge bu efektleri keser. Bölgeyi genişletmek de olmaz: o zaman notch'un çev
 ## Sonuçlar
 - Notch başına iki pencere ve iki swapchain var. Boşta CPU ve Görev Yöneticisi belleği değişmiyor; commit artıyor.
 - N-05 "her monitörde ayrı notch" kipinde pencere sayısı iki katına çıkar. Adım 3'te ölçülür.
+
+## Ek (2026-11-28, adım 3): gölge animasyonla akar
+- Geçiş başında gölge **hedef** şekle göre çizilir. Efekt penceresinin kök visual'ının opaklığı (`IDCompositionEffectGroup`) compositor'da 0'da tutulur, yay oturma süresinin son %40'ında doğrusal olarak 1'e çıkar (`Surface::fade_in`). Uygulama kare üretmez.
+- Önceki gölge geçişin başında kaybolur. Çapraz geçiş ikinci bir visual ister; gerek görülmedi.
+- N-05 "her monitörde" kipi ölçüldü: 2 monitör, 6 pencere; boşta CPU %0,000, Görev Yöneticisi "Bellek" 1,08 MB, commit 54,8 MB (tek monitöre göre +1,3 MB; GPU ve kompozitör paylaşılıyor).
