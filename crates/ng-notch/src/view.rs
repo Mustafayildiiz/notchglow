@@ -29,15 +29,15 @@ use crate::state::{Machine, Phase, SpringKind, Triggers};
 
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
 const HAIRLINE: f32 = tokens::stroke::HAIRLINE;
-/// Figma "Kenar ışığı" (`fx/rim`): 1,2 DIP dikey gradyan kenar + beyaz iç gölge (r2, y+1,
-/// %35). Efekt değerleridir, değişken değil.
+/// Figma "Kenar ışığı" (`fx/rim`): 1,2 DIP dikey gradyan kenar. Figma'daki beyaz iç gölge
+/// (r2, y+1, %35) şimdilik yok: kenar WinRT katmanında şekli izliyor, iç gölge ince ayarda
+/// (kullanıcı 2026-11-28: önce mekanik, güzelleştirme sonra). Efekt değerleridir.
 const RIM_WIDTH: f32 = 1.2;
 const RIM_STOPS: [(f32, Color); 3] = [
     (0.0, Color::rgba(1.0, 1.0, 1.0, 0.9)),
     (0.45, Color::rgba(1.0, 1.0, 1.0, 0.05)),
     (1.0, Color::rgba(1.0, 1.0, 1.0, 0.25)),
 ];
-const RIM_INNER: Color = Color::rgba(1.0, 1.0, 1.0, 0.35);
 /// Figma kapalı notch DROP_SHADOW: yarıçap 24, y +8 (efekt değeri).
 const SHADOW_RADIUS: f32 = 24.0;
 const SHADOW_OFFSET_Y: f32 = 8.0;
@@ -115,6 +115,8 @@ pub(crate) struct View {
     pub pulse: Option<(ModuleId, ViewState)>,
     /// Bölgenin şu an uyduğu durum (spike 03: büyürken hemen, küçülürken yerleşince).
     region_phase: Phase,
+    /// Cam teması (`effect/blur > 0`): gövde camda saydamdır.
+    glass_theme: bool,
     /// Pencereler görünür.
     pub shown: bool,
     /// Yukarı çekilme sürüyor (bitince pencereler gizlenir).
@@ -179,14 +181,16 @@ impl View {
             .map_err(|_| "strip_window_failed")?;
 
         let size = (bounds.width() as u32, bounds.height() as u32);
-        let backdrop = if tokens::effect::BLUR.at(look) > 0.0 {
-            let b = Backdrop::new(winrt, window.hwnd(), size, scale).map_err(|e| e.kind)?;
+        // WinRT katmanı her temada kurulur (kenar çizgisi ve kenar ışığı şekli izlesin);
+        // bulanık cam yalnızca `effect/blur > 0` temalarda (ADR 0006).
+        let glass_theme = tokens::effect::BLUR.at(look) > 0.0;
+        let b =
+            Backdrop::new(winrt, window.hwnd(), size, scale, glass_theme).map_err(|e| e.kind)?;
+        if glass_theme {
             b.set_tint(tokens::color::SURFACE.at(look))
                 .map_err(|e| e.kind)?;
-            Some(b)
-        } else {
-            None
-        };
+        }
+        let backdrop = Some(b);
         let mut v = Self {
             id,
             monitor,
@@ -201,6 +205,7 @@ impl View {
             pulses: VecDeque::new(),
             pulse: None,
             region_phase: Phase::Closed,
+            glass_theme,
             shown: false,
             hiding: false,
             gfx: None,
@@ -224,8 +229,7 @@ impl View {
             self.window.hwnd(),
             (b.width() as u32, b.height() as u32),
             dpi,
-        )?
-        .with_overlay()?;
+        )?;
         let pad = (EFFECT_PAD * self.layout.scale).round() as u32;
         let fx_size = (b.width() as u32 + 2 * pad, b.height() as u32 + pad);
         let effects = Surface::new(gpu, self.effect_window.hwnd(), fx_size, dpi)?;
@@ -343,7 +347,6 @@ impl View {
         to: Phase,
         kind: SpringKind,
         style: Style,
-        edges: bool,
     ) -> ng_render::Result<std::time::Duration> {
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
@@ -356,7 +359,7 @@ impl View {
             .retarget_with(spring(kind), target, Instant::now());
         let settle = self.motion.settle_after();
         let open = self.layout.shape(Phase::Open);
-        let has_backdrop = self.backdrop.is_some();
+        let has_backdrop = self.glass_theme;
         let look = style.look;
         let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
         let scrim = tokens::color::TEXT_SCRIM.at(look);
@@ -370,46 +373,33 @@ impl View {
             p.grain(open, grain);
             p.fill_shape(open, scrim);
         })?;
-        // Kenar çizgisi ve kenar ışığı hedef şekle göre üst katmana çizilir; gölge gibi
-        // yayın sonunda belirir (önceden yerleşince birden geliyordu).
-        // Notch hemen ardından gizlenecekse kenar hiç çizilmez: kaybolurken beyaz çizgi
-        // belirmesin (kullanıcı denemesi 2026-11-28).
-        g.surface.draw_overlay(|p| {
-            if edges {
-                paint_edges(p, target, look);
-            }
-        })?;
+        // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
         paint_effects(&mut g.effects, look, target)?;
         let s = settle.as_secs_f64();
         let (delay, dur) = (s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START));
-        g.surface.overlay_fade_in(delay, dur)?;
         g.effects.fade_in(delay, dur)?;
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
         Ok(settle)
     }
 
-    /// Cam katmanının animasyonu (commit sonrası; ADR 0006).
-    pub fn animate_backdrop(&self, glass_on: bool) -> ng_render::Result<()> {
-        match (&self.backdrop, glass_on) {
-            (Some(b), true) => b.animate(&self.motion),
-            _ => Ok(()),
+    /// Cam ve kenar katmanının animasyonu (commit sonrası; ADR 0006). Cam gizliyken de
+    /// geometri canlanır, çünkü kenar her aşamada şekli izler.
+    pub fn animate_backdrop(&self) -> ng_render::Result<()> {
+        match &self.backdrop {
+            Some(b) => b.animate(&self.motion),
+            None => Ok(()),
         }
     }
 
     /// Yerleşmiş durumu çizer: Figma "Kabuk" katman sırası (yüzey dolgusu + gren + kenar →
     /// metin perdesi → kenar ışığı), içerik, sabit clip, gölge, dar bölge.
-    pub fn settle(
-        &mut self,
-        style: Style,
-        content: Option<&ViewState>,
-        edges: bool,
-    ) -> ng_render::Result<()> {
+    pub fn settle(&mut self, style: Style, content: Option<&ViewState>) -> ng_render::Result<()> {
         self.animating = false;
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
-        let has_backdrop = self.backdrop.is_some();
+        let has_backdrop = self.glass_theme;
         let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
         let scrim = tokens::color::TEXT_SCRIM.at(look);
         let pad = tokens::shape::PAD_X.at(look);
@@ -425,12 +415,6 @@ impl View {
             }
         })?;
         g.surface.set_clip(shape)?;
-        g.surface.draw_overlay(|p| {
-            if edges {
-                paint_edges(p, shape, look);
-            }
-        })?;
-        g.surface.set_overlay_opacity(1.0)?;
         g.surface.set_opacity(1.0)?;
         g.effects.set_opacity(1.0)?;
         paint_effects(&mut g.effects, look, shape)?;
@@ -443,10 +427,17 @@ impl View {
         Ok(())
     }
 
-    /// Cam görünürlüğü (saydamlık efektleri / güç tasarrufu değişince).
+    /// Cam görünürlüğü (saydamlık efektleri / güç tasarrufu değişince) ve kenar görünümü:
+    /// gövde opaksa kenarın iç yarısı içeriğin altında kalır, çizgi kalınlaşır.
     pub fn apply_glass(&self, glass_on: bool) -> ng_render::Result<()> {
+        let look = self.layout.look;
         if let Some(b) = &self.backdrop {
             b.set_visible(glass_on)?;
+            let rim = tokens::fx::RIM
+                .at(look)
+                .then_some((&RIM_STOPS[..], RIM_WIDTH));
+            let opaque = !(self.glass_theme && glass_on);
+            b.set_edges(tokens::color::STROKE.at(look), HAIRLINE, rim, opaque)?;
             b.set_shape(self.layout.shape(self.machine.phase()))?;
         }
         Ok(())
@@ -457,16 +448,6 @@ impl View {
         let shape = self.layout.shape(self.machine.phase());
         self.motion = ShapeMotion::new(spring(SpringKind::Open), shape, Instant::now());
         self.animating = false;
-    }
-}
-
-/// Kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`): Figma "Kabuk"un en üst
-/// katmanları. Üst katmanda çizilir ki geçişte yumuşakça belirsin.
-fn paint_edges(p: &mut ng_render::Painter<'_>, shape: ShapeDip, look: Look) {
-    p.stroke_shape(shape, tokens::color::STROKE.at(look), HAIRLINE);
-    if tokens::fx::RIM.at(look) {
-        p.inner_shadow(shape, RIM_INNER, 2.0, 1.0);
-        p.stroke_gradient(shape, &RIM_STOPS, RIM_WIDTH);
     }
 }
 

@@ -249,7 +249,7 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            let r = self.views[i].settle(style, content.as_ref(), true);
+            let r = self.views[i].settle(style, content.as_ref());
             self.report(r);
         }
         self.commit();
@@ -383,34 +383,14 @@ impl Notch {
         }
     }
 
-    /// Kapalı durumda notch hemen ardından gizlenecek mi (kenar çizilmesin diye).
-    fn hide_pending(&self, i: usize) -> bool {
-        if self.dev.state.is_some() {
-            return false;
-        }
-        let v = &self.views[i];
-        let env = Env {
-            fullscreen: self.fullscreen(i),
-            covered: v.covered,
-            peeking: v.peeking,
-            engaged: v.pointer_in,
-        };
-        visibility::decide(self.cfg.visibility, env) != Show::Shown
-    }
-
-    fn edges(&self, i: usize, phase: Phase) -> bool {
-        !(phase == Phase::Closed && self.hide_pending(i))
-    }
-
     fn animate(&mut self, i: usize, to: Phase, spring: crate::state::SpringKind) {
         self.timers.stop(TRIM_TIMER);
         let style = self.style();
-        let edges = self.edges(i, to);
-        let r = self.views[i].animate(to, spring, style, edges);
+        let r = self.views[i].animate(to, spring, style);
         match r {
             Ok(settle) => {
                 self.commit();
-                let r = self.views[i].animate_backdrop(self.glass_on);
+                let r = self.views[i].animate_backdrop();
                 self.report(r);
                 self.timers
                     .start(ViewTimer::Settle.id(i), settle + Duration::from_millis(16));
@@ -422,8 +402,7 @@ impl Notch {
     fn settle(&mut self, i: usize) {
         let style = self.style();
         let content = self.content_for(i);
-        let edges = self.edges(i, self.views[i].machine.phase());
-        let r = self.views[i].settle(style, content.as_ref(), edges);
+        let r = self.views[i].settle(style, content.as_ref());
         self.report(r);
         self.commit();
         self.timers.start(TRIM_TIMER, TRIM_DELAY);
@@ -796,7 +775,7 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            self.views[i].settle(style, content.as_ref(), true)?;
+            self.views[i].settle(style, content.as_ref())?;
         }
         if let Some(g) = &self.gpu {
             g.commit()?;
