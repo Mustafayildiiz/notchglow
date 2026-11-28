@@ -12,6 +12,8 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ng_anim::SpringParams;
@@ -20,6 +22,7 @@ use ng_platform::event_loop::{HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
 use ng_platform::monitor;
 use ng_platform::window::{PopupWindow, WindowMsg};
+use ng_render::backdrop::{Backdrop, EffectsWatch, WinrtCompositor, effects_available};
 use ng_render::{Gpu, Radii, RectDip, ShapeDip, ShapeMotion, Surface};
 use ng_theme::{Look, tokens};
 
@@ -68,6 +71,14 @@ pub struct Shell {
     /// Gölge/parıltı yüzeyi: tıklama geçiren, notch'un hemen altındaki pencere.
     effects: Surface,
     effect_window: PopupWindow,
+    /// Cam arka plan (yalnızca `effect/blur > 0` temalarda, ADR 0006).
+    backdrop: Option<Backdrop>,
+    /// Saydamlık açık ve güç tasarrufu kapalı mı (cam mı, ton yedeği mi).
+    glass_on: bool,
+    effects_changed: Arc<AtomicBool>,
+    _effects_watch: Option<EffectsWatch>,
+    // Kompozitör en son bırakılır (görseller ona bağlı).
+    _winrt: WinrtCompositor,
 }
 
 impl Shell {
@@ -77,6 +88,8 @@ impl Shell {
         waker: HwndWaker,
         debug_toggles: u32,
     ) -> Result<Self, &'static str> {
+        // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
+        let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
         let mon = monitor::primary().ok_or("monitor_query_failed")?;
         let scale = mon.scale();
         let sh = |v: ng_theme::ByShape<f32>| v.at(look);
@@ -146,6 +159,25 @@ impl Shell {
                 radii: Radii::default(),
             })
             .map_err(|e| e.kind)?;
+
+        let backdrop = if tokens::effect::BLUR.at(look) > 0.0 {
+            let b = Backdrop::new(&winrt, window.hwnd(), (w_px as u32, h_px as u32), scale)
+                .map_err(|e| e.kind)?;
+            b.set_tint(tokens::color::SURFACE.at(look))
+                .map_err(|e| e.kind)?;
+            Some(b)
+        } else {
+            None
+        };
+        let effects_changed = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&effects_changed);
+        let effects_watch = backdrop.as_ref().and_then(|_| {
+            EffectsWatch::new(move || {
+                flag.store(true, Ordering::Release);
+                waker.wake();
+            })
+            .ok()
+        });
         let mut shell = Self {
             look,
             scale,
@@ -161,7 +193,13 @@ impl Shell {
             window,
             effects,
             effect_window,
+            glass_on: backdrop.is_some() && effects_available(),
+            backdrop,
+            effects_changed,
+            _effects_watch: effects_watch,
+            _winrt: winrt,
         };
+        shell.apply_glass().map_err(|e| e.kind)?;
         shell.settle().map_err(|e| e.kind)?;
         shell.effect_window.show();
         shell.window.show();
@@ -176,18 +214,40 @@ impl Shell {
         if self.is_open { self.open } else { self.closed }
     }
 
+    /// Gövde dolgusu: camda saydam (ton cam katmanında); cam yoksa yüzey rengi. Cam teması
+    /// efektler kapalıyken ton yedeğine düşer: yüzey rengi daha opak (ADR 0006; gren
+    /// dokusu dilim 5'te).
+    fn body_fill(&self) -> ng_theme::Color {
+        let c = tokens::color::SURFACE.at(self.look);
+        if self.glass_on {
+            ng_theme::Color::rgba(0.0, 0.0, 0.0, 0.0)
+        } else if self.backdrop.is_some() {
+            ng_theme::Color::rgba(c.r, c.g, c.b, c.a.max(0.92))
+        } else {
+            c
+        }
+    }
+
+    fn apply_glass(&mut self) -> ng_render::Result<()> {
+        if let Some(b) = &self.backdrop {
+            b.set_visible(self.glass_on)?;
+            b.set_shape(self.target())?;
+        }
+        Ok(())
+    }
+
     /// Yerleşmiş durumu çizer: dolgu + kenar, sabit clip, dar bölge; sonra kırpma.
     fn settle(&mut self) -> ng_render::Result<()> {
         let shape = self.target();
-        let (fill, stroke) = (
-            tokens::color::SURFACE.at(self.look),
-            tokens::color::STROKE.at(self.look),
-        );
+        let (fill, stroke) = (self.body_fill(), tokens::color::STROKE.at(self.look));
         self.surface.draw(|p| {
             p.fill_shape(shape, fill);
             p.stroke_shape(shape, stroke, HAIRLINE);
         })?;
         self.surface.set_clip(shape)?;
+        if let Some(b) = &self.backdrop {
+            b.set_shape(shape)?;
+        }
         self.draw_effects(Some(shape))?;
         self.gpu.commit()?;
         let margin = if self.is_open {
@@ -204,7 +264,7 @@ impl Shell {
         self.is_open = !self.is_open;
         self.timers.stop(TRIM_TIMER);
         // Animasyon boyunca açık şeklin tamamı dolgu; clip neyin görüneceğini seçer.
-        let (open, fill) = (self.open, tokens::color::SURFACE.at(self.look));
+        let (open, fill) = (self.open, self.body_fill());
         self.surface.draw(|p| p.fill_shape(open, fill))?;
         // Gölge yerleşmiş şekle göre çizilir; animasyon süresince gizli (ADR 0010).
         self.draw_effects(None)?;
@@ -216,6 +276,9 @@ impl Shell {
         self.motion.retarget(self.target(), now);
         self.surface.animate_clip(&self.motion)?;
         self.gpu.commit()?;
+        if let (Some(b), true) = (&self.backdrop, self.glass_on) {
+            b.animate(&self.motion)?;
+        }
         self.timers.start(
             SETTLE_TIMER,
             self.motion.settle_after() + Duration::from_millis(16),
@@ -244,6 +307,12 @@ impl Shell {
 
     /// Pencere kuyruğunu işler (olay döngüsünden, pencere yordamının dışında).
     pub fn pump(&mut self) {
+        if self.effects_changed.swap(false, Ordering::AcqRel) && self.backdrop.is_some() {
+            // Saydamlık veya güç tasarrufu değişti: cam ↔ ton yedeği (ADR 0006).
+            self.glass_on = effects_available();
+            let r = self.apply_glass().and_then(|()| self.settle());
+            self.report(r);
+        }
         let msgs: Vec<WindowMsg> = self.inbox.borrow_mut().drain(..).collect();
         for m in msgs {
             if matches!(m, WindowMsg::LButtonDown { .. }) {

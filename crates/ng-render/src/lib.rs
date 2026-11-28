@@ -12,6 +12,7 @@
 //! Cihaz kaybında ([`RenderError::is_device_lost`]) `Gpu` ve bütün `Surface`'lar atılır ve
 //! sahibi olan durumdan yeniden kurulur.
 
+pub mod backdrop;
 pub mod error;
 pub mod geom;
 pub mod gpu;

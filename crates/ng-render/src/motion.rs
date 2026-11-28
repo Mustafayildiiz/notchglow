@@ -80,6 +80,11 @@ impl ShapeMotion {
         from_parts(std::array::from_fn(|i| self.springs[i].target()))
     }
 
+    /// Çapadan `dt` saniye sonraki şekil (cam katmanının anahtar kareleri için).
+    pub(crate) fn at(&self, dt: f64) -> ShapeDip {
+        from_parts(std::array::from_fn(|i| self.springs[i].sample(dt).0))
+    }
+
     /// Çapadan kaç süre sonra bütün yaylar yerleşir.
     pub fn settle_after(&self) -> Duration {
         let n = self.segments().iter().map(Vec::len).max().unwrap_or(0);

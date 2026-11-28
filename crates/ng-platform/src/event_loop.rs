@@ -55,6 +55,7 @@ thread_local! {
 }
 
 /// Herhangi bir iş parçacığından UI döngüsünü uyandırır.
+#[derive(Debug, Clone, Copy)]
 pub struct HwndWaker {
     // HWND `Send` değildir; tanıtıcı değeri saklanır. PostMessageW iş parçacığı
     // güvenlidir ve pencere yok olduysa zararsızca başarısız olur.
