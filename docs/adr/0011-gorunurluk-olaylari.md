@@ -45,8 +45,9 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 
 **Tam ekran kuralı (N-07):**
 - `QUNS_RUNNING_D3D_FULL_SCREEN` ve `QUNS_PRESENTATION_MODE` kesindir: notch her monitörde gizlenir.
-- `QUNS_BUSY` ("tam ekran uygulama veya sunum ayarları") 2026-11-28'de geliştirme makinesinde tam ekran pencere yokken de döndü. Bu yüzden BUSY ve `ABN_FULLSCREENAPP` yalnızca ön plan penceresi o görünümün monitörünü tamamen kaplıyorsa sayılır.
-- Ekranı kaplayan (maximized) pencere çalışma alanında kalır, tam ekran sayılmaz; o durum örtülmedir.
+- `QUNS_BUSY` ("tam ekran uygulama veya sunum ayarları") ve `ABN_FULLSCREENAPP` hangi monitörde olduğunu söylemez. Bu yüzden yalnızca ön plan penceresi o görünümün monitörünü tamamen kaplıyorsa sayılır.
+- 2026-11-28 denemesi: geliştirme makinesinde ana monitörü tamamen kaplayan, maximized olmayan bir ön plan penceresi vardı (gerçek tam ekran). `QUNS_BUSY` doğruydu; ana monitördeki notch gizlendi, ikinci monitördeki gizlenmedi. (İlk yorum "BUSY tam ekran yokken de dönüyor" idi; pencere incelenince düzeltildi.)
+- Ekranı kaplayan (maximized, `IsZoomed`) pencere tam ekran sayılmaz; o durum örtülmedir. Görev çubuğu olmayan ikinci monitörde ve otomatik gizlenen görev çubuğunda böyle bir pencere monitörün tamamına eşit olur. 2026-11-28 denemesinde bu, `IsZoomed` denetimi yokken notch'u ikinci monitörde gereksiz gizledi (göz atma şeridi de kalktı).
 - Karar monitör başınadır: ikinci monitördeki tam ekran yalnızca oradaki notch'u gizler.
 
 **Örtülme:**
@@ -71,6 +72,8 @@ Kancalar `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS` ile kurulur. Geri ça
 Kullanıcı bilgisayarı kullanırken alınan ölçümler %0,018–0,026 çıktı; yöntem dışıdır, kapı ölçümü dokunulmadan tekrarlanır.
 
 ## Sonuçlar ve riskler
+- **Her monitörde kipi:** tam ekran kararı yalnızca ön plan penceresine bakar. Odak 1. monitördeyken 2. monitörde oynayan tam ekran video, oradaki notch'u gizlemez. Varsayılan Aktif monitör kipini etkilemez; bilinen sınırlama.
+- **Aktif monitör yeniden kurulumu:** odak monitör değiştirince görünümler yeniden kurulur. 116 yeniden kurulum denemesinde tanıtıcı, GDI/USER nesnesi ve iş parçacığı sayısı sabit kaldı, commit +0,4 MB (`--debug-rebuilds`).
 - **Şerit tıklama yutar:** ekranı kaplayan bir tarayıcının sekme çubuğunun en üst 1 px'lik satırı, notch genişliğinde şerit tarafından yakalanır. Şerit yalnızca notch gizliyken ve notch genişliğinde vardır.
 - **`ABN_FULLSCREENAPP` her durumda gelmeyebilir:** yedek olarak ön plan değişiminde `SHQueryUserNotificationState` sorgulanır.
 - **Kısayol başka bir uygulamada kayıtlıysa:** `hotkey_in_use` log'lanır, uygulama çalışmaya devam eder. Kısayolu değiştirme ayarı Faz 2'de (S-08).

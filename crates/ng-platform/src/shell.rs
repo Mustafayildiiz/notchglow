@@ -35,8 +35,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GetClassNameW, GetForegroundWindow,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, KillTimer, OBJID_WINDOW, PostMessageW,
-    SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, OBJID_WINDOW,
+    PostMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::event_loop::{EventLoop, SHELL_COALESCE_TIMER, WM_APP_APPBAR, WM_APP_SHELL};
@@ -295,9 +295,9 @@ impl Drop for AppBar {
 pub enum FullscreenHint {
     /// D3D tam ekran (oyun) veya sunum modu: kesin.
     Exclusive,
-    /// `QUNS_BUSY`: "tam ekran uygulama veya sunum ayarları". Windows 11'de tam ekran
-    /// pencere yokken de dönebiliyor (2026-11-28 ölçümü); çağıran ön plan penceresinin
-    /// monitörü kaplayıp kaplamadığını ayrıca denetler.
+    /// `QUNS_BUSY`: "tam ekran uygulama veya sunum ayarları". Hangi monitörde olduğunu
+    /// söylemez; çağıran ön plan penceresinin hangi monitörü kapladığını ayrıca denetler
+    /// (N-07 kararı monitör başınadır).
     Busy,
     None,
 }
@@ -322,6 +322,10 @@ pub struct Foreground {
     /// Örtme kararında yok sayılmalı: masaüstü, görev çubuğu, bu süreç, küçültülmüş,
     /// görünmez veya gizlenmiş (cloaked).
     pub ignorable: bool,
+    /// Ekranı kaplayacak şekilde büyütülmüş (maximized). Görev çubuğu olmayan ikinci
+    /// monitörde veya otomatik gizlenen görev çubuğunda böyle bir pencere monitöre eşit
+    /// olur; tam ekran sayılmamalıdır (N-07, ADR 0011).
+    pub maximized: bool,
 }
 
 const SHELL_CLASSES: [&str; 4] = [
@@ -368,6 +372,7 @@ pub fn foreground() -> Option<Foreground> {
             hwnd: Hwnd::from_raw(hwnd.0 as isize),
             rect: RectPx::new(r.left, r.top, r.right, r.bottom),
             ignorable,
+            maximized: IsZoomed(hwnd).as_bool(),
         })
     }
 }

@@ -39,6 +39,7 @@ pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
+const REBUILD_TIMER: u32 = APP_TIMER_BASE + 3;
 /// Görünüm zamanlayıcıları: taban + görünüm sırası × 8 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
@@ -94,6 +95,9 @@ pub struct DevOptions {
     pub state: Option<Phase>,
     /// 1,2 s arayla bu kadar aç/kapa (ölçüm).
     pub toggles: u32,
+    /// 400 ms arayla aktif monitörü değiştirip görünümleri bu kadar kez yeniden kur
+    /// (Aktif monitör modundaki yeniden kurulum yolunun sızıntı denetimi).
+    pub rebuilds: u32,
 }
 
 pub struct Notch {
@@ -186,6 +190,9 @@ impl Notch {
         if let Some(phase) = dev.state {
             n.force(phase);
         }
+        if dev.rebuilds > 0 {
+            n.timers.start(REBUILD_TIMER, Duration::from_millis(400));
+        }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
         }
@@ -246,6 +253,7 @@ impl Notch {
     }
 
     fn rebuild(&mut self) {
+        logging::info("notch", "views_rebuilt");
         if let Err(kind) = self.build_views() {
             logging::error("notch", kind);
         }
@@ -371,7 +379,7 @@ impl Notch {
 
     /// N-07: D3D tam ekran veya sunum modu her monitörde gizler. `QUNS_BUSY` ve
     /// `ABN_FULLSCREENAPP` yalnızca ön plan penceresi bu görünümün monitörünü tamamen
-    /// kaplıyorsa sayılır (`QUNS_BUSY` tam ekran yokken de gelebiliyor).
+    /// kaplıyorsa sayılır: ikisi de hangi monitörde olduğunu söylemez.
     fn fullscreen(&self, i: usize) -> bool {
         match self.fullscreen_hint {
             FullscreenHint::Exclusive => true,
@@ -416,7 +424,11 @@ impl Notch {
                             "hidden_covered"
                         },
                     );
-                    self.views[i].pointer_in = false;
+                    let v = &mut self.views[i];
+                    v.pointer_in = false;
+                    // Makine gizlenince kuyruğunu siler; içerik kuyruğu da eşit kalmalı.
+                    v.pulses.clear();
+                    v.pulse = None;
                     self.step(i, Input::Hide);
                 }
                 self.views[i].show_strip(strip);
@@ -429,7 +441,7 @@ impl Notch {
         let fg = shell::foreground().filter(|f| !f.ignorable);
         for v in &mut self.views {
             v.covered = fg.is_some_and(|f| f.rect.intersects(&v.closed_screen_rect()));
-            v.fills_monitor = fg.is_some_and(|f| f.rect.contains(&v.monitor.rect));
+            v.fills_monitor = fg.is_some_and(|f| !f.maximized && f.rect.contains(&v.monitor.rect));
         }
     }
 
@@ -511,6 +523,22 @@ impl Notch {
                 if ng_platform::process::trim_working_set() {
                     logging::info("notch", "working_set_trimmed");
                 }
+                return true;
+            }
+            REBUILD_TIMER => {
+                self.dev.rebuilds = self.dev.rebuilds.saturating_sub(1);
+                if self.dev.rebuilds == 0 {
+                    self.timers.stop(REBUILD_TIMER);
+                }
+                let mons = monitor::all();
+                let cur = self.views.first().map(|v| v.monitor.rect);
+                let next = mons
+                    .iter()
+                    .map(|m| m.rect)
+                    .find(|r| Some(*r) != cur)
+                    .or(cur);
+                self.active = next;
+                self.rebuild();
                 return true;
             }
             DEBUG_TIMER => {
@@ -703,6 +731,7 @@ impl Drop for Notch {
         }
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(DEBUG_TIMER);
+        self.timers.stop(REBUILD_TIMER);
     }
 }
 

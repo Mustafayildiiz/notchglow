@@ -4,6 +4,7 @@
 //!   betikleri geçici bir yapılandırma yazar)
 //! - `--debug-toggles N`: 1,2 s arayla N kez aç/kapa
 //! - `--simulate-device-lost`: ilk aç/kapada GPU cihaz kaybını taklit et
+//! - `--debug-rebuilds N`: aktif monitörü değiştirip görünümleri N kez yeniden kur
 //! - `--no-glass`: cam temasını ton + gren yedeğiyle başlat
 //! - `--state closed|hover|short|open`: açılışta bu duruma geç (görsel karşılaştırma)
 
@@ -22,6 +23,9 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> (Option<PathBuf>, DevOpt
                 o.toggles = args.next().and_then(|v| v.parse().ok()).unwrap_or(0);
             }
             "--simulate-device-lost" => o.simulate_lost = true,
+            "--debug-rebuilds" => {
+                o.rebuilds = args.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            }
             "--no-glass" => o.no_glass = true,
             "--state" => {
                 o.state = match args.next().as_deref() {
