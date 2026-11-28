@@ -6,7 +6,8 @@
 //! - `--simulate-device-lost`: ilk aç/kapada GPU cihaz kaybını taklit et
 //! - `--debug-rebuilds N`: aktif monitörü değiştirip görünümleri N kez yeniden kur
 //! - `--no-glass`: cam temasını ton + gren yedeğiyle başlat
-//! - `--state closed|hover|short|open`: açılışta bu duruma geç (görsel karşılaştırma)
+//! - `--state closed|hover|short|open`: açılışta bu duruma geç; görünürlük kararı
+//!   uygulanmaz (görsel karşılaştırma; ekranda tam ekran bir pencere olsa da notch görünür)
 
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> (Option<PathBuf>, DevOpt
             "--no-glass" => o.no_glass = true,
             "--state" => {
                 o.state = match args.next().as_deref() {
+                    Some("closed") => Some(Phase::Closed),
                     Some("hover") => Some(Phase::Hover),
                     Some("short") => Some(Phase::Short),
                     Some("open") => Some(Phase::Open),

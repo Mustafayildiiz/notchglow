@@ -166,6 +166,7 @@ mod tests {
             rect: RectPx::new(left, 0, left + w, 1080),
             work: RectPx::new(left, 0, left + w, 1040),
             dpi,
+            ..Default::default()
         }
     }
 

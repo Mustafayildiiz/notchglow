@@ -186,6 +186,31 @@ impl Backdrop {
         self.root.SetIsVisible(on).map_err(e("winrt_visual"))
     }
 
+    /// Cam katmanını `secs` içinde söndürür (gizlenirken; compositor'da).
+    pub fn fade_out(&self, secs: f64) -> Result<()> {
+        let a = self
+            .comp
+            .CreateScalarKeyFrameAnimation()
+            .map_err(e("winrt_anim"))?;
+        a.InsertKeyFrameWithEasingFunction(0.0, 1.0, &self.linear)
+            .map_err(e("winrt_anim"))?;
+        a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &self.linear)
+            .map_err(e("winrt_anim"))?;
+        a.SetDuration(TimeSpan {
+            Duration: (secs.max(STEP) * 1e7) as i64,
+        })
+        .map_err(e("winrt_anim"))?;
+        self.root
+            .StartAnimation(&HSTRING::from("Opacity"), &a)
+            .map_err(e("winrt_anim"))
+    }
+
+    /// Solmayı durdurup tam opaklığa döner.
+    pub fn reset_opacity(&self) -> Result<()> {
+        let _ = self.root.StopAnimation(&HSTRING::from("Opacity"));
+        self.root.SetOpacity(1.0).map_err(e("winrt_visual"))
+    }
+
     /// Sabit şekil (yerleşmiş durum).
     pub fn set_shape(&self, shape: ShapeDip) -> Result<()> {
         let (o, s, r) = geometry(shape, self.scale);

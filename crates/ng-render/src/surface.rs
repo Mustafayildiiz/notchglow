@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
-    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, ID2D1Bitmap1, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{
     DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionAnimation, IDCompositionEffectGroup,
@@ -35,15 +35,26 @@ use crate::gpu::Gpu;
 use crate::motion::{STEP, ShapeMotion};
 use crate::painter::{Painter, d2d_color};
 
+/// Gövdenin üstünde, aynı clip'i paylaşan ikinci içerik katmanı (ör. kenar ışığı).
+/// Kendi opaklığıyla belirip kaybolabilir; gövde yeniden çizilmeden.
+struct Overlay {
+    swap: IDXGISwapChain1,
+    _visual: IDCompositionVisual,
+    fx: IDCompositionEffectGroup,
+    bmp: Option<ID2D1Bitmap1>,
+}
+
 pub struct Surface {
     gpu: Rc<Gpu>,
     _target: IDCompositionTarget,
-    _root: IDCompositionVisual,
-    _body: IDCompositionVisual,
-    /// Kök visual'ın opaklığı (gölge akışı, ADR 0010 eki).
+    root: IDCompositionVisual,
+    body: IDCompositionVisual,
+    /// Kök visual'ın opaklığı (gölge akışı, gizlenirken solma; ADR 0010 eki).
     fx: IDCompositionEffectGroup,
     clip: IDCompositionRectangleClip,
     swap: IDXGISwapChain1,
+    bmp: Option<ID2D1Bitmap1>,
+    overlay: Option<Overlay>,
     ctx: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
     grain: crate::painter::Image,
@@ -58,25 +69,7 @@ impl Surface {
         // SAFETY: Bütün COM nesneleri bu iş parçacığında, aynı cihazdan oluşturulur ve
         // `Surface` içinde yaşar. Pencere çağıranın sahipliğindedir ve yüzeyden uzun yaşar.
         unsafe {
-            let desc = DXGI_SWAP_CHAIN_DESC1 {
-                Width: size_px.0.max(1),
-                Height: size_px.1.max(1),
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 2,
-                Scaling: DXGI_SCALING_STRETCH,
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                ..Default::default()
-            };
-            let swap = gpu
-                .dxgi_factory
-                .CreateSwapChainForComposition(&gpu.d3d, &desc, None)
-                .map_err(e("swapchain"))?;
+            let swap = create_swap(gpu, size_px)?;
             let ctx = gpu
                 .d2d
                 .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
@@ -113,11 +106,13 @@ impl Surface {
             let mut s = Self {
                 gpu: Rc::clone(gpu),
                 _target: target,
-                _root: root,
-                _body: body,
+                root,
+                body,
                 fx,
                 clip,
                 swap,
+                bmp: None,
+                overlay: None,
                 ctx,
                 brush,
                 grain,
@@ -129,27 +124,48 @@ impl Surface {
         }
     }
 
+    /// Üst katmanı ekler (gövdenin üstünde, aynı clip). Notch penceresi kullanır; efekt
+    /// penceresi kullanmaz. Bellek: ikinci swapchain (~1 MB commit).
+    pub fn with_overlay(mut self) -> Result<Self> {
+        // SAFETY: Nesneler aynı cihazdan oluşturulur ve bu yüzeye bağlanır; clip paylaşılır.
+        unsafe {
+            let swap = create_swap(&self.gpu, self.size_px)?;
+            let visual = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            visual.SetContent(&swap).map_err(e("dcomp_content"))?;
+            visual.SetClip(&self.clip).map_err(e("dcomp_clip"))?;
+            visual
+                .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            let fx = self
+                .gpu
+                .dcomp
+                .CreateEffectGroup()
+                .map_err(e("dcomp_effect"))?;
+            visual.SetEffect(&fx).map_err(e("dcomp_effect"))?;
+            self.root
+                .AddVisual(&visual, true, &self.body)
+                .map_err(e("dcomp_add"))?;
+            self.overlay = Some(Overlay {
+                swap,
+                _visual: visual,
+                fx,
+                bmp: None,
+            });
+        }
+        self.bind_target()?;
+        Ok(self)
+    }
+
     fn bind_target(&mut self) -> Result<()> {
         let dpi = self.dpi as f32;
-        // SAFETY: Swapchain arabelleği bu yüzeye ait; bitmap bağlama hedefi olur.
+        // SAFETY: Swapchain arabellekleri bu yüzeye aittir; bitmap'ler bağlama hedefi olur.
         unsafe {
             self.ctx.SetTarget(None);
-            let buf: IDXGISurface = self.swap.GetBuffer(0).map_err(e("swap_buffer"))?;
-            let props = D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: D2D1_PIXEL_FORMAT {
-                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-                },
-                dpiX: dpi,
-                dpiY: dpi,
-                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                ..Default::default()
-            };
-            let bmp = self
-                .ctx
-                .CreateBitmapFromDxgiSurface(&buf, Some(&props))
-                .map_err(e("d2d_target"))?;
-            self.ctx.SetTarget(&bmp);
+            self.bmp = Some(target_bitmap(&self.ctx, &self.swap, dpi)?);
+            if let Some(o) = self.overlay.as_mut() {
+                o.bmp = Some(target_bitmap(&self.ctx, &o.swap, dpi)?);
+            }
+            set_target(&self.ctx, self.bmp.as_ref());
             self.ctx.SetDpi(dpi, dpi);
         }
         Ok(())
@@ -168,18 +184,25 @@ impl Surface {
         if size_px == self.size_px && dpi == self.dpi {
             return Ok(());
         }
-        // SAFETY: Hedef bitmap bırakıldıktan sonra arabellekler yeniden boyutlanır.
+        // SAFETY: Hedef bitmap'ler bırakıldıktan sonra arabellekler yeniden boyutlanır.
         unsafe {
             self.ctx.SetTarget(None);
-            self.swap
-                .ResizeBuffers(
+            self.bmp = None;
+            let resize = |sw: &IDXGISwapChain1| {
+                sw.ResizeBuffers(
                     0,
                     size_px.0.max(1),
                     size_px.1.max(1),
                     DXGI_FORMAT_B8G8R8A8_UNORM,
                     Default::default(),
                 )
-                .map_err(e("swap_resize"))?;
+                .map_err(e("swap_resize"))
+            };
+            resize(&self.swap)?;
+            if let Some(o) = self.overlay.as_mut() {
+                o.bmp = None;
+                resize(&o.swap)?;
+            }
         }
         self.size_px = size_px;
         self.dpi = dpi;
@@ -188,6 +211,27 @@ impl Surface {
 
     /// İçeriği yeniden çizer ve sunar. Yalnızca durum veya veri değişince çağrılır.
     pub fn draw(&mut self, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
+        // SAFETY: Hedef bu yüzeyin gövde bitmap'idir.
+        unsafe { set_target(&self.ctx, self.bmp.as_ref()) };
+        let swap = self.swap.clone();
+        self.paint(&swap, f)
+    }
+
+    /// Üst katmanı yeniden çizer ve sunar (`with_overlay` gerekir).
+    pub fn draw_overlay(&mut self, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
+        let Some(o) = self.overlay.as_ref() else {
+            return Err(crate::error::RenderError::new("overlay_missing", 0));
+        };
+        let swap = o.swap.clone();
+        // SAFETY: Hedef bu yüzeyin üst katman bitmap'idir; çizimden sonra gövdeye dönülür.
+        unsafe { set_target(&self.ctx, o.bmp.as_ref()) };
+        let r = self.paint(&swap, f);
+        // SAFETY: Gövde bitmap'i bu yüzeye aittir.
+        unsafe { set_target(&self.ctx, self.bmp.as_ref()) };
+        r
+    }
+
+    fn paint(&mut self, swap: &IDXGISwapChain1, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
         self.gpu.check()?;
         let mut p = Painter {
             ctx: &self.ctx,
@@ -205,8 +249,7 @@ impl Surface {
             f(&mut p);
             let painted = p.err.take();
             self.ctx.EndDraw(None, None).map_err(e("d2d_end_draw"))?;
-            self.swap
-                .Present(1, DXGI_PRESENT(0))
+            swap.Present(1, DXGI_PRESENT(0))
                 .ok()
                 .map_err(e("present"))?;
             if let Some(err) = painted {
@@ -248,25 +291,34 @@ impl Surface {
 
     /// Yüzeyin tamamının opaklığı (0–1). Uygulanması için `Gpu::commit`.
     pub fn set_opacity(&self, opacity: f32) -> Result<()> {
-        // SAFETY: Efekt grubu bu yüzeye aittir; yalnızca sayısal değer atanır.
-        unsafe { self.fx.SetOpacity2(opacity.clamp(0.0, 1.0)) }.map_err(e("opacity"))
+        set_opacity(&self.fx, opacity)
     }
 
     /// Opaklığı compositor'da `delay` boyunca 0'da tutar, sonra `duration` içinde doğrusal
     /// olarak 1'e çıkarır (gölgenin şekille akması, ADR 0010 eki). Uygulama kare üretmez;
     /// çağrıdan sonra `Gpu::commit` yapılır.
     pub fn fade_in(&self, delay: f64, duration: f64) -> Result<()> {
-        let (delay, duration) = (delay.max(0.0), duration.max(1e-3));
-        // SAFETY: Animasyon bu cihazdan oluşturulur ve bu yüzeyin efekt grubuna bağlanır;
-        // yalnızca sayısal değerler yazılır.
-        unsafe {
-            let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
-            a.AddCubic(0.0, 0.0, 0.0, 0.0, 0.0)
-                .map_err(e("dcomp_anim"))?;
-            a.AddCubic(delay, 0.0, (1.0 / duration) as f32, 0.0, 0.0)
-                .map_err(e("dcomp_anim"))?;
-            a.End(delay + duration, 1.0).map_err(e("dcomp_anim"))?;
-            self.fx.SetOpacity(&a).map_err(e("opacity"))
+        fade(&self.gpu, &self.fx, 0.0, 1.0, delay, duration)
+    }
+
+    /// Yüzeyin tamamını `duration` içinde söndürür (gizlenirken; Figma 09: 120 ms solma).
+    pub fn fade_out(&self, duration: f64) -> Result<()> {
+        fade(&self.gpu, &self.fx, 1.0, 0.0, 0.0, duration)
+    }
+
+    /// Üst katmanın opaklığı.
+    pub fn set_overlay_opacity(&self, opacity: f32) -> Result<()> {
+        match &self.overlay {
+            Some(o) => set_opacity(&o.fx, opacity),
+            None => Ok(()),
+        }
+    }
+
+    /// Üst katmanı `delay` sonra `duration` içinde belirtir (kenar ışığı yayın sonunda).
+    pub fn overlay_fade_in(&self, delay: f64, duration: f64) -> Result<()> {
+        match &self.overlay {
+            Some(o) => fade(&self.gpu, &o.fx, 0.0, 1.0, delay, duration),
+            None => Ok(()),
         }
     }
 
@@ -314,6 +366,103 @@ impl Surface {
             c.SetBottomRightRadiusY(&bottom).map_err(e("clip"))?;
         }
         Ok(())
+    }
+}
+
+fn create_swap(gpu: &Gpu, size_px: (u32, u32)) -> Result<IDXGISwapChain1> {
+    let desc = DXGI_SWAP_CHAIN_DESC1 {
+        Width: size_px.0.max(1),
+        Height: size_px.1.max(1),
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        BufferCount: 2,
+        Scaling: DXGI_SCALING_STRETCH,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+        AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+        ..Default::default()
+    };
+    // SAFETY: Cihaz ve fabrika aynı GPU'ya aittir; açıklama yerel.
+    unsafe {
+        gpu.dxgi_factory
+            .CreateSwapChainForComposition(&gpu.d3d, &desc, None)
+            .map_err(e("swapchain"))
+    }
+}
+
+/// # Safety
+/// `swap` bu bağlamın cihazında oluşturulmuş olmalıdır.
+unsafe fn target_bitmap(
+    ctx: &ID2D1DeviceContext,
+    swap: &IDXGISwapChain1,
+    dpi: f32,
+) -> Result<ID2D1Bitmap1> {
+    let props = D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: dpi,
+        dpiY: dpi,
+        bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        ..Default::default()
+    };
+    // SAFETY: Arabellek bu swapchain'e aittir; bitmap onu hedef olarak sarar (akış
+    // modelinde 0 numaralı arabellek her zaman geçerli arka arabellektir).
+    unsafe {
+        let buf: IDXGISurface = swap.GetBuffer(0).map_err(e("swap_buffer"))?;
+        ctx.CreateBitmapFromDxgiSurface(&buf, Some(&props))
+            .map_err(e("d2d_target"))
+    }
+}
+
+/// # Safety
+/// `bmp` bu bağlamın cihazında oluşturulmuş olmalıdır.
+unsafe fn set_target(ctx: &ID2D1DeviceContext, bmp: Option<&ID2D1Bitmap1>) {
+    // SAFETY: Çağıranın sözleşmesi; `None` hedefi bırakır.
+    unsafe {
+        match bmp {
+            Some(b) => ctx.SetTarget(b),
+            None => ctx.SetTarget(None),
+        }
+    }
+}
+
+fn set_opacity(fx: &IDCompositionEffectGroup, opacity: f32) -> Result<()> {
+    // SAFETY: Efekt grubu çağıranın yüzeyine aittir; yalnızca sayısal değer atanır.
+    unsafe { fx.SetOpacity2(opacity.clamp(0.0, 1.0)) }.map_err(e("opacity"))
+}
+
+/// Opaklığı `delay` boyunca `from`'da tutar, sonra `duration` içinde doğrusal olarak `to`'ya
+/// götürür (compositor'da).
+fn fade(
+    gpu: &Gpu,
+    fx: &IDCompositionEffectGroup,
+    from: f32,
+    to: f32,
+    delay: f64,
+    duration: f64,
+) -> Result<()> {
+    let (delay, duration) = (delay.max(0.0), duration.max(1e-3));
+    // SAFETY: Animasyon bu cihazdan oluşturulur ve çağıranın efekt grubuna bağlanır;
+    // yalnızca sayısal değerler yazılır.
+    unsafe {
+        let a = gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+        a.AddCubic(0.0, from, 0.0, 0.0, 0.0)
+            .map_err(e("dcomp_anim"))?;
+        a.AddCubic(
+            delay,
+            from,
+            ((to - from) as f64 / duration) as f32,
+            0.0,
+            0.0,
+        )
+        .map_err(e("dcomp_anim"))?;
+        a.End(delay + duration, to).map_err(e("dcomp_anim"))?;
+        fx.SetOpacity(&a).map_err(e("opacity"))
     }
 }
 

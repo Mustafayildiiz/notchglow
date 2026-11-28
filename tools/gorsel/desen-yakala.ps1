@@ -33,7 +33,7 @@ function Grab([string]$name) {
   $bmp.Save((Join-Path $OutDir "$Prefix-$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
 }
-$p = Start-Process -FilePath $Exe -ArgumentList (@("--debug-toggles","1") + $ExtraArgs) -PassThru
+$p = Start-Process -FilePath $Exe -ArgumentList (@("--debug-toggles","1","--state","closed") + $ExtraArgs) -PassThru
 Pump 1000
 Grab "kapali"
 Pump 330

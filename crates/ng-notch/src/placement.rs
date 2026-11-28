@@ -14,15 +14,22 @@ pub fn primary_index(monitors: &[MonitorInfo]) -> Option<usize> {
 }
 
 /// Notch hangi monitörlerde olacak (dizinler). `active`: ön plandaki pencerenin
-/// monitörü (bilinmiyorsa ana monitör kullanılır).
+/// monitörü (bilinmiyorsa ana monitör). `fixed`: Sabit modda seçilen ekranın aygıt adı
+/// (boş veya bağlı değilse ana monitör).
 pub fn monitors_for(
     mode: MonitorMode,
     monitors: &[MonitorInfo],
     active: Option<usize>,
+    fixed: &str,
 ) -> Vec<usize> {
     let primary = primary_index(monitors);
     match mode {
-        MonitorMode::Primary => primary.into_iter().collect(),
+        MonitorMode::Fixed => monitors
+            .iter()
+            .position(|m| !fixed.is_empty() && m.device_name().eq_ignore_ascii_case(fixed))
+            .or(primary)
+            .into_iter()
+            .collect(),
         MonitorMode::Active => active
             .filter(|i| *i < monitors.len())
             .or(primary)
@@ -60,10 +67,16 @@ mod tests {
 
     fn m(left: i32, top: i32) -> MonitorInfo {
         let r = RectPx::new(left, top, left + 1920, top + 1080);
+        let mut device = [0u16; 32];
+        let name: Vec<u16> = format!(r"\\.\DISPLAY{}", left / 1920 + 2)
+            .encode_utf16()
+            .collect();
+        device[..name.len()].copy_from_slice(&name);
         MonitorInfo {
             rect: r,
             work: r,
             dpi: 96,
+            device,
         }
     }
 
@@ -78,12 +91,25 @@ mod tests {
     #[test]
     fn modes() {
         let mons = [m(-1920, 0), m(0, 0), m(1920, 0)];
-        assert_eq!(monitors_for(MonitorMode::Primary, &mons, Some(2)), [1]);
-        assert_eq!(monitors_for(MonitorMode::Active, &mons, Some(2)), [2]);
-        assert_eq!(monitors_for(MonitorMode::Active, &mons, None), [1]);
-        assert_eq!(monitors_for(MonitorMode::Active, &mons, Some(9)), [1]);
-        assert_eq!(monitors_for(MonitorMode::Each, &mons, None), [0, 1, 2]);
-        assert!(monitors_for(MonitorMode::Each, &[], None).is_empty());
+        // Aygıt adları: -1920 → DISPLAY1, 0 → DISPLAY2, 1920 → DISPLAY3.
+        assert_eq!(monitors_for(MonitorMode::Fixed, &mons, Some(2), ""), [1]);
+        assert_eq!(
+            monitors_for(MonitorMode::Fixed, &mons, None, r"\\.\DISPLAY3"),
+            [2]
+        );
+        assert_eq!(
+            monitors_for(MonitorMode::Fixed, &mons, None, r"\\.\display1"),
+            [0]
+        );
+        assert_eq!(
+            monitors_for(MonitorMode::Fixed, &mons, None, r"\\.\DISPLAY9"),
+            [1]
+        );
+        assert_eq!(monitors_for(MonitorMode::Active, &mons, Some(2), ""), [2]);
+        assert_eq!(monitors_for(MonitorMode::Active, &mons, None, ""), [1]);
+        assert_eq!(monitors_for(MonitorMode::Active, &mons, Some(9), ""), [1]);
+        assert_eq!(monitors_for(MonitorMode::Each, &mons, None, ""), [0, 1, 2]);
+        assert!(monitors_for(MonitorMode::Each, &[], None, "").is_empty());
     }
 
     #[test]

@@ -106,11 +106,15 @@ pub enum Visibility {
     Smart,
 }
 
-/// Monitör modu (N-05). Varsayılan Aktif monitör (kullanıcı kararı 2026-11-28, Figma 07).
+/// Monitör modu (N-05). Varsayılan Aktif monitör: notch odaktaki pencerenin ekranına
+/// geçer (kullanıcı kararı 2026-11-28, Figma 07). Sabit: kullanıcının seçtiği ekran
+/// (`monitor_device`; boşsa ana monitör). Her ekranda: her monitörde ayrı notch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MonitorMode {
-    Primary,
+    /// SRS N-05'teki "yalnızca ana monitör" bunun varsayılanıdır (eski ad `primary`).
+    #[serde(alias = "primary")]
+    Fixed,
     #[default]
     Active,
     Each,
@@ -179,6 +183,10 @@ pub struct Notch {
     pub visibility: Visibility,
     #[serde(deserialize_with = "lenient")]
     pub monitor: MonitorMode,
+    /// `monitor = "fixed"` iken notch'un ekranı (GDI aygıt adı, ör. `\\.\DISPLAY2`);
+    /// boşsa veya bağlı değilse ana monitör.
+    #[serde(deserialize_with = "lenient_string")]
+    pub monitor_device: String,
     pub triggers: Triggers,
     /// Global kısayol (N-04). Varsayılan Figma 07: Win + Alt + N.
     #[serde(deserialize_with = "lenient_hotkey")]
@@ -194,6 +202,11 @@ pub struct Notch {
 
 pub const DEFAULT_HOTKEY: &str = "Win+Alt+N";
 pub const DEFAULT_OPEN_MODULE: &str = "media";
+
+fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_str().unwrap_or_default().to_owned())
+}
 
 fn lenient_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let v = toml::Value::deserialize(d)?;
@@ -215,6 +228,7 @@ impl Default for Notch {
             shape: ShapeChoice::default(),
             visibility: Visibility::default(),
             monitor: MonitorMode::default(),
+            monitor_device: String::new(),
             triggers: Triggers::default(),
             hotkey: DEFAULT_HOTKEY.to_owned(),
             priority: PriorityItem::DEFAULT_ORDER.to_vec(),
@@ -395,7 +409,8 @@ mod tests {
         cfg.notch.tone = ToneChoice::Acik;
         cfg.notch.shape = ShapeChoice::Notch;
         cfg.notch.visibility = Visibility::Peek;
-        cfg.notch.monitor = MonitorMode::Each;
+        cfg.notch.monitor = MonitorMode::Fixed;
+        cfg.notch.monitor_device = r"\\.\DISPLAY2".to_owned();
         cfg.notch.triggers.hover = false;
         cfg.notch.open_screen = OpenScreen::Fixed;
         cfg.notch.priority.reverse();
@@ -423,6 +438,16 @@ mod tests {
         assert_eq!(cfg.notch.hotkey, DEFAULT_HOTKEY);
         assert!(cfg.notch.triggers.hover, "bozuk değer varsayılana düşer");
         assert!(!cfg.notch.triggers.click);
+    }
+
+    #[test]
+    fn old_primary_value_reads_as_fixed() {
+        let d = temp_dir("notch-primary");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[notch]\nmonitor = \"primary\"\n").unwrap();
+        let (cfg, _) = load(&p);
+        assert_eq!(cfg.notch.monitor, MonitorMode::Fixed);
+        assert!(cfg.notch.monitor_device.is_empty(), "boş: ana monitör");
     }
 
     #[test]

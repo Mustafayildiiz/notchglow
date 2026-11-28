@@ -71,13 +71,14 @@ pub(crate) struct Style {
 
 impl Style {
     /// Gövde dolgusu: camda saydam (ton cam katmanında); cam teması efektler kapalıyken
-    /// ton yedeğine düşer: yüzey rengi daha opak (ADR 0006).
+    /// ton yedeğine düşer: yüzey rengi tam opak, Windows'un saydamlık kapalı görünümü gibi
+    /// (ADR 0006; kullanıcı denemesi 2026-11-28: %92 opaklık arkadakini gösteriyordu).
     fn body_fill(&self, has_backdrop: bool) -> Color {
         let c = tokens::color::SURFACE.at(self.look);
         if has_backdrop && self.glass_on {
             Color::rgba(0.0, 0.0, 0.0, 0.0)
         } else if has_backdrop {
-            Color::rgba(c.r, c.g, c.b, c.a.max(0.92))
+            Color::rgba(c.r, c.g, c.b, 1.0)
         } else {
             c
         }
@@ -217,7 +218,8 @@ impl View {
             self.window.hwnd(),
             (b.width() as u32, b.height() as u32),
             dpi,
-        )?;
+        )?
+        .with_overlay()?;
         let pad = (EFFECT_PAD * self.layout.scale).round() as u32;
         let fx_size = (b.width() as u32 + 2 * pad, b.height() as u32 + pad);
         let effects = Surface::new(gpu, self.effect_window.hwnd(), fx_size, dpi)?;
@@ -244,6 +246,36 @@ impl View {
             self.window.hide();
             self.effect_window.hide();
         }
+    }
+
+    /// Gizlenmeyi başlatır: notch, gölge ve cam `secs` içinde söner; pencereler
+    /// [`View::finish_hide`] ile gizlenir.
+    pub fn begin_hide(&self, secs: f64) -> ng_render::Result<()> {
+        if let Some(g) = &self.gfx {
+            g.surface.fade_out(secs)?;
+            g.effects.fade_out(secs)?;
+        }
+        if let Some(b) = &self.backdrop {
+            b.fade_out(secs)?;
+        }
+        Ok(())
+    }
+
+    /// Pencereleri gizler ve opaklıkları sıfırlar (bir sonraki gösterim tam opak başlar).
+    pub fn finish_hide(&self) -> ng_render::Result<()> {
+        self.show(false);
+        self.reset_fade()
+    }
+
+    pub fn reset_fade(&self) -> ng_render::Result<()> {
+        if let Some(g) = &self.gfx {
+            g.surface.set_opacity(1.0)?;
+            g.effects.set_opacity(1.0)?;
+        }
+        if let Some(b) = &self.backdrop {
+            b.reset_opacity()?;
+        }
+        Ok(())
     }
 
     pub fn show_strip(&self, on: bool) {
@@ -297,16 +329,28 @@ impl View {
             .retarget_with(spring(kind), target, Instant::now());
         let settle = self.motion.settle_after();
         let open = self.layout.shape(Phase::Open);
-        let fill = style.body_fill(self.backdrop.is_some());
+        let has_backdrop = self.backdrop.is_some();
+        let look = style.look;
+        let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
+        let scrim = tokens::color::TEXT_SCRIM.at(look);
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        // Animasyon boyunca açık şeklin tamamı dolgu; clip neyin görüneceğini seçer.
-        g.surface.draw(|p| p.fill_shape(open, fill))?;
-        paint_effects(&mut g.effects, style.look, target)?;
+        // Animasyon boyunca açık şeklin tamamı yüzey; clip neyin görüneceğini seçer. Gren ve
+        // metin perdesi de çizilir ki yerleşince ton sıçramasın.
+        g.surface.draw(|p| {
+            p.fill_shape(open, fill);
+            p.grain(open, grain);
+            p.fill_shape(open, scrim);
+        })?;
+        // Kenar çizgisi ve kenar ışığı hedef şekle göre üst katmana çizilir; gölge gibi
+        // yayın sonunda belirir (önceden yerleşince birden geliyordu).
+        g.surface.draw_overlay(|p| paint_edges(p, target, look))?;
+        paint_effects(&mut g.effects, look, target)?;
         let s = settle.as_secs_f64();
-        g.effects
-            .fade_in(s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START))?;
+        let (delay, dur) = (s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START));
+        g.surface.overlay_fade_in(delay, dur)?;
+        g.effects.fade_in(delay, dur)?;
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
         Ok(settle)
@@ -329,9 +373,7 @@ impl View {
         let look = style.look;
         let has_backdrop = self.backdrop.is_some();
         let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
-        let stroke = tokens::color::STROKE.at(look);
         let scrim = tokens::color::TEXT_SCRIM.at(look);
-        let rim = tokens::fx::RIM.at(look);
         let pad = tokens::shape::PAD_X.at(look);
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
@@ -339,17 +381,15 @@ impl View {
         g.surface.draw(|p| {
             p.fill_shape(shape, fill);
             p.grain(shape, grain);
-            p.stroke_shape(shape, stroke, HAIRLINE);
             p.fill_shape(shape, scrim);
-            if rim {
-                p.inner_shadow(shape, RIM_INNER, 2.0, 1.0);
-                p.stroke_gradient(shape, &RIM_STOPS, RIM_WIDTH);
-            }
             if let Some(v) = content {
                 paint_content(p, phase, shape, pad, look, v);
             }
         })?;
         g.surface.set_clip(shape)?;
+        g.surface.draw_overlay(|p| paint_edges(p, shape, look))?;
+        g.surface.set_overlay_opacity(1.0)?;
+        g.surface.set_opacity(1.0)?;
         g.effects.set_opacity(1.0)?;
         paint_effects(&mut g.effects, look, shape)?;
         if let Some(b) = &self.backdrop {
@@ -375,6 +415,16 @@ impl View {
         let shape = self.layout.shape(self.machine.phase());
         self.motion = ShapeMotion::new(spring(SpringKind::Open), shape, Instant::now());
         self.animating = false;
+    }
+}
+
+/// Kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`): Figma "Kabuk"un en üst
+/// katmanları. Üst katmanda çizilir ki geçişte yumuşakça belirsin.
+fn paint_edges(p: &mut ng_render::Painter<'_>, shape: ShapeDip, look: Look) {
+    p.stroke_shape(shape, tokens::color::STROKE.at(look), HAIRLINE);
+    if tokens::fx::RIM.at(look) {
+        p.inner_shadow(shape, RIM_INNER, 2.0, 1.0);
+        p.stroke_gradient(shape, &RIM_STOPS, RIM_WIDTH);
     }
 }
 

@@ -36,6 +36,8 @@ use crate::visibility::{self, Env, Show};
 pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 /// Şeride gelen fare notch'u bu süre görünür tutar; fare notch'a girerse ilgi sürer.
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
+/// Gizlenirken solma süresi (Figma 09: içerik opaklığı / hareketi azalt, 120 ms).
+pub const HIDE_FADE: Duration = Duration::from_millis(120);
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -49,15 +51,17 @@ enum ViewTimer {
     Machine(Timer),
     Settle,
     Peek,
+    Hide,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 5] = [
+    const ALL: [ViewTimer; 6] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
         ViewTimer::Settle,
         ViewTimer::Peek,
+        ViewTimer::Hide,
     ];
 
     const fn code(self) -> u32 {
@@ -67,6 +71,7 @@ impl ViewTimer {
             ViewTimer::Machine(Timer::Pulse) => 2,
             ViewTimer::Settle => 3,
             ViewTimer::Peek => 4,
+            ViewTimer::Hide => 5,
         }
     }
 
@@ -114,8 +119,6 @@ pub struct Notch {
     glass_on: bool,
     selector: Selector,
     last_opened: Option<ModuleId>,
-    /// `ABN_FULLSCREENAPP` bildirimi (yalnızca ön plan monitörü kaplıyorsa geçerli).
-    fullscreen_abn: bool,
     fullscreen_hint: FullscreenHint,
     /// Aktif monitör modunda notch'un bulunduğu monitör.
     active: Option<RectPx>,
@@ -150,10 +153,11 @@ impl Notch {
         let mut hooks = ShellHooks::install(lp);
         hooks.set_location(cfg.visibility == Visibility::Smart);
         let hotkeys = lp.hotkeys();
-        if cfg.triggers.hotkey
-            && let Err(e) = hotkeys.register(HOTKEY_ID, &cfg.hotkey)
-        {
-            logging::warn("notch", e.kind());
+        if cfg.triggers.hotkey {
+            match hotkeys.register(HOTKEY_ID, &cfg.hotkey) {
+                Ok(()) => logging::info("notch", "hotkey_registered"),
+                Err(e) => logging::warn("notch", e.kind()),
+            }
         }
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         let mut n = Self {
@@ -169,7 +173,6 @@ impl Notch {
             glass_on: has_glass && effects_available() && !dev.no_glass,
             selector: Selector::new(),
             last_opened: None,
-            fullscreen_abn: false,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
             next_view_id: 0,
@@ -219,7 +222,8 @@ impl Notch {
         let active = self
             .active
             .and_then(|r| mons.iter().position(|m| m.rect == r));
-        let picks = placement::monitors_for(self.cfg.monitor, &mons, active);
+        let picks =
+            placement::monitors_for(self.cfg.monitor, &mons, active, &self.cfg.monitor_device);
         let picks: Vec<MonitorInfo> = if picks.is_empty() {
             monitor::primary().into_iter().collect()
         } else {
@@ -304,6 +308,7 @@ impl Notch {
 
     fn apply(&mut self, i: usize, fx: Vec<Effect>) {
         let mut animate = None;
+        let mut visible = None;
         for e in fx {
             match e {
                 Effect::Animate { to, spring } => animate = Some((to, spring)),
@@ -313,18 +318,42 @@ impl Notch {
                     let v = &mut self.views[i];
                     v.pulse = v.pulses.pop_front();
                 }
-                Effect::Visible(on) => self.views[i].show(on),
+                Effect::Visible(on) => visible = Some(on),
             }
         }
         if let Some((to, spring)) = animate {
-            if to == Phase::Open {
-                self.last_opened = self
-                    .selector
-                    .select(&self.cfg.priority)
-                    .primary
-                    .or(self.last_opened);
+            if visible == Some(false) {
+                // Gizlenirken animasyon yok: kapalı şekle hemen yerleşir, sonra söner.
+                self.views[i].reset_motion();
+                self.settle(i);
+            } else {
+                if to == Phase::Open {
+                    self.last_opened = self
+                        .selector
+                        .select(&self.cfg.priority)
+                        .primary
+                        .or(self.last_opened);
+                }
+                self.animate(i, to, spring);
             }
-            self.animate(i, to, spring);
+        }
+        match visible {
+            Some(true) => {
+                self.timers.stop(ViewTimer::Hide.id(i));
+                let r = self.views[i].reset_fade();
+                self.report(r);
+                self.views[i].show(true);
+                self.commit();
+            }
+            Some(false) => {
+                // Birden kaybolmak yerine solar (kullanıcı denemesi 2026-11-28).
+                let r = self.views[i].begin_hide(HIDE_FADE.as_secs_f64());
+                self.report(r);
+                self.commit();
+                self.timers
+                    .start(ViewTimer::Hide.id(i), HIDE_FADE + Duration::from_millis(16));
+            }
+            None => {}
         }
     }
 
@@ -377,15 +406,12 @@ impl Notch {
 
     // ---- Görünürlük (N-07, N-10) ----
 
-    /// N-07: D3D tam ekran veya sunum modu her monitörde gizler. `QUNS_BUSY` ve
-    /// `ABN_FULLSCREENAPP` yalnızca ön plan penceresi bu görünümün monitörünü tamamen
-    /// kaplıyorsa sayılır: ikisi de hangi monitörde olduğunu söylemez.
+    /// N-07: D3D tam ekran veya sunum modu her monitörde gizler. Bunun dışında ön plan
+    /// penceresi bu görünümün monitörünü tam ekran kaplıyorsa gizler ([`Self::refresh_cover`]).
+    /// `QUNS_BUSY` ve `ABN_FULLSCREENAPP` hangi monitörde olduğunu söylemediği için
+    /// yalnızca yeniden değerlendirme tetikler.
     fn fullscreen(&self, i: usize) -> bool {
-        match self.fullscreen_hint {
-            FullscreenHint::Exclusive => true,
-            FullscreenHint::Busy => self.views[i].fills_monitor,
-            FullscreenHint::None => self.fullscreen_abn && self.views[i].fills_monitor,
-        }
+        self.fullscreen_hint == FullscreenHint::Exclusive || self.views[i].fills_monitor
     }
 
     fn reevaluate_all(&mut self) {
@@ -403,7 +429,8 @@ impl Notch {
             fullscreen: self.fullscreen(i),
             covered: v.covered,
             peeking: v.peeking,
-            engaged: v.machine.engaged(),
+            // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
+            engaged: v.machine.engaged() || v.animating,
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
@@ -441,7 +468,12 @@ impl Notch {
         let fg = shell::foreground().filter(|f| !f.ignorable);
         for v in &mut self.views {
             v.covered = fg.is_some_and(|f| f.rect.intersects(&v.closed_screen_rect()));
-            v.fills_monitor = fg.is_some_and(|f| !f.maximized && f.rect.contains(&v.monitor.rect));
+            // Tam ekran: pencere monitörün tamamını kaplar. Görev çubuğu olan monitörde
+            // ekranı kaplayan (maximized) pencere çalışma alanında kalır, kaplamaz; görev
+            // çubuğu olmayan monitörde ise başlık çubuğu ayırır (ADR 0011).
+            let taskbar = v.monitor.work != v.monitor.rect;
+            v.fills_monitor =
+                fg.is_some_and(|f| f.rect.contains(&v.monitor.rect) && (taskbar || !f.caption));
         }
     }
 
@@ -569,6 +601,11 @@ impl Notch {
             ViewTimer::Machine(m) => self.step(i, Input::Elapsed(m)),
             ViewTimer::Settle => self.settle(i),
             ViewTimer::Peek => self.views[i].peeking = false,
+            ViewTimer::Hide => {
+                let r = self.views[i].finish_hide();
+                self.report(r);
+                self.commit();
+            }
         }
         self.reevaluate(i);
         true
@@ -579,6 +616,7 @@ impl Notch {
         if id != HOTKEY_ID || self.views.is_empty() {
             return;
         }
+        logging::info("notch", "hotkey_pressed");
         let fg = shell::foreground().map(|f| f.rect);
         let i = fg
             .and_then(|r| {
@@ -598,14 +636,11 @@ impl Notch {
 
     /// Kabuk olayları (ADR 0011).
     pub fn on_shell(&mut self, ev: ShellEvents) {
-        if ev.contains(ShellEvents::FULLSCREEN_ON) {
-            self.fullscreen_abn = true;
-        }
-        if ev.contains(ShellEvents::FULLSCREEN_OFF) {
-            self.fullscreen_abn = false;
+        if ev.contains(ShellEvents::FULLSCREEN_ON) || ev.contains(ShellEvents::FULLSCREEN_OFF) {
             self.fullscreen_hint = shell::fullscreen_hint();
         }
         let window_change = ev.contains(ShellEvents::FULLSCREEN_ON)
+            || ev.contains(ShellEvents::FULLSCREEN_OFF)
             || ev.contains(ShellEvents::FOREGROUND)
             || ev.contains(ShellEvents::MOVE_SIZE)
             || ev.contains(ShellEvents::MINIMIZE)
@@ -747,7 +782,7 @@ mod tests {
             }
         }
         assert_eq!(ViewTimer::parse(TRIM_TIMER), None);
-        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 5), None);
+        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 6), None);
         // Kayıt zamanlayıcıları (TimerRegistry, 1'den yukarı) uygulama aralığına girmez.
         const { assert!(TRIM_TIMER >= APP_TIMER_BASE && VIEW_TIMER_BASE > TRIM_TIMER) };
     }

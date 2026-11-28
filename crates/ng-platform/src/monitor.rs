@@ -6,7 +6,7 @@ use std::mem::size_of;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
-    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::BOOL;
@@ -14,7 +14,7 @@ use windows::core::BOOL;
 use crate::geom::RectPx;
 use crate::window::Hwnd;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MonitorInfo {
     /// Monitörün tamamı (sanal masaüstü koordinatları, piksel).
     pub rect: RectPx,
@@ -22,12 +22,24 @@ pub struct MonitorInfo {
     pub work: RectPx,
     /// Etkin DPI (96 = %100).
     pub dpi: u32,
+    /// GDI aygıt adı (ör. `\\.\DISPLAY2`), UTF-16, sıfırla biter. Sabit monitör seçimi
+    /// bununla saklanır (N-05).
+    pub device: [u16; 32],
 }
 
 impl MonitorInfo {
     /// DIP başına piksel.
     pub fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
+    }
+
+    pub fn device_name(&self) -> String {
+        let n = self
+            .device
+            .iter()
+            .position(|c| *c == 0)
+            .unwrap_or(self.device.len());
+        String::from_utf16_lossy(&self.device[..n])
     }
 }
 
@@ -38,16 +50,17 @@ fn rect(r: RECT) -> RectPx {
 /// # Safety
 /// `mon` geçerli bir monitör tanıtıcısı olmalıdır.
 unsafe fn info(mon: HMONITOR) -> Option<MonitorInfo> {
-    let mut mi = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: Çıkış yapıları yereldir ve doğru boyutla başlatılır; tanıtıcı çağıranın
-    // sözleşmesiyle geçerlidir.
+    let mut mx = MONITORINFOEXW::default();
+    mx.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: Çıkış yapıları yereldir ve genişletilmiş yapının boyutuyla başlatılır
+    // (cbSize sistem için bunu belirtir); tanıtıcı çağıranın sözleşmesiyle geçerlidir.
     unsafe {
-        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+        if !GetMonitorInfoW(mon, std::ptr::from_mut(&mut mx).cast()).as_bool() {
             return None;
         }
+        let mi = mx.monitorInfo;
+        let mut device = [0u16; 32];
+        device.copy_from_slice(&mx.szDevice);
         let (mut dx, mut dy) = (96u32, 96u32);
         if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_err() {
             dx = 96;
@@ -56,6 +69,7 @@ unsafe fn info(mon: HMONITOR) -> Option<MonitorInfo> {
             rect: rect(mi.rcMonitor),
             work: rect(mi.rcWork),
             dpi: dx,
+            device,
         })
     }
 }
@@ -120,6 +134,11 @@ mod tests {
         let all = all();
         if let Some(p) = primary() {
             assert!(all.contains(&p));
+            assert!(
+                p.device_name().starts_with("\\\\.\\DISPLAY"),
+                "{}",
+                p.device_name()
+            );
         }
     }
 }

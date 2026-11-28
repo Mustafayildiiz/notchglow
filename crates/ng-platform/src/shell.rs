@@ -34,9 +34,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GetClassNameW, GetForegroundWindow,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, OBJID_WINDOW,
-    PostMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_STYLE, GetClassNameW,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    KillTimer, OBJID_WINDOW, PostMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
 };
 
 use crate::event_loop::{EventLoop, SHELL_COALESCE_TIMER, WM_APP_APPBAR, WM_APP_SHELL};
@@ -322,10 +323,11 @@ pub struct Foreground {
     /// Örtme kararında yok sayılmalı: masaüstü, görev çubuğu, bu süreç, küçültülmüş,
     /// görünmez veya gizlenmiş (cloaked).
     pub ignorable: bool,
-    /// Ekranı kaplayacak şekilde büyütülmüş (maximized). Görev çubuğu olmayan ikinci
-    /// monitörde veya otomatik gizlenen görev çubuğunda böyle bir pencere monitöre eşit
-    /// olur; tam ekran sayılmamalıdır (N-07, ADR 0011).
-    pub maximized: bool,
+    /// Başlık çubuğu var (`WS_CAPTION`). Görev çubuğu olmayan monitörde ekranı kaplayan
+    /// (maximized) pencere monitöre eşit olur; tam ekranı ondan ayıran budur (N-07,
+    /// ADR 0011). Tarayıcı, maximized durumdan tam ekrana geçince `IsZoomed`'u korur, bu
+    /// yüzeden o bayrak kullanılmaz (kullanıcı denemesi 2026-11-28).
+    pub caption: bool,
 }
 
 const SHELL_CLASSES: [&str; 4] = [
@@ -372,7 +374,7 @@ pub fn foreground() -> Option<Foreground> {
             hwnd: Hwnd::from_raw(hwnd.0 as isize),
             rect: RectPx::new(r.left, r.top, r.right, r.bottom),
             ignorable,
-            maximized: IsZoomed(hwnd).as_bool(),
+            caption: GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0,
         })
     }
 }
