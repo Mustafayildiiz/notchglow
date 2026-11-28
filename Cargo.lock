@@ -230,6 +230,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-02b-winrt"
+version = "0.0.1"
+dependencies = [
+ "windows",
+ "windows-numerics",
+]
+
+[[package]]
 name = "spike-03-hit"
 version = "0.0.1"
 dependencies = [
