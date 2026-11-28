@@ -60,6 +60,8 @@ pub struct Surface {
     ctx: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
     grain: crate::painter::Image,
+    svg: crate::icon::SvgCache,
+    decor: crate::decor::Decor,
     size_px: (u32, u32),
     dpi: u32,
 }
@@ -105,6 +107,8 @@ impl Surface {
                     pixels: crate::painter::grain_pixels(),
                 },
             )?;
+            let svg = crate::icon::SvgCache::new(&ctx);
+            let decor = crate::decor::Decor::new(&gpu.dcomp, &body)?;
             let mut s = Self {
                 gpu: Rc::clone(gpu),
                 _target: target,
@@ -118,6 +122,8 @@ impl Surface {
                 ctx,
                 brush,
                 grain,
+                svg,
+                decor,
                 size_px,
                 dpi,
             };
@@ -241,6 +247,7 @@ impl Surface {
             brush: &self.brush,
             dwrite: &self.gpu.dwrite,
             grain: &self.grain.bmp,
+            svg: &self.svg,
             err: None,
         };
         // SAFETY: BeginDraw/EndDraw eşlenir; Present aynı iş parçacığında.
@@ -266,6 +273,23 @@ impl Surface {
         upload_bitmap(&self.ctx, img)
     }
 
+    /// Çözülmüş PBGRA pikselleri (ör. modülün gönderdiği kapak) GPU'ya yükler.
+    pub fn upload_pixels(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<crate::painter::Image> {
+        upload_bitmap(
+            &self.ctx,
+            &crate::image::Decoded {
+                width,
+                height,
+                pixels: pixels.to_vec(),
+            },
+        )
+    }
+
     /// Gövde clip'ini sabit bir şekle ayarlar (DIP). Uygulanması için `Gpu::commit`.
     pub fn set_clip(&self, shape: ShapeDip) -> Result<()> {
         let s = self.scale();
@@ -289,6 +313,27 @@ impl Surface {
             c.SetBottomRightRadiusY2(bottom).map_err(e("clip"))?;
         }
         Ok(())
+    }
+
+    /// Ses dalgasını kurar (`None` kaldırır). Canlıysa compositor'da sonsuz döngüde
+    /// oynar (M-03). Uygulanması için `Gpu::commit`.
+    pub fn set_wave(&mut self, spec: Option<crate::decor::WaveSpec>) -> Result<()> {
+        let s = self.scale();
+        // SAFETY: Cihaz, bağlam ve kapsayıcı bu yüzeye aittir.
+        unsafe { self.decor.set_wave(&self.gpu.dcomp, &self.ctx, s, spec) }
+    }
+
+    /// İlerleme dolgusunu (ve düğmesini) kurar (`None` kaldırır); çalıyorsa sona kadar
+    /// doğrusal ilerler (M-04). Uygulanması için `Gpu::commit`.
+    pub fn set_progress(&mut self, spec: Option<crate::decor::ProgressSpec>) -> Result<()> {
+        let s = self.scale();
+        // SAFETY: Cihaz, bağlam ve kapsayıcı bu yüzeye aittir.
+        unsafe { self.decor.set_progress(&self.gpu.dcomp, &self.ctx, s, spec) }
+    }
+
+    /// Süslerin (dalga, ilerleme) opaklığı: şekil animasyonunda 0, yerleşince 1.
+    pub fn set_decor_opacity(&self, opacity: f32) -> Result<()> {
+        set_opacity(self.decor.fx(), opacity)
     }
 
     /// Yüzeyin tamamının opaklığı (0–1). Uygulanması için `Gpu::commit`.
