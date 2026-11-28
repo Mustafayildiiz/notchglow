@@ -246,6 +246,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-04-taskbar"
+version = "0.0.1"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "spike-05-notify"
 version = "0.0.1"
 dependencies = [
