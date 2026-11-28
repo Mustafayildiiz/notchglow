@@ -70,6 +70,18 @@ impl ShapeMotion {
         self.anchor = now;
     }
 
+    /// [`ShapeMotion::retarget`] gibi, ama geçişin yayı da değişir (Figma Hareket: açılış,
+    /// kapanış ve kısa genişleme ayrı yaylardır). O anki konum ve hız korunur.
+    pub fn retarget_with(&mut self, params: SpringParams, target: ShapeDip, now: Instant) {
+        let dt = now.saturating_duration_since(self.anchor).as_secs_f64();
+        let t = parts(&target);
+        for (s, v) in self.springs.iter_mut().zip(t) {
+            s.advance(dt);
+            *s = Spring::with_velocity(params, s.value(), s.velocity(), v);
+        }
+        self.anchor = now;
+    }
+
     /// `now` anındaki şekil (compositor'un gösterdiğiyle aynı eğri).
     pub fn current(&self, now: Instant) -> ShapeDip {
         let dt = now.saturating_duration_since(self.anchor).as_secs_f64();
@@ -154,5 +166,31 @@ mod tests {
         let after = m.current(mid);
         assert!((before.rect.w - after.rect.w).abs() < 1e-3);
         assert!(before.rect.w > 190.0 && before.rect.w < 420.0 + 40.0);
+    }
+
+    #[test]
+    fn retarget_with_switches_spring_continuously() {
+        // Figma 09: kapanış yayı (380/34) daha sert ve daha sönümlü; daha çabuk oturur.
+        let close = SpringParams {
+            stiffness: 380.0,
+            damping: 34.0,
+            mass: 1.0,
+        };
+        let t0 = Instant::now();
+        let mut a = ShapeMotion::new(SpringParams::DEFAULT, open(), t0);
+        let mut b = a.clone();
+        a.retarget(closed(), t0);
+        b.retarget_with(close, closed(), t0);
+        assert!(
+            b.settle_after() < a.settle_after(),
+            "{:?} {:?}",
+            b.settle_after(),
+            a.settle_after()
+        );
+        // Uçuş ortasında yay değişse de şekil sıçramaz.
+        let mid = t0 + Duration::from_millis(100);
+        let before = b.current(mid);
+        b.retarget_with(SpringParams::DEFAULT, open(), mid);
+        assert!((before.rect.w - b.current(mid).rect.w).abs() < 1e-3);
     }
 }

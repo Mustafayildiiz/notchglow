@@ -2,15 +2,18 @@
 # arka plan önünde başlatır ve yalnızca arka plan penceresinin kapladığı bölgeyi yakalar.
 # Kişisel ekran içeriği görüntüye girmez.
 #
+# Exe geliştirici seçenekleriyle derlenmelidir (--config, --state):
+#   cargo build --release -p notchglow --features dev
+#
 # Kullanım:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/gorsel/karsilastir.ps1 `
-#     -Exe target/release/notchglow.exe -OutDir docs/gorsel/faz1 [-Tone 0] [-Durum kapali|acik]
-#     [-W 375 -H 120 -Zemin docs/gorsel/faz1/figma/zemin-duvar-kagidi.png]
+#     -Exe target/release/notchglow.exe -OutDir docs/gorsel/faz1 [-Tone 0]
+#     [-Durum kapali|hover|kisa|acik] [-W 375 -H 120 -Zemin docs/gorsel/faz1/figma/zemin-duvar-kagidi.png]
 param(
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$OutDir,
   [int]$Tone = 0,
-  [ValidateSet("kapali", "acik")][string]$Durum = "kapali",
+  [ValidateSet("kapali", "hover", "kisa", "acik")][string]$Durum = "kapali",
   [int]$W = 640,
   [int]$H = 300,
   # Zemin görseli (ör. docs/gorsel/faz1/figma/zemin-duvar-kagidi.png): W x H'ye gerilir.
@@ -50,13 +53,25 @@ function Pump([int]$ms) {
   while ([DateTime]::Now -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }
 }
 
+# Durum → --state; görünürlük "fixed" ve monitör "primary": arka plan penceresi notch alanını
+# örtse de notch gizlenmez (Akıllı mod) ve ana monitörde kalır.
+$state = @{ "kapali" = "closed"; "hover" = "hover"; "kisa" = "short"; "acik" = "open" }[$Durum]
+$cfg = Join-Path $env:TEMP "notchglow-karsilastir.toml"
+
 $results = @()
 for ($t = 0; $t -lt $themes.Count; $t++) {
   for ($s = 0; $s -lt $shapes.Count; $s++) {
-    $appArgs = @("--look", "$t", "$s", "$Tone")
-    if ($Durum -eq "acik") { $appArgs += @("--debug-toggles", "1") }
+    @(
+      "[notch]",
+      "theme = `"$($themes[$t])`"",
+      "tone = `"$($tones[$Tone])`"",
+      "shape = `"$($shapes[$s])`"",
+      "visibility = `"fixed`"",
+      "monitor = `"primary`""
+    ) | Set-Content -Encoding ascii $cfg
+    $appArgs = @("--config", "`"$cfg`"", "--state", $state)
     $p = Start-Process -FilePath $Exe -ArgumentList $appArgs -PassThru
-    Pump ($(if ($Durum -eq "acik") { 2600 } else { 1500 }))
+    Pump 1800
     $name = "kabuk-$($themes[$t])-$($shapes[$s])-$($tones[$Tone])-$Durum.png"
     $bmp = New-Object System.Drawing.Bitmap $W, $H
     $g = [System.Drawing.Graphics]::FromImage($bmp)

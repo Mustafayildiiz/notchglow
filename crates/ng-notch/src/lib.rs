@@ -6,6 +6,7 @@
 //! - [`priority`]: öncelik seçici, tek ana öğe + bir ikincil nokta (N-09, 8.1 #11/#12)
 //! - [`visibility`]: Sabit / Göz atma / Akıllı ve tam ekranda gizleme (N-07, N-10)
 //! - [`placement`]: monitör modu ve açılış ekranı (N-05, N-11)
+//! - [`runtime`]: [`Notch`]; durum makinesini, görünürlüğü, seçiciyi ve platform olaylarını bağlar
 //!
 //! Bu crate `unsafe` içermez; platform ve çizim çağrıları `ng-platform` ve `ng-render`
 //! üzerinden yapılır.
@@ -14,5 +15,9 @@
 pub mod layout;
 pub mod placement;
 pub mod priority;
+pub mod runtime;
 pub mod state;
+mod view;
 pub mod visibility;
+
+pub use runtime::{DevOptions, Notch};

@@ -1,4 +1,5 @@
 # Desenli (şeritli) arka planla notch yakalama: cam bulanıklığını görmek için (ADR 0005/0006).
+# Exe `--features dev` ile derlenmelidir (--debug-toggles).
 param([string]$Exe, [string]$OutDir, [string]$Prefix = "cam", [int]$W = 760, [int]$H = 300, [string[]]$ExtraArgs = @())
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing

@@ -18,8 +18,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_DEVICE_CONTEXT_OPTIONS_NONE, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionAnimation, IDCompositionRectangleClip,
-    IDCompositionTarget, IDCompositionVisual,
+    DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionAnimation, IDCompositionEffectGroup,
+    IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -40,6 +40,8 @@ pub struct Surface {
     _target: IDCompositionTarget,
     _root: IDCompositionVisual,
     _body: IDCompositionVisual,
+    /// Kök visual'ın opaklığı (gölge akışı, ADR 0010 eki).
+    fx: IDCompositionEffectGroup,
     clip: IDCompositionRectangleClip,
     swap: IDXGISwapChain1,
     ctx: ID2D1DeviceContext,
@@ -96,6 +98,8 @@ impl Surface {
             body.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
                 .map_err(e("dcomp_border"))?;
             root.AddVisual(&body, false, None).map_err(e("dcomp_add"))?;
+            let fx = gpu.dcomp.CreateEffectGroup().map_err(e("dcomp_effect"))?;
+            root.SetEffect(&fx).map_err(e("dcomp_effect"))?;
             target.SetRoot(&root).map_err(e("dcomp_root"))?;
 
             let grain = upload_bitmap(
@@ -111,6 +115,7 @@ impl Surface {
                 _target: target,
                 _root: root,
                 _body: body,
+                fx,
                 clip,
                 swap,
                 ctx,
@@ -239,6 +244,30 @@ impl Surface {
             c.SetBottomRightRadiusY2(bottom).map_err(e("clip"))?;
         }
         Ok(())
+    }
+
+    /// Yüzeyin tamamının opaklığı (0–1). Uygulanması için `Gpu::commit`.
+    pub fn set_opacity(&self, opacity: f32) -> Result<()> {
+        // SAFETY: Efekt grubu bu yüzeye aittir; yalnızca sayısal değer atanır.
+        unsafe { self.fx.SetOpacity2(opacity.clamp(0.0, 1.0)) }.map_err(e("opacity"))
+    }
+
+    /// Opaklığı compositor'da `delay` boyunca 0'da tutar, sonra `duration` içinde doğrusal
+    /// olarak 1'e çıkarır (gölgenin şekille akması, ADR 0010 eki). Uygulama kare üretmez;
+    /// çağrıdan sonra `Gpu::commit` yapılır.
+    pub fn fade_in(&self, delay: f64, duration: f64) -> Result<()> {
+        let (delay, duration) = (delay.max(0.0), duration.max(1e-3));
+        // SAFETY: Animasyon bu cihazdan oluşturulur ve bu yüzeyin efekt grubuna bağlanır;
+        // yalnızca sayısal değerler yazılır.
+        unsafe {
+            let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+            a.AddCubic(0.0, 0.0, 0.0, 0.0, 0.0)
+                .map_err(e("dcomp_anim"))?;
+            a.AddCubic(delay, 0.0, (1.0 / duration) as f32, 0.0, 0.0)
+                .map_err(e("dcomp_anim"))?;
+            a.End(delay + duration, 1.0).map_err(e("dcomp_anim"))?;
+            self.fx.SetOpacity(&a).map_err(e("opacity"))
+        }
     }
 
     /// Clip'i yayların hareketine bağlar (N-02, spike 01 mod C). Hareketi compositor

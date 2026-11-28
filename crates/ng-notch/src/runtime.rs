@@ -1,0 +1,725 @@
+// SPDX-License-Identifier: MIT
+//! Notch çalışma zamanı: durum makinesini, görünürlük kararını, öncelik seçicisini ve
+//! platform olaylarını birbirine bağlar (N-01..N-11).
+//!
+//! `Notch` bir `Module` değildir (ADR 0008): pencereleri ve GPU'yu sahiplenir. Uygulama
+//! döngüsü sinyalleri ve olay yolundaki olayları ona iletir; panik uygulamada
+//! `catch_unwind` ile yakalanır.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use ng_core::config::{self, MonitorMode, Visibility};
+use ng_core::{Event, ModuleId, Waker, logging};
+use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
+use ng_platform::geom::RectPx;
+use ng_platform::hotkey::HotkeyHandle;
+use ng_platform::monitor::{self, MonitorInfo};
+use ng_platform::shell::{self, AppBar, FullscreenHint, ShellEvents, ShellHooks};
+use ng_platform::window::WindowMsg;
+use ng_render::backdrop::{EffectsWatch, WinrtCompositor, effects_available};
+use ng_render::{Gpu, RenderError};
+use ng_theme::{Look, tokens};
+
+use crate::layout::look_of;
+use crate::placement;
+use crate::priority::Selector;
+use crate::state::{Effect, Input, Phase, Timer, Triggers};
+use crate::view::{Inbox, Src, Style, View};
+use crate::visibility::{self, Env, Show};
+
+/// Working set kırpma gecikmesi (ADR 0004).
+pub const TRIM_DELAY: Duration = Duration::from_secs(2);
+/// Şeride gelen fare notch'u bu süre görünür tutar; fare notch'a girerse ilgi sürer.
+pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
+
+const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
+const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
+/// Görünüm zamanlayıcıları: taban + görünüm sırası × 8 + tür.
+const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
+const HOTKEY_ID: i32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewTimer {
+    Machine(Timer),
+    Settle,
+    Peek,
+}
+
+impl ViewTimer {
+    const ALL: [ViewTimer; 5] = [
+        ViewTimer::Machine(Timer::Dwell),
+        ViewTimer::Machine(Timer::Close),
+        ViewTimer::Machine(Timer::Pulse),
+        ViewTimer::Settle,
+        ViewTimer::Peek,
+    ];
+
+    const fn code(self) -> u32 {
+        match self {
+            ViewTimer::Machine(Timer::Dwell) => 0,
+            ViewTimer::Machine(Timer::Close) => 1,
+            ViewTimer::Machine(Timer::Pulse) => 2,
+            ViewTimer::Settle => 3,
+            ViewTimer::Peek => 4,
+        }
+    }
+
+    fn id(self, slot: usize) -> u32 {
+        VIEW_TIMER_BASE + slot as u32 * 8 + self.code()
+    }
+
+    fn parse(id: u32) -> Option<(usize, ViewTimer)> {
+        let rel = id.checked_sub(VIEW_TIMER_BASE)?;
+        let (slot, code) = ((rel / 8) as usize, rel % 8);
+        ViewTimer::ALL
+            .into_iter()
+            .find(|t| t.code() == code)
+            .map(|t| (slot, t))
+    }
+}
+
+/// Geliştirici seçenekleri (`app/notchglow` `dev` özelliği; üründe hepsi kapalı).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DevOptions {
+    /// İlk geçişte GPU cihaz kaybını taklit et.
+    pub simulate_lost: bool,
+    /// Cam temasını ton + gren yedeğiyle başlat.
+    pub no_glass: bool,
+    /// Açılışta bu duruma geç (görsel karşılaştırma). Durum makinesi kullanılmaz.
+    pub state: Option<Phase>,
+    /// 1,2 s arayla bu kadar aç/kapa (ölçüm).
+    pub toggles: u32,
+}
+
+pub struct Notch {
+    cfg: config::Notch,
+    look: Look,
+    triggers: Triggers,
+    timers: TimerHandle,
+    waker: HwndWaker,
+    hotkeys: HotkeyHandle,
+    /// Kancalar notch yaşadıkça kurulu kalır (bırakılınca kaldırılır).
+    _hooks: ShellHooks,
+    inbox: Inbox,
+    effects_changed: Arc<AtomicBool>,
+    glass_on: bool,
+    selector: Selector,
+    last_opened: Option<ModuleId>,
+    /// `ABN_FULLSCREENAPP` bildirimi (yalnızca ön plan monitörü kaplıyorsa geçerli).
+    fullscreen_abn: bool,
+    fullscreen_hint: FullscreenHint,
+    /// Aktif monitör modunda notch'un bulunduğu monitör.
+    active: Option<RectPx>,
+    next_view_id: u32,
+    dev: DevOptions,
+    // Bırakma sırası: görünümler (pencereler, yüzeyler, cam) → GPU → kompozitör.
+    views: Vec<View>,
+    gpu: Option<Rc<Gpu>>,
+    _appbar: Option<AppBar>,
+    _effects_watch: Option<EffectsWatch>,
+    winrt: WinrtCompositor,
+}
+
+impl Notch {
+    pub fn new(cfg: &config::Notch, lp: &EventLoop, dev: DevOptions) -> Result<Self, &'static str> {
+        // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
+        let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
+        let look = look_of(cfg);
+        let waker = lp.waker();
+        let effects_changed = Arc::new(AtomicBool::new(false));
+        let has_glass = tokens::effect::BLUR.at(look) > 0.0;
+        let watch = if has_glass {
+            let flag = Arc::clone(&effects_changed);
+            EffectsWatch::new(move || {
+                flag.store(true, Ordering::Release);
+                waker.wake();
+            })
+            .ok()
+        } else {
+            None
+        };
+        let mut hooks = ShellHooks::install(lp);
+        hooks.set_location(cfg.visibility == Visibility::Smart);
+        let hotkeys = lp.hotkeys();
+        if cfg.triggers.hotkey
+            && let Err(e) = hotkeys.register(HOTKEY_ID, &cfg.hotkey)
+        {
+            logging::warn("notch", e.kind());
+        }
+        let gpu = Gpu::new().map_err(|e| e.kind)?;
+        let mut n = Self {
+            cfg: cfg.clone(),
+            look,
+            triggers: Triggers::from(&cfg.triggers),
+            timers: lp.timers(),
+            waker,
+            hotkeys,
+            _hooks: hooks,
+            inbox: Rc::new(RefCell::new(VecDeque::new())),
+            effects_changed,
+            glass_on: has_glass && effects_available() && !dev.no_glass,
+            selector: Selector::new(),
+            last_opened: None,
+            fullscreen_abn: false,
+            fullscreen_hint: shell::fullscreen_hint(),
+            active: None,
+            next_view_id: 0,
+            dev,
+            views: Vec::new(),
+            gpu: Some(gpu),
+            _appbar: AppBar::register(lp),
+            _effects_watch: watch,
+            winrt,
+        };
+        n.active = shell::foreground()
+            .filter(|f| !f.ignorable)
+            .and_then(|f| monitor::of_window(f.hwnd))
+            .map(|m| m.rect);
+        n.build_views()?;
+        n.refresh_cover();
+        n.reevaluate_all();
+        if let Some(phase) = dev.state {
+            n.force(phase);
+        }
+        if dev.toggles > 0 {
+            n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
+        }
+        Ok(n)
+    }
+
+    fn style(&self) -> Style {
+        Style {
+            look: self.look,
+            glass_on: self.glass_on,
+        }
+    }
+
+    /// Monitör moduna göre görünümleri (yeniden) kurar (N-05).
+    fn build_views(&mut self) -> Result<(), &'static str> {
+        for slot in 0..self.views.len() {
+            for t in ViewTimer::ALL {
+                self.timers.stop(t.id(slot));
+            }
+        }
+        self.views.clear();
+        self.inbox.borrow_mut().clear();
+        let mons = monitor::all();
+        let active = self
+            .active
+            .and_then(|r| mons.iter().position(|m| m.rect == r));
+        let picks = placement::monitors_for(self.cfg.monitor, &mons, active);
+        let picks: Vec<MonitorInfo> = if picks.is_empty() {
+            monitor::primary().into_iter().collect()
+        } else {
+            picks.into_iter().map(|i| mons[i]).collect()
+        };
+        for m in picks {
+            self.next_view_id += 1;
+            let v = View::new(
+                self.next_view_id,
+                m,
+                self.look,
+                self.triggers,
+                self.gpu.as_ref(),
+                &self.winrt,
+                &self.inbox,
+                self.waker,
+            )?;
+            v.apply_glass(self.glass_on).map_err(|e| e.kind)?;
+            self.views.push(v);
+        }
+        let style = self.style();
+        for i in 0..self.views.len() {
+            let content = self.content_for(i);
+            let r = self.views[i].settle(style, content.as_ref());
+            self.report(r);
+            self.views[i].show(true);
+        }
+        self.commit();
+        self.timers.start(TRIM_TIMER, TRIM_DELAY);
+        Ok(())
+    }
+
+    fn rebuild(&mut self) {
+        if let Err(kind) = self.build_views() {
+            logging::error("notch", kind);
+        }
+        self.refresh_cover();
+        self.reevaluate_all();
+    }
+
+    fn commit(&mut self) {
+        let r = match &self.gpu {
+            Some(g) => g.commit(),
+            None => Err(RenderError::new("gpu_unavailable", 0)),
+        };
+        self.report(r);
+    }
+
+    /// Görünümün o anki içeriği: kısa genişlemede gösterilen öğe, açıkken açılış ekranı
+    /// (N-11), diğer durumlarda öncelik seçicinin ana öğesi (N-09).
+    fn content_for(&self, i: usize) -> Option<ng_core::ViewState> {
+        let v = &self.views[i];
+        match v.machine.phase() {
+            Phase::Short => v.pulse.as_ref().map(|(_, s)| s.clone()),
+            Phase::Open => {
+                let sel = self.selector.select(&self.cfg.priority).primary;
+                let avail: Vec<ModuleId> = self.selector.modules().collect();
+                placement::open_screen(
+                    self.cfg.open_screen,
+                    &self.cfg.open_screen_module,
+                    sel,
+                    self.last_opened,
+                    &avail,
+                )
+                .and_then(|m| self.selector.get(m))
+                .map(|p| p.view.clone())
+            }
+            Phase::Closed | Phase::Hover => self
+                .selector
+                .select(&self.cfg.priority)
+                .primary
+                .and_then(|m| self.selector.get(m))
+                .map(|p| p.view.clone()),
+        }
+    }
+
+    fn step(&mut self, i: usize, input: Input) {
+        let fx = self.views[i].machine.step(input);
+        self.apply(i, fx);
+    }
+
+    fn apply(&mut self, i: usize, fx: Vec<Effect>) {
+        let mut animate = None;
+        for e in fx {
+            match e {
+                Effect::Animate { to, spring } => animate = Some((to, spring)),
+                Effect::Start(t, d) => self.timers.start(ViewTimer::Machine(t).id(i), d),
+                Effect::Stop(t) => self.timers.stop(ViewTimer::Machine(t).id(i)),
+                Effect::NextPulse => {
+                    let v = &mut self.views[i];
+                    v.pulse = v.pulses.pop_front();
+                }
+                Effect::Visible(on) => self.views[i].show(on),
+            }
+        }
+        if let Some((to, spring)) = animate {
+            if to == Phase::Open {
+                self.last_opened = self
+                    .selector
+                    .select(&self.cfg.priority)
+                    .primary
+                    .or(self.last_opened);
+            }
+            self.animate(i, to, spring);
+        }
+    }
+
+    fn animate(&mut self, i: usize, to: Phase, spring: crate::state::SpringKind) {
+        self.timers.stop(TRIM_TIMER);
+        let style = self.style();
+        let r = self.views[i].animate(to, spring, style);
+        match r {
+            Ok(settle) => {
+                self.commit();
+                let r = self.views[i].animate_backdrop(self.glass_on);
+                self.report(r);
+                self.timers
+                    .start(ViewTimer::Settle.id(i), settle + Duration::from_millis(16));
+            }
+            Err(e) => self.report(Err(e)),
+        }
+    }
+
+    fn settle(&mut self, i: usize) {
+        let style = self.style();
+        let content = self.content_for(i);
+        let r = self.views[i].settle(style, content.as_ref());
+        self.report(r);
+        self.commit();
+        self.timers.start(TRIM_TIMER, TRIM_DELAY);
+    }
+
+    /// Geliştirici: görünümü doğrudan bir duruma getirir (görsel karşılaştırma).
+    fn force(&mut self, phase: Phase) {
+        if phase == Phase::Closed {
+            return;
+        }
+        self.animate(0, phase, crate::state::SpringKind::Open);
+        // Durum makinesi kapalıda kalır; yerleşme çizimi zorlanan şekli kullansın diye
+        // makineyi aynı duruma getiren girdiler verilir (zamanlayıcılar durdurulur).
+        let inputs: &[Input] = match phase {
+            Phase::Hover => &[Input::PointerEnter],
+            Phase::Short => &[Input::Pulse],
+            Phase::Open => &[Input::Hotkey],
+            Phase::Closed => &[],
+        };
+        for inp in inputs {
+            let _ = self.views[0].machine.step(*inp);
+        }
+        for t in [Timer::Dwell, Timer::Close, Timer::Pulse] {
+            self.timers.stop(ViewTimer::Machine(t).id(0));
+        }
+    }
+
+    // ---- Görünürlük (N-07, N-10) ----
+
+    /// N-07: D3D tam ekran veya sunum modu her monitörde gizler. `QUNS_BUSY` ve
+    /// `ABN_FULLSCREENAPP` yalnızca ön plan penceresi bu görünümün monitörünü tamamen
+    /// kaplıyorsa sayılır (`QUNS_BUSY` tam ekran yokken de gelebiliyor).
+    fn fullscreen(&self, i: usize) -> bool {
+        match self.fullscreen_hint {
+            FullscreenHint::Exclusive => true,
+            FullscreenHint::Busy => self.views[i].fills_monitor,
+            FullscreenHint::None => self.fullscreen_abn && self.views[i].fills_monitor,
+        }
+    }
+
+    fn reevaluate_all(&mut self) {
+        for i in 0..self.views.len() {
+            self.reevaluate(i);
+        }
+    }
+
+    fn reevaluate(&mut self, i: usize) {
+        if self.dev.state.is_some() {
+            return;
+        }
+        let v = &self.views[i];
+        let env = Env {
+            fullscreen: self.fullscreen(i),
+            covered: v.covered,
+            peeking: v.peeking,
+            engaged: v.machine.engaged(),
+        };
+        match visibility::decide(self.cfg.visibility, env) {
+            Show::Shown => {
+                if self.views[i].machine.is_hidden() {
+                    logging::info("notch", "shown");
+                    self.step(i, Input::Show);
+                }
+                self.views[i].show_strip(false);
+            }
+            Show::Hidden { strip } => {
+                if !self.views[i].machine.is_hidden() {
+                    // Yalnızca geçişte, sabit türle (kişisel veri yok).
+                    logging::info(
+                        "notch",
+                        if env.fullscreen {
+                            "hidden_fullscreen"
+                        } else {
+                            "hidden_covered"
+                        },
+                    );
+                    self.views[i].pointer_in = false;
+                    self.step(i, Input::Hide);
+                }
+                self.views[i].show_strip(strip);
+            }
+        }
+    }
+
+    /// Ön plan penceresi notch alanını örtüyor mu, monitörü tamamen kaplıyor mu (ADR 0011).
+    fn refresh_cover(&mut self) {
+        let fg = shell::foreground().filter(|f| !f.ignorable);
+        for v in &mut self.views {
+            v.covered = fg.is_some_and(|f| f.rect.intersects(&v.closed_screen_rect()));
+            v.fills_monitor = fg.is_some_and(|f| f.rect.contains(&v.monitor.rect));
+        }
+    }
+
+    // ---- Girdiler ----
+
+    /// Pencere kuyruğunu ve cam değişimini işler (olay döngüsünden, pencere yordamının
+    /// dışında).
+    pub fn pump(&mut self) {
+        if self.effects_changed.swap(false, Ordering::AcqRel)
+            && tokens::effect::BLUR.at(self.look) > 0.0
+        {
+            // Saydamlık veya güç tasarrufu değişti: cam ↔ ton yedeği (ADR 0006).
+            let on = effects_available();
+            if on != self.glass_on {
+                self.glass_on = on;
+                logging::info(
+                    "notch",
+                    if on {
+                        "glass_enabled"
+                    } else {
+                        "glass_fallback"
+                    },
+                );
+                for i in 0..self.views.len() {
+                    let r = self.views[i].apply_glass(on);
+                    self.report(r);
+                    if !self.views[i].animating {
+                        self.settle(i);
+                    }
+                }
+            }
+        }
+        let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
+        let mut rebuild = false;
+        for (id, src, m) in msgs {
+            let Some(i) = self.views.iter().position(|v| v.id == id) else {
+                continue;
+            };
+            match (src, m) {
+                (Src::Notch, WindowMsg::MouseMove { .. }) if !self.views[i].pointer_in => {
+                    self.views[i].pointer_in = true;
+                    self.views[i].peeking = false;
+                    self.step(i, Input::PointerEnter);
+                }
+                (Src::Notch, WindowMsg::MouseLeave) => {
+                    self.views[i].pointer_in = false;
+                    self.step(i, Input::PointerLeave);
+                }
+                (Src::Notch, WindowMsg::LButtonDown { .. }) => {
+                    // Kullanıcının etkileşimde olduğu öğe (8.1 #11; ADR 0008).
+                    let sel = self.selector.select(&self.cfg.priority).primary;
+                    self.selector.set_interaction(sel);
+                    self.step(i, Input::Click);
+                }
+                (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {
+                    self.views[i].peeking = true;
+                    self.timers.start(ViewTimer::Peek.id(i), PEEK_GRACE);
+                }
+                (_, WindowMsg::DpiChanged { .. } | WindowMsg::DisplayChanged) => rebuild = true,
+                (_, WindowMsg::SettingChanged) => {
+                    self.effects_changed.store(true, Ordering::Release);
+                    self.waker.wake();
+                }
+                _ => {}
+            }
+        }
+        if rebuild {
+            self.rebuild();
+        } else {
+            self.reevaluate_all();
+        }
+    }
+
+    /// Notch'un zamanlayıcısıysa işler ve `true` döner.
+    pub fn on_timer(&mut self, id: u32) -> bool {
+        match id {
+            TRIM_TIMER => {
+                self.timers.stop(TRIM_TIMER);
+                if ng_platform::process::trim_working_set() {
+                    logging::info("notch", "working_set_trimmed");
+                }
+                return true;
+            }
+            DEBUG_TIMER => {
+                self.dev.toggles = self.dev.toggles.saturating_sub(1);
+                if self.dev.toggles == 0 {
+                    self.timers.stop(DEBUG_TIMER);
+                }
+                if std::mem::take(&mut self.dev.simulate_lost)
+                    && let Some(g) = &self.gpu
+                {
+                    g.simulate_device_lost();
+                }
+                if !self.views.is_empty() {
+                    self.step(0, Input::Hotkey);
+                }
+                return true;
+            }
+            _ => {}
+        }
+        let Some((i, t)) = ViewTimer::parse(id) else {
+            return false;
+        };
+        self.timers.stop(id);
+        if i >= self.views.len() {
+            return true;
+        }
+        match t {
+            ViewTimer::Machine(m) => self.step(i, Input::Elapsed(m)),
+            ViewTimer::Settle => self.settle(i),
+            ViewTimer::Peek => self.views[i].peeking = false,
+        }
+        self.reevaluate(i);
+        true
+    }
+
+    /// Global kısayol (N-04): ön plandaki pencerenin monitöründeki notch aç/kapanır.
+    pub fn on_hotkey(&mut self, id: i32) {
+        if id != HOTKEY_ID || self.views.is_empty() {
+            return;
+        }
+        let fg = shell::foreground().map(|f| f.rect);
+        let i = fg
+            .and_then(|r| {
+                self.views
+                    .iter()
+                    .position(|v| v.monitor.rect.intersects(&r))
+            })
+            .unwrap_or(0);
+        if self.views[i].machine.is_hidden() && !self.fullscreen(i) {
+            // Gizliyken kısayol notch'u gösterip açar (göz atma gibi).
+            self.views[i].peeking = true;
+            self.timers.start(ViewTimer::Peek.id(i), PEEK_GRACE);
+            self.reevaluate(i);
+        }
+        self.step(i, Input::Hotkey);
+    }
+
+    /// Kabuk olayları (ADR 0011).
+    pub fn on_shell(&mut self, ev: ShellEvents) {
+        if ev.contains(ShellEvents::FULLSCREEN_ON) {
+            self.fullscreen_abn = true;
+        }
+        if ev.contains(ShellEvents::FULLSCREEN_OFF) {
+            self.fullscreen_abn = false;
+            self.fullscreen_hint = shell::fullscreen_hint();
+        }
+        let window_change = ev.contains(ShellEvents::FULLSCREEN_ON)
+            || ev.contains(ShellEvents::FOREGROUND)
+            || ev.contains(ShellEvents::MOVE_SIZE)
+            || ev.contains(ShellEvents::MINIMIZE)
+            || ev.contains(ShellEvents::LOCATION);
+        if ev.contains(ShellEvents::FOREGROUND) {
+            self.fullscreen_hint = shell::fullscreen_hint();
+            // Başka bir topmost pencere notch'un üstüne çıkmış olabilir (spike 03).
+            for v in &self.views {
+                v.restack();
+            }
+        }
+        if window_change && self.cfg.monitor == MonitorMode::Active {
+            let fg = shell::foreground().filter(|f| !f.ignorable);
+            if let Some(m) = fg.and_then(|f| monitor::of_window(f.hwnd))
+                && Some(m.rect) != self.active
+                && !self.views.iter().any(|v| v.machine.engaged())
+            {
+                self.active = Some(m.rect);
+                if self.views.first().map(|v| v.monitor.rect) != Some(m.rect) {
+                    self.rebuild();
+                    return;
+                }
+            }
+        }
+        if window_change {
+            self.refresh_cover();
+        }
+        self.reevaluate_all();
+    }
+
+    /// Olay yolundan gelen olaylar (ADR 0008).
+    pub fn on_event(&mut self, ev: &Event) {
+        match ev {
+            Event::Present {
+                module,
+                class,
+                view,
+            } => {
+                self.selector.present(module, *class, (**view).clone());
+                self.repaint_settled();
+            }
+            Event::Withdraw { module } => {
+                self.selector.withdraw(module);
+                self.repaint_settled();
+            }
+            Event::Pulse { module, view } => {
+                if !self.triggers.auto_open {
+                    return;
+                }
+                for i in 0..self.views.len() {
+                    let v = &mut self.views[i];
+                    if v.machine.is_hidden() {
+                        continue;
+                    }
+                    let showing_now = v.machine.phase() == Phase::Closed && !v.pointer_in;
+                    if showing_now {
+                        v.pulse = Some((module, (**view).clone()));
+                    } else {
+                        v.pulses.push_back((module, (**view).clone()));
+                    }
+                    self.step(i, Input::Pulse);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn repaint_settled(&mut self) {
+        for i in 0..self.views.len() {
+            if !self.views[i].animating && !self.views[i].machine.is_hidden() {
+                self.settle(i);
+            }
+        }
+    }
+
+    // ---- Hata ve cihaz kaybı ----
+
+    fn report(&mut self, r: ng_render::Result<()>) {
+        let Err(e) = r else { return };
+        logging::error("notch", e.kind);
+        if e.is_device_lost()
+            && let Err(e2) = self.recover()
+        {
+            logging::error("notch", e2.kind);
+        }
+    }
+
+    /// Cihaz kaybı (sürücü güncellemesi, TDR): GPU ve bütün yüzeyler yeniden kurulur. Cam
+    /// katmanı D3D'ye bağlı değildir, olduğu gibi kalır.
+    fn recover(&mut self) -> ng_render::Result<()> {
+        // Önce eski hedefler bırakılır (pencere başına tek DComp hedefi).
+        for v in &mut self.views {
+            v.gfx = None;
+        }
+        self.gpu = None;
+        let gpu = Gpu::new()?;
+        for (i, v) in self.views.iter_mut().enumerate() {
+            v.build_gfx(&gpu)?;
+            v.reset_motion();
+            self.timers.stop(ViewTimer::Settle.id(i));
+        }
+        self.gpu = Some(gpu);
+        let style = self.style();
+        for i in 0..self.views.len() {
+            let content = self.content_for(i);
+            self.views[i].settle(style, content.as_ref())?;
+        }
+        if let Some(g) = &self.gpu {
+            g.commit()?;
+        }
+        logging::info("notch", "gpu_rebuilt");
+        Ok(())
+    }
+}
+
+impl Drop for Notch {
+    fn drop(&mut self) {
+        self.hotkeys.unregister(HOTKEY_ID);
+        for slot in 0..self.views.len() {
+            for t in ViewTimer::ALL {
+                self.timers.stop(t.id(slot));
+            }
+        }
+        self.timers.stop(TRIM_TIMER);
+        self.timers.stop(DEBUG_TIMER);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_timer_ids_roundtrip() {
+        for slot in [0usize, 1, 7] {
+            for t in ViewTimer::ALL {
+                assert_eq!(ViewTimer::parse(t.id(slot)), Some((slot, t)));
+            }
+        }
+        assert_eq!(ViewTimer::parse(TRIM_TIMER), None);
+        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 5), None);
+        // Kayıt zamanlayıcıları (TimerRegistry, 1'den yukarı) uygulama aralığına girmez.
+        const { assert!(TRIM_TIMER >= APP_TIMER_BASE && VIEW_TIMER_BASE > TRIM_TIMER) };
+    }
+}

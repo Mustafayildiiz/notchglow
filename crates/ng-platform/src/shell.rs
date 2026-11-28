@@ -290,12 +290,26 @@ impl Drop for AppBar {
     }
 }
 
-/// Tam ekran uygulama, D3D oyunu veya sunum modu var mı (N-07).
-pub fn fullscreen_busy() -> bool {
+/// Kullanıcı bildirim durumunun tam ekranla ilgili kısmı (N-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullscreenHint {
+    /// D3D tam ekran (oyun) veya sunum modu: kesin.
+    Exclusive,
+    /// `QUNS_BUSY`: "tam ekran uygulama veya sunum ayarları". Windows 11'de tam ekran
+    /// pencere yokken de dönebiliyor (2026-11-28 ölçümü); çağıran ön plan penceresinin
+    /// monitörü kaplayıp kaplamadığını ayrıca denetler.
+    Busy,
+    None,
+}
+
+pub fn fullscreen_hint() -> FullscreenHint {
     // SAFETY: Parametresiz sorgu; sonuç değer olarak döner.
     match unsafe { SHQueryUserNotificationState() } {
-        Ok(s) => s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE,
-        Err(_) => false,
+        Ok(s) if s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE => {
+            FullscreenHint::Exclusive
+        }
+        Ok(s) if s == QUNS_BUSY => FullscreenHint::Busy,
+        _ => FullscreenHint::None,
     }
 }
 
@@ -421,7 +435,7 @@ mod tests {
         assert_eq!(hooks.count(), 4);
         let bar = AppBar::register(&lp);
         assert!(bar.is_some(), "AppBar kaydı");
-        let _ = fullscreen_busy();
+        let _ = fullscreen_hint();
         let _ = foreground();
     }
 }

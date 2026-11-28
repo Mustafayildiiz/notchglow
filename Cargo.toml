@@ -17,6 +17,7 @@ ng-platform = { path = "crates/ng-platform" }
 ng-tokens = { path = "tools/ng-tokens" }
 ng-theme = { path = "crates/ng-theme" }
 ng-render = { path = "crates/ng-render" }
+ng-notch = { path = "crates/ng-notch" }
 windows = "0.62"
 windows-numerics = "0.3"
 serde = { version = "1", features = ["derive"] }

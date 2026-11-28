@@ -9,11 +9,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-ng-anim.workspace = true
 ng-core.workspace = true
+ng-notch.workspace = true
 ng-platform.workspace = true
-ng-render.workspace = true
-ng-theme.workspace = true
+
+# Geliştirici seçenekleri (ölçüm ve görsel karşılaştırma): --config, --debug-toggles,
+# --simulate-device-lost, --no-glass, --state. Üründe kapalıdır; SRS'te karşılıkları yok.
+[features]
+dev = []
 
 [lints]
 workspace = true
