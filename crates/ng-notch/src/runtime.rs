@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ng_core::config::{self, MonitorMode, Visibility};
-use ng_core::{Event, ModuleId, Waker, logging};
+use ng_core::{Command, Event, EventSender, MediaCommand, ModuleId, Waker, logging};
 use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
 use ng_platform::hotkey::HotkeyHandle;
@@ -26,9 +26,11 @@ use ng_render::{Gpu, RenderError};
 use ng_theme::{Look, tokens};
 
 use crate::layout::look_of;
+use crate::paint::{self, Texts, Ui};
+use crate::panel::{self, Hit};
 use crate::placement;
 use crate::priority::Selector;
-use crate::state::{Effect, Input, Phase, Timer, Triggers};
+use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
 use crate::visibility::{self, Env, Show};
 
@@ -36,6 +38,8 @@ use crate::visibility::{self, Env, Show};
 pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 /// Şeride gelen fare notch'u bu süre görünür tutar; fare notch'a girerse ilgi sürer.
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
+/// Açık panelde süre etiketi bu aralıkla yenilenir (yalnızca açıkken ve çalarken; NF-04).
+pub const CLOCK_TICK: Duration = Duration::from_secs(1);
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -50,16 +54,19 @@ enum ViewTimer {
     Settle,
     Peek,
     Hide,
+    /// Açık paneldeki süre etiketi (M-04).
+    Clock,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 6] = [
+    const ALL: [ViewTimer; 7] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
         ViewTimer::Settle,
         ViewTimer::Peek,
         ViewTimer::Hide,
+        ViewTimer::Clock,
     ];
 
     const fn code(self) -> u32 {
@@ -70,6 +77,7 @@ impl ViewTimer {
             ViewTimer::Settle => 3,
             ViewTimer::Peek => 4,
             ViewTimer::Hide => 5,
+            ViewTimer::Clock => 6,
         }
     }
 
@@ -105,6 +113,11 @@ pub struct DevOptions {
 
 pub struct Notch {
     cfg: config::Notch,
+    /// X-01 parıltısı (`[media] glow`).
+    glow_on: bool,
+    texts: Texts,
+    /// Notch'tan modüllere komutlar (ADR 0008).
+    events: EventSender,
     look: Look,
     triggers: Triggers,
     timers: TimerHandle,
@@ -131,7 +144,14 @@ pub struct Notch {
 }
 
 impl Notch {
-    pub fn new(cfg: &config::Notch, lp: &EventLoop, dev: DevOptions) -> Result<Self, &'static str> {
+    pub fn new(
+        cfg: &config::Notch,
+        media: &config::Media,
+        texts: Texts,
+        events: EventSender,
+        lp: &EventLoop,
+        dev: DevOptions,
+    ) -> Result<Self, &'static str> {
         // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
         let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
         let look = look_of(cfg);
@@ -160,6 +180,9 @@ impl Notch {
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         let mut n = Self {
             cfg: cfg.clone(),
+            glow_on: media.glow,
+            texts,
+            events,
             look,
             triggers: Triggers::from(&cfg.triggers),
             timers: lp.timers(),
@@ -208,6 +231,7 @@ impl Notch {
         Style {
             look: self.look,
             glass_on: self.glass_on,
+            glow: self.glow_on,
         }
     }
 
@@ -249,7 +273,7 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            let r = self.views[i].settle(style, content.as_ref());
+            let r = self.views[i].settle(style, content.as_ref(), &self.texts);
             self.report(r);
         }
         self.commit();
@@ -280,19 +304,10 @@ impl Notch {
         let v = &self.views[i];
         match v.machine.phase() {
             Phase::Short => v.pulse.as_ref().map(|(_, s)| s.clone()),
-            Phase::Open => {
-                let sel = self.selector.select(&self.cfg.priority).primary;
-                let avail: Vec<ModuleId> = self.selector.modules().collect();
-                placement::open_screen(
-                    self.cfg.open_screen,
-                    &self.cfg.open_screen_module,
-                    sel,
-                    self.last_opened,
-                    &avail,
-                )
+            Phase::Open => self
+                .open_module()
                 .and_then(|m| self.selector.get(m))
-                .map(|p| p.view.clone())
-            }
+                .map(|p| p.view.clone()),
             Phase::Closed | Phase::Hover => self
                 .selector
                 .select(&self.cfg.priority)
@@ -300,6 +315,35 @@ impl Notch {
                 .and_then(|m| self.selector.get(m))
                 .map(|p| p.view.clone()),
         }
+    }
+
+    /// Açık panelde gösterilen modül (N-11 açılış ekranı).
+    fn open_module(&self) -> Option<ModuleId> {
+        let sel = self.selector.select(&self.cfg.priority).primary;
+        let avail: Vec<ModuleId> = self.selector.modules().collect();
+        placement::open_screen(
+            self.cfg.open_screen,
+            &self.cfg.open_screen_module,
+            sel,
+            self.last_opened,
+            &avail,
+        )
+    }
+
+    /// Açık panelin yüksekliğini içeriğe göre ayarlar (medya 224, seçici 368, boş 168);
+    /// değiştiyse `true`.
+    fn fit_open(&mut self, i: usize) -> bool {
+        if self.views[i].machine.phase() != Phase::Open {
+            return false;
+        }
+        let c = self.content_for(i);
+        let media = c.as_ref().and_then(|v| v.media()).is_some();
+        let rows = paint::selector_rows(c.as_ref(), self.views[i].ui);
+        let before = self.views[i].layout.shape(Phase::Open).rect.h;
+        self.views[i]
+            .layout
+            .set_open_height(panel::open_height(media, rows));
+        (self.views[i].layout.shape(Phase::Open).rect.h - before).abs() > 0.5
     }
 
     fn step(&mut self, i: usize, input: Input) {
@@ -334,6 +378,9 @@ impl Notch {
                         .select(&self.cfg.priority)
                         .primary
                         .or(self.last_opened);
+                    self.fit_open(i);
+                } else {
+                    self.reset_ui(i);
                 }
                 self.animate(i, to, spring);
             }
@@ -383,10 +430,13 @@ impl Notch {
         }
     }
 
-    fn animate(&mut self, i: usize, to: Phase, spring: crate::state::SpringKind) {
+    fn animate(&mut self, i: usize, to: Phase, spring: SpringKind) {
         self.timers.stop(TRIM_TIMER);
+        self.timers.stop(ViewTimer::Clock.id(i));
         let style = self.style();
-        let r = self.views[i].animate(to, spring, style);
+        let content = self.content_for(i);
+        let glow = paint::glow(self.look, content.as_ref(), self.glow_on);
+        let r = self.views[i].animate(to, spring, style, glow);
         match r {
             Ok(settle) => {
                 self.commit();
@@ -402,10 +452,172 @@ impl Notch {
     fn settle(&mut self, i: usize) {
         let style = self.style();
         let content = self.content_for(i);
-        let r = self.views[i].settle(style, content.as_ref());
+        let r = self.views[i].settle(style, content.as_ref(), &self.texts);
         self.report(r);
         self.commit();
         self.timers.start(TRIM_TIMER, TRIM_DELAY);
+        self.update_clock(i);
+    }
+
+    /// Yalnızca içeriği yeniden çizer (hover, sürükleme, süre etiketi).
+    fn redraw(&mut self, i: usize) {
+        if self.views[i].animating {
+            // Yay sürerken yerleşmiş içerik çizilmez; yerleşme zaten yeniden çizer.
+            return;
+        }
+        let style = self.style();
+        let content = self.content_for(i);
+        let r = self.views[i].redraw(style, content.as_ref(), &self.texts);
+        self.report(r);
+        self.commit();
+    }
+
+    /// Süre etiketi zamanlayıcısı yalnızca panel açık, yerleşmiş ve medya çalarken kurulur.
+    fn update_clock(&mut self, i: usize) {
+        let v = &self.views[i];
+        let need = v.shown
+            && !v.animating
+            && v.machine.phase() == Phase::Open
+            && v.ui.drag.is_none()
+            && self
+                .content_for(i)
+                .and_then(|c| c.progress)
+                .is_some_and(|p| p.rate > 0.0);
+        if need {
+            self.timers.start(ViewTimer::Clock.id(i), CLOCK_TICK);
+        } else {
+            self.timers.stop(ViewTimer::Clock.id(i));
+        }
+    }
+
+    /// Panel kapanınca etkileşim durumu sıfırlanır; sürükleme sürüyorsa yakalama bırakılır.
+    fn reset_ui(&mut self, i: usize) {
+        if self.views[i].ui.drag.is_some() {
+            self.views[i].window.release();
+        }
+        self.views[i].ui = Ui::default();
+    }
+
+    // ---- Açık panel etkileşimi (M-02, M-04, M-05) ----
+
+    /// Pencere pikselinden açık panel öğesi; panel açık ve yerleşmiş değilse `None`.
+    fn panel_hit(&self, i: usize, x: i32, y: i32) -> Option<Hit> {
+        let v = &self.views[i];
+        if v.machine.phase() != Phase::Open || v.animating {
+            return None;
+        }
+        let (dx, dy) = self.panel_point(i, x, y);
+        let c = self.content_for(i);
+        let media = c.as_ref().and_then(|c| c.media()).is_some();
+        let rows = paint::selector_rows(c.as_ref(), v.ui);
+        Some(panel::hit_test(dx, dy, media, rows))
+    }
+
+    /// Pencere pikselinden açık şeklin sol üstüne göre DIP.
+    fn panel_point(&self, i: usize, x: i32, y: i32) -> (f32, f32) {
+        let v = &self.views[i];
+        let s = v.layout.scale;
+        let r = v.layout.shape(Phase::Open).rect;
+        (x as f32 / s - r.x, y as f32 / s - r.y)
+    }
+
+    fn command(&mut self, c: MediaCommand) {
+        if let Some(module) = self.open_module() {
+            let _ = self.events.send(Event::Command {
+                module,
+                command: Command::Media(c),
+            });
+        }
+    }
+
+    fn panel_move(&mut self, i: usize, x: i32, y: i32) {
+        if self.views[i].ui.drag.is_some() {
+            let (dx, _) = self.panel_point(i, x, y);
+            let t = panel::track();
+            self.views[i].ui.drag = Some(((dx - t.x) / t.w).clamp(0.0, 1.0));
+            self.redraw(i);
+            return;
+        }
+        let Some(h) = self.panel_hit(i, x, y) else {
+            return;
+        };
+        if !h.same_target(self.views[i].ui.hover) {
+            self.views[i].ui.hover = h;
+            self.redraw(i);
+        }
+    }
+
+    /// Açık paneldeki tıklama; bir öğeye denk geldiyse `true` (makineye tıklama gitmez).
+    fn panel_click(&mut self, i: usize, x: i32, y: i32) -> bool {
+        let Some(hit) = self.panel_hit(i, x, y) else {
+            return false;
+        };
+        let content = self.content_for(i);
+        let media = content.as_ref().and_then(|c| c.media());
+        let Some(m) = media else {
+            // Medya yokken yalnızca sekmeler var; Faz 1'de tek sekme (medya).
+            return matches!(hit, Hit::Tab(_));
+        };
+        match hit {
+            Hit::None => return false,
+            Hit::Tab(_) | Hit::Lyrics => {}
+            Hit::Progress(r) => {
+                if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
+                    self.views[i].ui.drag = Some(r);
+                    self.views[i].window.capture();
+                    self.timers.stop(ViewTimer::Clock.id(i));
+                    self.redraw(i);
+                }
+            }
+            Hit::Prev if m.can_prev => self.command(MediaCommand::Previous),
+            Hit::Toggle if m.can_toggle => self.command(MediaCommand::TogglePlay),
+            Hit::Next if m.can_next => self.command(MediaCommand::Next),
+            Hit::Prev | Hit::Toggle | Hit::Next => {}
+            Hit::Chip => {
+                self.views[i].ui.selector = !self.views[i].ui.selector;
+                self.relayout_open(i);
+            }
+            Hit::Row(k) => {
+                if let Some(s) = m.sessions.get(k) {
+                    let key = s.key;
+                    self.command(MediaCommand::Select(key));
+                }
+                self.views[i].ui.selector = false;
+                self.relayout_open(i);
+            }
+        }
+        true
+    }
+
+    /// Açık panelin yüksekliği değiştiyse yayla canlanır, değişmediyse yeniden çizilir.
+    fn relayout_open(&mut self, i: usize) {
+        if self.fit_open(i) {
+            self.animate(i, Phase::Open, SpringKind::Open);
+        } else {
+            self.redraw(i);
+        }
+    }
+
+    /// Sürükleme bitti: sarma gönderilir (M-04). İmleç panelin dışında bırakıldıysa
+    /// ayrılma sayılır (yakalama sürerken ayrılma yok sayılmıştı).
+    fn panel_release(&mut self, i: usize, x: i32, y: i32) {
+        let Some(r) = self.views[i].ui.drag.take() else {
+            return;
+        };
+        self.views[i].window.release();
+        if let Some(p) = self.content_for(i).and_then(|c| c.progress) {
+            self.command(MediaCommand::Seek(p.duration.mul_f32(r)));
+        }
+        self.redraw(i);
+        self.update_clock(i);
+        let (dx, dy) = self.panel_point(i, x, y);
+        let r = self.views[i].layout.shape(Phase::Open).rect;
+        let inside = dx >= 0.0 && dy >= 0.0 && dx < r.w && dy < r.h;
+        if !inside && self.views[i].pointer_in {
+            self.views[i].pointer_in = false;
+            self.views[i].ui.hover = Hit::None;
+            self.step(i, Input::PointerLeave);
+        }
     }
 
     /// Geliştirici: görünümü doğrudan bir duruma getirir (görsel karşılaştırma).
@@ -413,7 +625,7 @@ impl Notch {
         if phase == Phase::Closed {
             return;
         }
-        self.animate(0, phase, crate::state::SpringKind::Open);
+        self.animate(0, phase, SpringKind::Open);
         // Durum makinesi kapalıda kalır; yerleşme çizimi zorlanan şekli kullansın diye
         // makineyi aynı duruma getiren girdiler verilir (zamanlayıcılar durdurulur).
         let inputs: &[Input] = match phase {
@@ -541,20 +753,34 @@ impl Notch {
                 continue;
             };
             match (src, m) {
-                (Src::Notch, WindowMsg::MouseMove { .. }) if !self.views[i].pointer_in => {
-                    self.views[i].pointer_in = true;
-                    self.views[i].peeking = false;
-                    self.step(i, Input::PointerEnter);
+                (Src::Notch, WindowMsg::MouseMove { x, y }) => {
+                    if !self.views[i].pointer_in {
+                        self.views[i].pointer_in = true;
+                        self.views[i].peeking = false;
+                        self.step(i, Input::PointerEnter);
+                    }
+                    self.panel_move(i, x, y);
                 }
-                (Src::Notch, WindowMsg::MouseLeave) => {
+                // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
+                (Src::Notch, WindowMsg::MouseLeave) if self.views[i].ui.drag.is_none() => {
                     self.views[i].pointer_in = false;
+                    self.views[i].ui.hover = Hit::None;
                     self.step(i, Input::PointerLeave);
                 }
-                (Src::Notch, WindowMsg::LButtonDown { .. }) => {
+                (Src::Notch, WindowMsg::LButtonDown { x, y }) => {
                     // Kullanıcının etkileşimde olduğu öğe (8.1 #11; ADR 0008).
                     let sel = self.selector.select(&self.cfg.priority).primary;
                     self.selector.set_interaction(sel);
-                    self.step(i, Input::Click);
+                    if !self.panel_click(i, x, y) {
+                        self.step(i, Input::Click);
+                    }
+                }
+                (Src::Notch, WindowMsg::LButtonUp { x, y }) => self.panel_release(i, x, y),
+                // Yakalama yarıda kesildi (Alt+Tab, odak çalındı): sarma gönderilmez.
+                (Src::Notch, WindowMsg::CaptureChanged) if self.views[i].ui.drag.is_some() => {
+                    self.views[i].ui.drag = None;
+                    self.redraw(i);
+                    self.update_clock(i);
                 }
                 (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {
                     self.views[i].peeking = true;
@@ -629,6 +855,10 @@ impl Notch {
             ViewTimer::Machine(m) => self.step(i, Input::Elapsed(m)),
             ViewTimer::Settle => self.settle(i),
             ViewTimer::Peek => self.views[i].peeking = false,
+            ViewTimer::Clock => {
+                self.redraw(i);
+                self.update_clock(i);
+            }
             ViewTimer::Hide => {
                 if self.views[i].hiding {
                     self.views[i].hiding = false;
@@ -739,7 +969,13 @@ impl Notch {
 
     fn repaint_settled(&mut self) {
         for i in 0..self.views.len() {
-            if !self.views[i].animating && !self.views[i].machine.is_hidden() {
+            if self.views[i].animating || self.views[i].machine.is_hidden() {
+                continue;
+            }
+            // Medya geldi ya da gitti: açık panelin yüksekliği değişebilir (168 ↔ 224).
+            if self.fit_open(i) {
+                self.animate(i, Phase::Open, SpringKind::Open);
+            } else {
                 self.settle(i);
             }
         }
@@ -775,7 +1011,7 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            self.views[i].settle(style, content.as_ref())?;
+            self.views[i].settle(style, content.as_ref(), &self.texts)?;
         }
         if let Some(g) = &self.gpu {
             g.commit()?;
@@ -811,7 +1047,7 @@ mod tests {
             }
         }
         assert_eq!(ViewTimer::parse(TRIM_TIMER), None);
-        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 6), None);
+        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 7), None);
         // Kayıt zamanlayıcıları (TimerRegistry, 1'den yukarı) uygulama aralığına girmez.
         const { assert!(TRIM_TIMER >= APP_TIMER_BASE && VIEW_TIMER_BASE > TRIM_TIMER) };
     }

@@ -122,7 +122,7 @@ pub struct ViewState {
     /// İkincil metin (ör. sanatçı).
     pub secondary: String,
     pub progress: Option<Progress>,
-    /// Vurgu rengi (doğrusal RGBA 0–1), ör. X-01 albüm rengi.
+    /// Vurgu rengi (sRGB RGBA 0–1, `ng_theme::Color` ile aynı uzay), ör. X-01 albüm rengi.
     pub accent: Option<[f32; 4]>,
     pub image: Option<ImageHandle>,
     /// Öğe canlı mı (ör. medya çalıyor): süs animasyonları yalnızca o zaman oynar (M-03).

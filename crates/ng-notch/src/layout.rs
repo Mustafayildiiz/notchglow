@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Notch şekilleri ve pencere sınırları (N-01, N-02, N-06, N-08).
 //!
-//! Dört durumun şekli Figma Şekil koleksiyonundan gelir. Pencere en büyük şekle (açık)
-//! göre ölçülür; şekil penceresinin üst ortasına yerleşir. Kısa genişlemenin genişliği
+//! Dört durumun şekli Figma Şekil koleksiyonundan gelir. Açık panelin yüksekliği içeriğe
+//! göre değişir (medya 224, seçici 368; `panel`); pencere en büyük açık panele göre ölçülür; şekil penceresinin üst ortasına yerleşir. Kısa genişlemenin genişliği
 //! içeriğe göre değişir ama `shape/short-min-width`'ten küçük, açık genişlikten büyük
 //! olmaz.
 
@@ -73,6 +73,8 @@ pub struct Layout {
     short_radii: Radii,
     top: f32,
     short_w: f32,
+    /// Açık panelin en küçük yüksekliği (`shape/open-height`).
+    open_min_h: f32,
 }
 
 impl Layout {
@@ -85,7 +87,7 @@ impl Layout {
             sh(tokens::shape::OPEN_HEIGHT),
         );
         let win_w = open_w + 2.0 * OPEN_MARGIN;
-        let win_h = top + open_h + OPEN_MARGIN;
+        let win_h = top + open_h.max(crate::panel::OPEN_MAX_H) + OPEN_MARGIN;
         let scale = mon.scale();
         let w_px = (win_w * scale).round() as i32;
         let h_px = (win_h * scale).round() as i32;
@@ -121,12 +123,19 @@ impl Layout {
             short_radii: Radii::new(sh(SHORT_RADIUS_TOP), sh(SHORT_RADIUS_BOTTOM)),
             top,
             short_w: short_min_w,
+            open_min_h: open_h,
         }
     }
 
     /// Kısa genişlemenin içerik genişliği (DIP, yatay iç boşluk dahil).
     pub fn set_short_content(&mut self, content_w: f32) {
         self.short_w = content_w.clamp(self.short_min_w, self.open.rect.w);
+    }
+
+    /// Açık panelin içerik yüksekliği (DIP); token'dan küçük, pencereden büyük olmaz.
+    pub fn set_open_height(&mut self, h: f32) {
+        let max = self.win_h - self.top - OPEN_MARGIN;
+        self.open.rect.h = h.clamp(self.open_min_h, max);
     }
 
     pub fn shape(&self, phase: Phase) -> ShapeDip {
@@ -222,6 +231,21 @@ mod tests {
         assert_eq!(l.shape(Phase::Short).rect.w, 260.0);
         l.set_short_content(9999.0);
         assert_eq!(l.shape(Phase::Short).rect.w, 420.0);
+    }
+
+    #[test]
+    fn open_height_follows_content_and_window_fits_largest() {
+        let mut l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
+        assert_eq!(l.win_h, 14.0 + 368.0 + OPEN_MARGIN);
+        l.set_open_height(224.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 224.0);
+        l.set_open_height(368.0);
+        let open = l.shape(Phase::Open);
+        assert!(open.rect.bottom() + OPEN_MARGIN <= l.win_h + 1e-3);
+        l.set_open_height(10.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 168.0, "token en küçük");
+        l.set_open_height(9999.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 368.0);
     }
 
     #[test]
