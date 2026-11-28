@@ -223,6 +223,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-02-blur"
+version = "0.0.1"
+dependencies = [
+ "windows",
+]
+
+[[package]]
+name = "spike-03-hit"
+version = "0.0.1"
+dependencies = [
+ "ng-anim",
+ "windows",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
