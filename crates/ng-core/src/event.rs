@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+//! Tipli olay yolu (NF-04, NF-11).
+//!
+//! Arka plan iş parçacıkları [`EventSender::send`] ile olay gönderir; UI iş parçacığı
+//! [`EventBus::drain`] ile hepsini tek seferde işler. Uyandırmalar birleştirilir:
+//! bekleyen bir uyandırma varken yeni bir uyandırma gönderilmez, böylece yoğun olay
+//! akışında Windows mesaj kuyruğu şişmez.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use crate::module::ModuleId;
+use crate::timer::TimerId;
+
+/// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// Bir modül hata verdi ve devre dışı bırakıldı (NF-06).
+    ModuleFailed {
+        module: ModuleId,
+        /// Kişisel veri içermeyen, sabit bir hata türü.
+        kind: &'static str,
+    },
+    /// Kayıtlı bir zamanlayıcı tetiklendi.
+    TimerFired(TimerId),
+    /// Bir modülün görünürlüğü değişti; zamanlayıcılar yeniden değerlendirilir.
+    VisibilityChanged { module: ModuleId, visible: bool },
+    /// Yapılandırma yeniden yüklendi.
+    ConfigChanged,
+    /// Uygulama kapanıyor.
+    Shutdown,
+}
+
+/// UI iş parçacığını uyandıran platform kancası (ör. `PostMessageW(WM_APP_EVENT)`).
+pub trait Waker: Send + Sync {
+    fn wake(&self);
+}
+
+struct Shared {
+    wake_pending: AtomicBool,
+    waker: Box<dyn Waker>,
+}
+
+/// UI iş parçacığına ait alıcı uç.
+pub struct EventBus {
+    rx: Receiver<Event>,
+    tx: Sender<Event>,
+    shared: Arc<Shared>,
+}
+
+/// Herhangi bir iş parçacığından olay göndermek için klonlanabilir uç.
+#[derive(Clone)]
+pub struct EventSender {
+    tx: Sender<Event>,
+    shared: Arc<Shared>,
+}
+
+/// Alıcı uç kapanmış; olay teslim edilemedi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Disconnected;
+
+impl EventBus {
+    pub fn new(waker: Box<dyn Waker>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            wake_pending: AtomicBool::new(false),
+            waker,
+        });
+        Self { rx, tx, shared }
+    }
+
+    pub fn sender(&self) -> EventSender {
+        EventSender {
+            tx: self.tx.clone(),
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
+    /// Bekleyen bütün olayları sırayla işler. UI iş parçacığında çağrılır.
+    ///
+    /// Bayrak boşaltmadan *önce* sıfırlanır: boşaltma sırasında gelen bir olay yeni bir
+    /// uyandırma üretir, böylece hiçbir olay kaybolmaz.
+    pub fn drain(&self, mut f: impl FnMut(Event)) -> usize {
+        self.shared.wake_pending.store(false, Ordering::Release);
+        let mut n = 0;
+        while let Ok(ev) = self.rx.try_recv() {
+            f(ev);
+            n += 1;
+        }
+        n
+    }
+}
+
+impl EventSender {
+    pub fn send(&self, ev: Event) -> Result<(), Disconnected> {
+        self.tx.send(ev).map_err(|_| Disconnected)?;
+        if !self.shared.wake_pending.swap(true, Ordering::AcqRel) {
+            self.shared.waker.wake();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::thread;
+
+    struct CountingWaker(Arc<AtomicUsize>);
+    impl Waker for CountingWaker {
+        fn wake(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn bus() -> (EventBus, Arc<AtomicUsize>) {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        (
+            EventBus::new(Box::new(CountingWaker(Arc::clone(&wakes)))),
+            wakes,
+        )
+    }
+
+    #[test]
+    fn coalesces_wakes_under_burst() {
+        let (bus, wakes) = bus();
+        let tx = bus.sender();
+        for _ in 0..10_000 {
+            tx.send(Event::ConfigChanged).unwrap();
+        }
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "tek uyandırma beklenir");
+        assert_eq!(bus.drain(|_| {}), 10_000);
+    }
+
+    #[test]
+    fn wakes_again_after_drain() {
+        let (bus, wakes) = bus();
+        let tx = bus.sender();
+        tx.send(Event::Shutdown).unwrap();
+        bus.drain(|_| {});
+        tx.send(Event::Shutdown).unwrap();
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn no_event_lost_across_threads() {
+        let (bus, wakes) = bus();
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let tx = bus.sender();
+            handles.push(thread::spawn(move || {
+                for i in 0..2_500u32 {
+                    tx.send(Event::TimerFired(TimerId(i))).unwrap();
+                }
+            }));
+        }
+        let mut received = 0;
+        let mut drains = 0;
+        while handles.iter().any(|h| !h.is_finished()) || received < 10_000 {
+            received += bus.drain(|_| {});
+            drains += 1;
+            if received >= 10_000 {
+                break;
+            }
+            thread::yield_now();
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        received += bus.drain(|_| {});
+        drains += 1;
+        assert_eq!(received, 10_000);
+        // İki bayrak sıfırlaması arasında en fazla bir uyandırma olabilir.
+        assert!(wakes.load(Ordering::SeqCst) <= drains + 1);
+    }
+
+    #[test]
+    fn send_after_bus_dropped_fails() {
+        let (bus, _) = bus();
+        let tx = bus.sender();
+        drop(bus);
+        assert_eq!(tx.send(Event::Shutdown), Err(Disconnected));
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ng-measure"
+description = "NotchGlow boşta CPU ve bellek ölçüm aracı (NF-01, NF-02)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-core.workspace = true
+ng-platform.workspace = true
+
+[lints]
+workspace = true

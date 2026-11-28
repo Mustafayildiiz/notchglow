@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: MIT
+//! UI iş parçacığı mesaj döngüsü (NF-04).
+//!
+//! Saf `GetMessageW` döngüsüdür: mesaj yokken iş parçacığı çekirdekte bekler ve CPU
+//! kullanmaz. Arka plan olayları [`HwndWaker`] ile `WM_APP_EVENT` olarak gelir;
+//! `ng_core::EventBus` bu uyandırmaları birleştirir.
+//!
+//! Döngü penceresi gizli, üst düzey bir araç penceresidir (`HWND_MESSAGE` değildir):
+//! mesaj-yalnız pencereler yayın mesajlarını (`WM_ENDSESSION`, `WM_DISPLAYCHANGE`,
+//! `WM_SETTINGCHANGE`, `TaskbarCreated`) almaz; NF-05 için bunlara ihtiyaç vardır.
+
+use std::cell::RefCell;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG,
+    PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, WINDOW_STYLE, WM_APP,
+    WM_ENDSESSION, WNDCLASSW, WS_EX_TOOLWINDOW,
+};
+use windows::core::PCWSTR;
+
+use crate::guard::guarded;
+use crate::wide::wide;
+
+/// Olay yolu uyandırma mesajı.
+pub const WM_APP_EVENT: u32 = WM_APP + 1;
+
+const CLASS_NAME: &str = "NotchGlow.EventLoop";
+
+/// Döngünün işleyiciye ilettiği sinyal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    /// Olay yolunda bekleyen olay var.
+    Events,
+    /// Windows oturumu kapanıyor.
+    EndSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Continue,
+    Quit,
+}
+
+type Handler = Box<dyn FnMut(Signal) -> Control>;
+
+thread_local! {
+    static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
+}
+
+/// Herhangi bir iş parçacığından UI döngüsünü uyandırır.
+pub struct HwndWaker {
+    // HWND `Send` değildir; tanıtıcı değeri saklanır. PostMessageW iş parçacığı
+    // güvenlidir ve pencere yok olduysa zararsızca başarısız olur.
+    hwnd: isize,
+}
+
+impl ng_core::Waker for HwndWaker {
+    fn wake(&self) {
+        let hwnd = HWND(self.hwnd as *mut _);
+        // SAFETY: PostMessageW yalnızca tanıtıcı değerini kullanır; geçersiz tanıtıcıda
+        // hata döner, bellek erişimi olmaz.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub struct EventLoop {
+    hwnd: HWND,
+}
+
+impl EventLoop {
+    pub fn new() -> windows::core::Result<Self> {
+        let class = wide(CLASS_NAME);
+        // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar; pencere bu iş parçacığına
+        // aittir ve `run` sonunda yok edilir.
+        unsafe {
+            let hinst = GetModuleHandleW(None)?;
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: hinst.into(),
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            };
+            // Sınıf zaten kayıtlıysa 0 döner; CreateWindowExW yine çalışır.
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+                WINDOW_STYLE(0), // görünmez (WS_VISIBLE yok)
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(hinst.into()),
+                None,
+            )?;
+            Ok(Self { hwnd })
+        }
+    }
+
+    pub fn waker(&self) -> HwndWaker {
+        HwndWaker {
+            hwnd: self.hwnd.0 as isize,
+        }
+    }
+
+    /// Döngüyü çalıştırır; `PostQuitMessage` ile biter ve çıkış kodunu döner.
+    pub fn run(self, handler: impl FnMut(Signal) -> Control + 'static) -> i32 {
+        HANDLER.with(|h| *h.borrow_mut() = Some(Box::new(handler)));
+        let mut msg = MSG::default();
+        // SAFETY: `msg` yerel ve geçerli; GetMessageW/DispatchMessageW standart döngü.
+        let code = unsafe {
+            loop {
+                let r = GetMessageW(&mut msg, None, 0, 0);
+                if r.0 <= 0 {
+                    break if r.0 == 0 { msg.wParam.0 as i32 } else { -1 };
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        };
+        HANDLER.with(|h| *h.borrow_mut() = None);
+        // SAFETY: Pencere bu iş parçacığında oluşturuldu ve hâlâ geçerli.
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+        code
+    }
+}
+
+fn call_handler(hwnd: HWND, signal: Signal) {
+    let control = HANDLER.with(|h| match h.try_borrow_mut() {
+        Ok(mut slot) => slot.as_mut().map(|f| f(signal)),
+        Err(_) => {
+            // İşleyici zaten çalışıyor (ör. modal döngü içinden yeniden giriş). Olayı
+            // kaybetmemek için mesajı yeniden kuyruğa koy.
+            if signal == Signal::Events {
+                // SAFETY: Kendi penceremize mesaj gönderme.
+                let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0)) };
+            }
+            None
+        }
+    });
+    if control == Some(Control::Quit) {
+        // SAFETY: Bu iş parçacığının mesaj kuyruğuna WM_QUIT bırakır.
+        unsafe { PostQuitMessage(0) };
+    }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    guarded(hwnd, msg, wparam, lparam, || match msg {
+        WM_APP_EVENT => {
+            call_handler(hwnd, Signal::Events);
+            LRESULT(0)
+        }
+        WM_ENDSESSION if wparam.0 != 0 => {
+            call_handler(hwnd, Signal::EndSession);
+            LRESULT(0)
+        }
+        // SAFETY: Parametreler değiştirilmeden varsayılan yordama iletilir.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ng_core::{Event, EventBus};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    #[test]
+    fn background_events_wake_loop_and_quit() {
+        let lp = EventLoop::new().unwrap();
+        let bus = EventBus::new(Box::new(lp.waker()));
+        let tx = bus.sender();
+        let worker = std::thread::spawn(move || {
+            for _ in 0..1_000 {
+                tx.send(Event::ConfigChanged).unwrap();
+            }
+            tx.send(Event::Shutdown).unwrap();
+        });
+        let received = Rc::new(Cell::new(0));
+        let r = Rc::clone(&received);
+        let code = lp.run(move |_| {
+            let mut quit = false;
+            bus.drain(|e| {
+                r.set(r.get() + 1);
+                quit |= e == Event::Shutdown;
+            });
+            if quit {
+                Control::Quit
+            } else {
+                Control::Continue
+            }
+        });
+        worker.join().unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(received.get(), 1_001);
+    }
+}

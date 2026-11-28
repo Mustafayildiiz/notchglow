@@ -1,0 +1,27 @@
+# cargo-deny yapılandırması (Faz 0). https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Yalnızca kullanılan lisanslar; yeni lisans bilinçli olarak eklenir.
+# Unicode-3.0: tinystr (fluent → unic-langid) ve unicode-ident (proc-macro2).
+# self_cell "Apache-2.0 OR GPL-2.0-only", memchr "Unlicense OR MIT": izinli seçenekle karşılanır.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

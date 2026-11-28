@@ -1,0 +1,139 @@
+# İzlenebilirlik
+
+SRS rev 52 → durum → dosya/test. Durumlar: planlandı / yapılıyor / tamam / ertelendi / kapsam dışı.
+Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile uyumludur; T-19 SRS rev 52 gereği Faz 6.
+
+| Kimlik | Öncelik | Faz | Durum | Dosya / test |
+| --- | --- | --- | --- | --- |
+| N-01 | Z | 1 | yapılıyor | spike 01, 03 (topmost yeniden uygulama Faz 1) |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim (spring çözücü) |
+| N-03 | Z | 1 | yapılıyor | crates/ng-anim is_settled; spike 01 |
+| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi) |
+| N-05 | Z | 1 | planlandı |  |
+| N-06 | Z | 1 | planlandı |  |
+| N-07 | O | 1 | planlandı |  |
+| N-08 | Z | 1 | yapılıyor | spike 03: pencere bölgesi |
+| N-09 | Z | 1 | planlandı |  |
+| M-01 | Z | 1 | yapılıyor | spike 07 |
+| M-02 | Z | 1 | yapılıyor | spike 07 |
+| M-03 | O | 1 | planlandı |  |
+| M-04 | O | 1 | planlandı |  |
+| M-05 | O | 1 | yapılıyor | spike 07 |
+| M-06 | Ol | 1 | planlandı |  |
+| F-01 | Z | 2 | planlandı |  |
+| F-02 | Z | 2 | planlandı |  |
+| F-03 | O | 2 | planlandı |  |
+| F-04 | Z | 2 | planlandı |  |
+| F-05 | O | 2 | planlandı |  |
+| F-06 | Z | 2 | planlandı |  |
+| P-01 | Z | 2 | planlandı |  |
+| P-02 | Z | 2 | planlandı |  |
+| P-03 | O | 2 | planlandı |  |
+| P-04 | Ol | 2 | planlandı |  |
+| S-01 | Z | 2 | planlandı |  |
+| S-02 | O | 2 | planlandı |  |
+| S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN) |
+| S-04 | O | 2 | planlandı |  |
+| S-05 | O | 2 | planlandı |  |
+| S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
+| V-01 | Z | 1 | planlandı |  |
+| V-02 | Z | 1 | planlandı |  |
+| V-03 | Z | 1 | planlandı |  |
+| V-04 | O | 2 | planlandı |  |
+| V-05 | Z | 1 | yapılıyor | spike 02/02b, ADR 0006 |
+| C-01 | Z | 3 | planlandı |  |
+| C-02 | Z | 3 | planlandı |  |
+| C-03 | O | 3 | planlandı |  |
+| C-04 | Z | 3 | planlandı |  |
+| C-05 | O | 3 | planlandı |  |
+| T-01 | Z | 5 | planlandı |  |
+| T-02 | Z | 5 | planlandı |  |
+| T-03 | Z | 5 | planlandı |  |
+| T-04 | O | 5 | planlandı |  |
+| T-05 | Ol | 5 | planlandı |  |
+| T-06 | Z | 5 | yapılıyor | spike 04 |
+| T-07 | O | 5 | planlandı |  |
+| R-01 | Z | 4 | planlandı |  |
+| R-02 | O | 4 | planlandı |  |
+| R-03 | O | 4 | planlandı |  |
+| R-04 | O | 4 | planlandı |  |
+| Y-01 | O | 6 | planlandı |  |
+| Y-02 | Z | 6 | planlandı |  |
+| A-01 | O | 3 | planlandı |  |
+| A-02 | O | 3 | planlandı |  |
+| A-03 | Ol | 3 | planlandı |  |
+| A-04 | Z | 3 | planlandı |  |
+| E-01 | Z | 3 | planlandı |  |
+| E-02 | O | 3 | planlandı |  |
+| E-03 | O | 3 | planlandı |  |
+| E-04 | O | 3 | yapılıyor | spike 06: Raw Input |
+| E-05 | O | 3 | planlandı |  |
+| E-06 | O | 3 | planlandı |  |
+| E-07 | O | 3 | planlandı |  |
+| E-08 | Ol | 3 | yapılıyor | spike 06: Radio.StateChanged, "radyolar kapandı/açıldı" |
+| E-09 | Ol | 3 | planlandı |  |
+| E-10 | Z | 3 | planlandı |  |
+| E-11 | Z | 3 | yapılıyor | spike 06: on_key süzgeci |
+| E-12 | O | 3 | planlandı |  |
+| B-01 | Z | 3 | planlandı |  |
+| B-02 | O | 3 | planlandı |  |
+| A-05 | O | 3 | planlandı |  |
+| U-01 | O | 4 | yapılıyor | spike 05, ADR 0007 |
+| U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |
+| U-03 | O | 4 | planlandı | ADR 0007 |
+| U-04 | Z | 4 | yapılıyor | spike 05 (içerik okunmadı) |
+| X-01 | O | 1 | planlandı |  |
+| X-02 | O | 4 | planlandı |  |
+| X-03 | D | 2 | planlandı |  |
+| X-04 | O | 3 | planlandı |  |
+| X-05 | D | 6 | planlandı |  |
+| X-06 | D | 6 | planlandı |  |
+| X-07 | O | 3 | planlandı |  |
+| X-08 | D | 6 | planlandı |  |
+| X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
+| N-10 | Z | 1 | planlandı |  |
+| N-11 | O | 1 | planlandı |  |
+| M-07 | O | 1 | planlandı |  |
+| M-08 | O | 1 | planlandı |  |
+| T-08 | Z | 5 | planlandı |  |
+| T-09 | O | 5 | planlandı |  |
+| T-10 | Z | 5 | planlandı |  |
+| T-11 | Z | 5 | planlandı |  |
+| T-12 | O | 5 | planlandı |  |
+| T-13 | O | 5 | planlandı |  |
+| T-14 | Z | 5 | yapılıyor | spike 04 (geri yükleme) |
+| V-06 | O | 2 | planlandı |  |
+| T-15 | Z | 5 | planlandı |  |
+| T-16 | Z | 5 | planlandı |  |
+| T-17 | O | 5 | planlandı |  |
+| N-12 | O | 3 | planlandı |  |
+| S-07 | O | 2 | planlandı |  |
+| T-18 | O | 5 | planlandı |  |
+| T-19 | O | 6 | planlandı |  |
+| T-20 | O | 5 | planlandı |  |
+| T-21 | D | 6 | planlandı |  |
+| T-22 | O | 5 | planlandı |  |
+| T-23 | O | 5 | planlandı |  |
+| X-10 | O | 4 | planlandı |  |
+| E-13 | O | 3 | planlandı |  |
+| V-07 | D | 6 | planlandı |  |
+| V-08 | Z | 2 | planlandı |  |
+| S-08 | O | 2 | planlandı |  |
+| S-09 | O | 1 | planlandı |  |
+| T-24 | Z | 1 | planlandı |  |
+| V-09 | O | 5 | planlandı |  |
+| X-11 | D | 2 | planlandı |  |
+| S-10 | O | 2 | planlandı |  |
+| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004 (Görev Yöneticisi Bellek + kırpma); spike 01 |
+| NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
+| NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
+| NF-05 | — | 2 | planlandı |  |
+| NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs |
+| NF-07 | — | 1 | planlandı |  |
+| NF-08 | — | tümü | planlandı |  |
+| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs |
+| NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
+| NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs |
+| NF-12 | — | 2 | planlandı |  |
+| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu) |

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+//! NotchGlow çekirdeği.
+//!
+//! - [`event`]: tipli olay yolu, birleştirilmiş UI uyandırması (NF-04, NF-11)
+//! - [`module`]: `Module` trait'i ve hata yalıtımlı `ModuleHost` (NF-06, NF-11)
+//! - [`timer`]: yalnızca görünürken çalışan zamanlayıcı kaydı (NF-04)
+//! - [`config`]: sürümlü, bozulmaya dayanıklı yapılandırma (NF-09)
+//! - [`i18n`]: TR/EN Fluent metinleri (NF-10)
+//! - [`logging`]: boyut sınırlı, dönen, kişisel veri içermeyen log
+//!
+//! Bu crate `unsafe` içermez; platform kodu `ng-platform` içindedir.
+#![forbid(unsafe_code)]
+
+pub mod config;
+pub mod event;
+pub mod i18n;
+pub mod logging;
+pub mod module;
+pub mod time;
+pub mod timer;
+
+pub use event::{Event, EventBus, EventSender, Waker};
+pub use module::{Ctx, Module, ModuleError, ModuleHost, ModuleId, ModuleState};

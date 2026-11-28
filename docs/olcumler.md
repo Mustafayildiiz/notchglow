@@ -1,0 +1,35 @@
+# Ölçümler (NF-01, NF-02, NF-13)
+
+Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release -- --name <exe> --secs 60 --scenario "<senaryo>"`.
+
+**Yöntem**
+- **CPU %** = Δ(çekirdek + kullanıcı zamanı) ÷ (Δduvar saati × mantıksal işlemci sayısı) × 100. Görev Yöneticisi "İşlemler" sekmesiyle aynı ölçek. `GetProcessTimes` ~15,6 ms tık çözünürlüğündedir: 60 s'lik ölçümde tek tık, tek çekirdek ölçeğinde ≈ %0,026 eder.
+- **Döngü/s** = Δ`QueryProcessCycleTime` ÷ Δduvar saati. Tık çözünürlüğü yoktur; "gerçekten sıfır mı" sorusunu yanıtlar.
+- **Bellek** (son örnek, MB = 1024²):
+  - *Working set*: `WorkingSetSize` (paylaşılan DLL sayfaları dahil).
+  - *Private WS*: `QueryWorkingSet` ile paylaşılmayan sayfalar. **Görev Yöneticisi'nin "Bellek" sütunu budur; NF-02 bu değerle değerlendirilir, hedef boşta < 15 MB; animasyon sonrası working set kırpılır** (ADR 0004, kabul edildi).
+  - *Commit*: `PrivateUsage` (ayrılmış özel bellek; RAM'de olmayabilir).
+- **Kapı (Faz 0, spike 01)**: boşta CPU ≤ %0,05 ve Görev Yöneticisi'nde %0. NF-02 hedefi: < 15 MB. Görev Yöneticisi eşdeğeri doğrulandı (aşağıdaki WMI satırı).
+- Ölçüm sırasında fare ve klavye kullanılmaz; süreç başladıktan en az 10 s sonra başlanır.
+
+| Tarih | Commit | Senaryo | CPU % | Döngü/s | Working set MB | Private WS MB | Commit MB | Yöntem |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-28 | faz-0/iskelet (ilk commit öncesi çalışma ağacı) | app iskeleti boşta (DemoModule, görünür pencere yok, release) | 0.000 | 17077 | 7.70 | — | 1.07 | ng-measure 60s; başlatmadan 10 s sonra |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod A, boşta 60 s (demo: 6 aç/kapa) | 0.010 | 19673504 | 47.41 | — | 29.05 | ng-measure 60s; 30 s tekrarında %0,000 / 52 645 döngü/s → gürültü |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, boşta 60 s | 0.000 | 44854 | 35.49 | — | 24.56 | ng-measure 60s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod C, boşta 60 s | 0.000 | 45754 | 44.78 | — | 28.36 | ng-measure 60s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, boşta, varsayılan bağdaştırıcı (iGPU) | 0.000 | 53571 | 35.57 | 15.38 | 24.73 | ng-measure 30s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, `--gpu max` (RX 6700S) | 0.000 | 68422 | 59.97 | 32.11 | 48.88 | ng-measure 30s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, `--st` (tek iş parçacıklı D3D) | 0.000 | 47993 | 35.54 | 15.36 | 24.57 | ng-measure 30s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, `--trim` (animasyon sonrası working set kırpma) | 0.000 | 77207 | 2.31 | 0.98 | 25.11 | ng-measure 30s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, kırpma + 4 animasyon daha | 0.000 | 84606 | 5.59 | 1.82 | 24.47 | ng-measure 30s; ilk kare 1,97 ms, geç kare 0 |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod A, sürekli animasyon (500 ms'de bir) | 0.723 | 229348492 | 35.54 | 15.43 | 24.72 | ng-measure 30s |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod B, sürekli animasyon | 0.000* | 235445998 | 35.73 | 15.56 | 24.88 | ng-measure 30s; *tık tabanlı sayaç vsync'e hizalı işi kaçırıyor, döngü sayısına bakın |
+| 2026-11-28 | 4ac1224+spike-01 | spike 01 mod C, sürekli animasyon | 0.003 | 1425045 | 35.62 | 15.59 | 24.58 | ng-measure 30s; uygulama kare üretmiyor |
+| 2026-11-28 | d657f6d+spike-03 | spike 03 bölge yolu (hover izleme kurulu), boşta | 0.000 | 49260 | 35.46 | 15.30 | 24.36 | ng-measure 30s |
+| 2026-11-28 | a4e2d4c+spike-02 | spike 02 gren yedeği (açık panel), boşta | 0.000 | 64052 | 37.11 | 16.88 | 26.86 | ng-measure 20s |
+| 2026-11-28 | a4e2d4c+spike-02 | spike 02 DComp Gauss (açık panel), boşta | 0.000 | 72403 | 35.38 | 15.38 | 24.46 | ng-measure 20s |
+| 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop (D3D yok), açık panel, boşta | 0.003 | 76888 | 11.34 | 1.20 | 1.78 | ng-measure 30s |
+| 2026-11-28 | 0637580+spike-02b | spike 02b WinRT HostBackdrop + DComp/D2D içerik, boşta | 0.003 | 62951 | 37.71 | 15.74 | 24.89 | ng-measure 30s |
+| 2026-11-28 | 517d9b0+spike-07 | spike 07 SMTC, müzik çalarken 90 s dinleme (kapak çözülmüş) | 0.002 | 641703 | — | 1.62 | 2.45 | süreç içi örnek (QueryProcessCycleTime, GetProcessTimes); D3D yok |
+| 2026-11-28 | spike-07 ucu | spike 01 mod C boşta — Görev Yöneticisi eşdeğeri (`Win32_PerfFormattedData_PerfProc_Process`, Ayrıntılar sekmesinin kaynağı) | 0 (30/30 örnek) | — | — | 15.70 | — | 30 × 1 s WMI örneği; kırpma yok |
