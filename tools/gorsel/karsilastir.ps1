@@ -1,0 +1,73 @@
+# Faz 1 görsel karşılaştırma (V-01, V-02; ADR 0005): her tema × şekil için notch'u nötr
+# arka plan önünde başlatır ve yalnızca arka plan penceresinin kapladığı bölgeyi yakalar.
+# Kişisel ekran içeriği görüntüye girmez.
+#
+# Kullanım:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/gorsel/karsilastir.ps1 `
+#     -Exe target/release/notchglow.exe -OutDir docs/gorsel/faz1 [-Tone 0] [-Durum kapali|acik]
+#     [-W 375 -H 120 -Zemin docs/gorsel/faz1/figma/zemin-duvar-kagidi.png]
+param(
+  [Parameter(Mandatory)][string]$Exe,
+  [Parameter(Mandatory)][string]$OutDir,
+  [int]$Tone = 0,
+  [ValidateSet("kapali", "acik")][string]$Durum = "kapali",
+  [int]$W = 640,
+  [int]$H = 300,
+  # Zemin görseli (ör. docs/gorsel/faz1/figma/zemin-duvar-kagidi.png): W x H'ye gerilir.
+  [string]$Zemin = ""
+)
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class NgGorsel { [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v); }
+"@
+[NgGorsel]::SetProcessDpiAwarenessContext([IntPtr]-4) | Out-Null
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+
+$themes = @("liquid-glass", "material-you", "buzlu-cam", "duz", "yuksek-kontrast")
+$shapes = @("notch", "yuzen-ada")
+$tones = @("koyu", "acik")
+# ADR 0005: Koyu ton için koyu gri, Açık ton için açık gri zemin.
+$ground = if ($Tone -eq 0) { [System.Drawing.Color]::FromArgb(46, 46, 50) } else { [System.Drawing.Color]::FromArgb(232, 232, 236) }
+
+$scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$x = $scr.Left + [int](($scr.Width - $W) / 2)
+$y = $scr.Top
+$form = New-Object System.Windows.Forms.Form
+$form.FormBorderStyle = 'None'; $form.StartPosition = 'Manual'; $form.ShowInTaskbar = $false
+$form.TopMost = $true
+$form.BackColor = $ground
+if ($Zemin -ne "") {
+  $form.BackgroundImage = [System.Drawing.Image]::FromFile((Resolve-Path $Zemin).Path)
+  $form.BackgroundImageLayout = 'Stretch'
+}
+$form.Bounds = New-Object System.Drawing.Rectangle($x, $y, $W, $H)
+$form.Show()
+
+function Pump([int]$ms) {
+  $end = [DateTime]::Now.AddMilliseconds($ms)
+  while ([DateTime]::Now -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 15 }
+}
+
+$results = @()
+for ($t = 0; $t -lt $themes.Count; $t++) {
+  for ($s = 0; $s -lt $shapes.Count; $s++) {
+    $args = @("--look", "$t", "$s", "$Tone")
+    if ($Durum -eq "acik") { $args += @("--debug-toggles", "1") }
+    $p = Start-Process -FilePath $Exe -ArgumentList $args -PassThru
+    Pump ($(if ($Durum -eq "acik") { 2600 } else { 1500 }))
+    $name = "kabuk-$($themes[$t])-$($shapes[$s])-$($tones[$Tone])-$Durum.png"
+    $bmp = New-Object System.Drawing.Bitmap $W, $H
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+    $bmp.Save((Join-Path $OutDir $name), [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    Stop-Process -Id $p.Id -Force
+    $p.WaitForExit()
+    Pump 300
+    $results += $name
+  }
+}
+$form.Close()
+$results
