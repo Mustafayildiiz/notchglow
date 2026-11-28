@@ -1,7 +1,7 @@
 # ADR 0004: NF-02 bellek ölçütü ve boşta working set kırpma
 
 - **Tarih:** 2026-11-28
-- **Durum:** Önerildi. **Kullanıcı onayı bekliyor** (NF-02 hedefi ölçümle tutmuyor; prompt gereği durup soruldu).
+- **Durum:** Kabul edildi (kullanıcı onayı 2026-11-28)
 - **İlgili:** NF-02, NF-01, spike 01
 
 ## Bağlam
@@ -33,4 +33,8 @@ Seçenek 1.
 - `ng-measure` üç değeri de yazar; `docs/olcumler.md` her fazda üçünü de kaydeder.
 
 ## Karar
-Kullanıcı onayından sonra bu bölüm doldurulacak.
+Seçenek 1 kabul edildi.
+- NF-02, Görev Yöneticisi "Bellek" sütunuyla (private working set) değerlendirilir. Hedef: boşta < 15 MB.
+- Bir animasyon bittikten ve notch boşta kaldıktan sonra working set kırpılır (`SetProcessWorkingSetSizeEx(-1, -1)`). Uygulama yeri: `ng-platform` (Faz 1).
+- Working set ve commit her ölçümde ayrıca raporlanır.
+- SRS önerisi (kullanıcı günceller): NF-02 metni "Boşta Görev Yöneticisi 'Bellek' (private working set) < 15 MB; commit ayrıca raporlanır" olarak netleştirilebilir.
