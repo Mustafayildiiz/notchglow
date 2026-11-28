@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "app/notchglow", "tools/*"]
+members = ["crates/*", "app/notchglow", "tools/*", "spikes/*"]
 
 [workspace.package]
 version = "0.0.1"
@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 ng-core = { path = "crates/ng-core" }
+ng-anim = { path = "crates/ng-anim" }
 ng-platform = { path = "crates/ng-platform" }
 windows = "0.62"
 serde = { version = "1", features = ["derive"] }
