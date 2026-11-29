@@ -73,3 +73,25 @@ Uygulama geçiş başına bir kez çizer; ara kareleri compositor üretir.
 - açılış 260/30
 - kapanış 340/34
 - kısa genişleme 380/34
+
+## Ek 3 (2026-11-29, görsel tur 4): ortak öğe geçişi
+**Sorun.** Kullanıcı söndür/belirt geçişini (Ek 2) de istemedi: "düğmeler ışınlanıyor". Öğelerin eski yerlerinden yenilerine hareket etmesi isteniyor (Dynamic Island gibi).
+
+**Sahne.** Her görünüm, kimlikli öğelerden ve onların dikdörtgenlerinden oluşan bir sahnedir:
+- kapak, başlık, alt başlık, dalga
+- sekmeler, ilerleme, seçici, önceki / oynat / sonraki, sözler düğmesi, pencereye al
+- söz satırları, kaynak, durum, boş durum
+
+Sahne `ng_notch::paint::scene` ile üretilir; ölçüler `panel.rs`'tendir.
+
+**Geçiş** (`ng_render::transition`):
+- Geçişin başında eski ve yeni içerik pencere boyunda iki DComp yüzeyine birer kez çizilir. Süsler (dalga, ilerleme, söz satırları) bu yüzeylere durgun çizilir.
+- Her öğe bu yüzeylerden birinin, öğenin dikdörtgenine kırpılmış bir visual'ıdır. Rolü:
+  - **Taşınan:** iki sahnede de var. Eski dikdörtgeninden yenisine clip'le aynı yayla kayar ve ölçeklenir (kapak 22 → 64, kontroller aşağı).
+  - **Biçim değiştiren:** metin. Eski hali kayarak söner, yeni hali kayarak belirir.
+  - **Giren:** belirir.
+  - **Çıkan:** söner.
+- Gövde içeriği geçiş boyunca gizlidir. Yerleşince tek seferde çizilir, geçiş katmanı aynı commit'te bırakılır.
+- Uygulama geçiş başına iki kez çizer; ara kareleri compositor üretir.
+
+**Bilinen sınır.** Yay sürerken yeni bir geçiş başlarsa öğeler son yerleşmiş sahneden başlar; küçük bir sıçrama olabilir. Gerekirse öğe başına hareket durumu tutulur.
