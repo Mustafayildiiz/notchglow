@@ -140,6 +140,7 @@ pub fn view(
         detail: Some(Box::new(Detail::Media(MediaDetail {
             player: s.app.clone(),
             artist: s.artist.clone(),
+            album: s.album.clone(),
             status: s.status,
             can_prev: s.caps.prev,
             can_next: s.caps.next,

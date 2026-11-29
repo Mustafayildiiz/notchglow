@@ -25,6 +25,28 @@ pub struct Config {
     pub general: General,
     pub notch: Notch,
     pub media: Media,
+    pub lyrics: Lyrics,
+}
+
+/// Sözlerin varsayılan açılma yeri (M-08). Ayarlar penceresi Faz 2'de.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LyricsPlace {
+    /// Açık notch'un söz görünümü (varsayılan).
+    #[default]
+    Notch,
+    /// Süzülen söz penceresi (M-07).
+    Window,
+    /// Son kullanılan yer.
+    Last,
+}
+
+/// Söz ayarları (M-06..M-08).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lyrics {
+    #[serde(deserialize_with = "lenient")]
+    pub open_in: LyricsPlace,
 }
 
 /// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
@@ -283,6 +305,7 @@ impl Default for Config {
             general: General::default(),
             notch: Notch::default(),
             media: Media::default(),
+            lyrics: Lyrics::default(),
         }
     }
 }
@@ -523,6 +546,27 @@ mod tests {
         cfg.media.glow = false;
         save(&p, &cfg).unwrap();
         assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+    }
+
+    #[test]
+    fn lyrics_place_defaults_to_notch_and_survives_bad_value() {
+        assert_eq!(
+            Lyrics::default().open_in,
+            LyricsPlace::Notch,
+            "M-08 varsayılan"
+        );
+        let d = temp_dir("lyrics");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[lyrics]\nopen_in = \"pencere\"\n").unwrap();
+        let (cfg, out) = load(&p);
+        assert_eq!(out, LoadOutcome::Loaded);
+        assert_eq!(cfg.lyrics.open_in, LyricsPlace::Notch);
+        for place in [LyricsPlace::Window, LyricsPlace::Last] {
+            let mut cfg = Config::default();
+            cfg.lyrics.open_in = place;
+            save(&p, &cfg).unwrap();
+            assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+        }
     }
 
     #[test]

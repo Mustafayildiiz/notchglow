@@ -75,3 +75,31 @@
 - Notch komutu olay yoluna koyar; yalnızca kimliği eşleşen modül uygular.
 
 **Ayar:** `[media] glow` (X-01, varsayılan açık).
+
+## Ek 2 (2026-11-29, adım 5): sözler
+**Sonuç olayı:**
+- Sözler `Present` ile gelmez. Öncelik seçicide ayrı bir öğe olmazlar; medya görünümüne eklenirler.
+- Söz modülü sonucu `Event::Lyrics { track: TrackKey, state: Box<LyricsState> }` ile verir.
+- `LyricsState` şunlardan biridir:
+  - `Loading`
+  - `Synced` (zaman damgalı satırlar)
+  - `Plain` (düz satırlar)
+  - `Instrumental`
+  - `NotFound`
+  - `Failed { retry_in }`
+
+**Şarkı anahtarı:**
+- `TrackKey` medya görünümünden üretilir: etkin oturum, başlık, sanatçı ve albümün FNV-1a özeti.
+- Söz modülü ve notch aynı anahtarı hesaplar. Notch, çalan şarkıyla eşleşmeyen geç sonucu düşürür.
+- Süre anahtara girmez, çünkü SMTC süreyi başlıktan sonra bildirebiliyor.
+
+**Modülün girdisi:**
+- Söz modülü notch'u ya da medya modülünü çağırmaz.
+- Çalan şarkıyı, olay yolunda bütün modüllere dağıtılan medya `Present`/`Withdraw` olaylarından okur.
+- `MediaDetail.album` bu yüzden eklendi.
+
+**Komutlar:** `Command::Lyrics(LyricsCommand)`.
+- `Want(bool)`: sözler ekranda mı. İstek yalnızca o zaman gider (ADR 0013).
+- `Retry`: kullanıcı "Tekrar dene"ye bastı.
+
+**Ayar:** `[lyrics] open_in = "notch" | "window" | "last"` (M-08, varsayılan `notch`).

@@ -164,6 +164,8 @@ pub struct MediaDetail {
     pub player: String,
     /// Sanatçı (ikincil metin "sanatçı · oynatıcı" olarak birleştirilir).
     pub artist: String,
+    /// Albüm adı; boş olabilir (söz eşleşmesi için, ADR 0013).
+    pub album: String,
     pub status: PlayStatus,
     pub can_prev: bool,
     pub can_next: bool,
@@ -188,6 +190,82 @@ pub struct SessionItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Media(MediaCommand),
+    Lyrics(LyricsCommand),
+}
+
+/// Söz komutları (M-06, ADR 0013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsCommand {
+    /// Sözler ekranda mı (notch söz görünümü ya da süzülen pencere). İstek yalnızca
+    /// sözler ekrandayken gider; dinleme geçmişi servise gitmez.
+    Want(bool),
+    /// Kullanıcı "Tekrar dene"ye bastı.
+    Retry,
+}
+
+/// Çalan şarkının kimliği (ADR 0008 eki 2): oturum + başlık + sanatçı + albüm. Söz
+/// modülü ve notch aynı görünümden aynı anahtarı üretir; önceki şarkıya ait geç gelen
+/// söz sonucu böylece düşer. Süre dahil değildir: SMTC süreyi başlıktan sonra
+/// bildirebiliyor, şarkı başına tek istek kuralı bozulmasın.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct TrackKey(pub u64);
+
+impl TrackKey {
+    /// Medya görünümünden (başlık `primary`, etkin oturum, sanatçı, albüm). Başlık boşsa
+    /// ya da görünüm medya değilse `None`.
+    pub fn of_view(view: &ViewState) -> Option<Self> {
+        let m = view.media()?;
+        if view.primary.is_empty() {
+            return None;
+        }
+        let session = m.sessions.iter().find(|s| s.active).map_or(0, |s| s.key);
+        Some(Self::of(session, &view.primary, &m.artist, &m.album))
+    }
+
+    /// Kararlı özet (FNV-1a 64); süreçler ve sürümler arasında aynı kalır.
+    pub fn of(session: u64, title: &str, artist: &str, album: &str) -> Self {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut feed = |bytes: &[u8]| {
+            for b in bytes {
+                h ^= u64::from(*b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+            // Alan ayırıcı: ("ab", "c") ile ("a", "bc") aynı özeti vermesin.
+            h ^= 0xff;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        };
+        feed(&session.to_le_bytes());
+        feed(title.as_bytes());
+        feed(artist.as_bytes());
+        feed(album.as_bytes());
+        Self(h)
+    }
+}
+
+/// Senkron söz satırı: `at` anından itibaren etkin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LyricLine {
+    pub at: Duration,
+    pub text: String,
+}
+
+/// Bir şarkının söz durumu (M-06; Figma 04 "Medya + şarkı sözleri", "söz bulunamadı",
+/// 08 "Söz servisi yanıt vermedi"). Metinler veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LyricsState {
+    /// İstek sürüyor.
+    Loading,
+    /// Zaman damgalı satırlar, zamana göre sıralı.
+    Synced(Arc<[LyricLine]>),
+    /// Yalnızca düz metin var (senkron değil).
+    Plain(Arc<[String]>),
+    Instrumental,
+    NotFound,
+    /// Servis yanıt vermedi. `retry_in`: kendiliğinden yeniden deneme ne kadar sonra
+    /// (yoksa yalnızca "Tekrar dene").
+    Failed {
+        retry_in: Option<Duration>,
+    },
 }
 
 /// Medya komutları (M-02 kontroller, M-04 sarma, M-05 oturum seçimi).
@@ -290,6 +368,43 @@ mod tests {
         };
         assert_ne!(v, other, "kapak tamponu değişti");
         assert_eq!(ViewState::default().media(), None);
+    }
+
+    #[test]
+    fn track_key_is_stable_and_separates_fields() {
+        let a = TrackKey::of(1, "Gece Treni", "Ada Kıyı", "");
+        assert_eq!(a, TrackKey::of(1, "Gece Treni", "Ada Kıyı", ""));
+        assert_ne!(a, TrackKey::of(2, "Gece Treni", "Ada Kıyı", ""));
+        assert_ne!(
+            TrackKey::of(1, "ab", "c", ""),
+            TrackKey::of(1, "a", "bc", "")
+        );
+        // Sabit değer: sürümler arasında değişmemeli (önbellek ve olay eşleşmesi).
+        assert_eq!(TrackKey::of(0, "", "", "").0, 0x7f68_2652_c26b_1bf1);
+
+        let detail = MediaDetail {
+            artist: "Ada Kıyı".into(),
+            sessions: vec![SessionItem {
+                key: 1,
+                app: String::new(),
+                title: String::new(),
+                playing: true,
+                active: true,
+            }],
+            ..MediaDetail::default()
+        };
+        let v = ViewState {
+            primary: "Gece Treni".into(),
+            detail: Some(Box::new(Detail::Media(detail))),
+            ..ViewState::default()
+        };
+        assert_eq!(TrackKey::of_view(&v), Some(a));
+        let untitled = ViewState {
+            primary: String::new(),
+            ..v.clone()
+        };
+        assert_eq!(TrackKey::of_view(&untitled), None);
+        assert_eq!(TrackKey::of_view(&ViewState::default()), None);
     }
 
     #[test]

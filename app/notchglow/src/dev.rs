@@ -103,6 +103,7 @@ pub fn fake_media() -> ViewState {
         detail: Some(Box::new(Detail::Media(MediaDetail {
             player: "Müzik çalar".into(),
             artist: "Ada Kıyı".into(),
+            album: String::new(),
             status: PlayStatus::Playing,
             can_prev: true,
             can_next: true,
