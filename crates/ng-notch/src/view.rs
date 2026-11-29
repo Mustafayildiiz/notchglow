@@ -15,16 +15,17 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Instant;
 
-use ng_core::{ModuleId, ViewState, Waker};
+use ng_core::{ImageHandle, ModuleId, ViewState, Waker};
 use ng_platform::event_loop::HwndWaker;
 use ng_platform::geom::RectPx;
 use ng_platform::monitor::MonitorInfo;
 use ng_platform::window::{PopupWindow, WindowMsg};
 use ng_render::backdrop::{Backdrop, WinrtCompositor};
-use ng_render::{Align, Gpu, Radii, RectDip, ShapeDip, ShapeMotion, Surface, TextStyle};
+use ng_render::{Gpu, Image, Radii, RectDip, ShapeDip, ShapeMotion, Surface};
 use ng_theme::{Color, Look, tokens};
 
 use crate::layout::{Layout, spring};
+use crate::paint::{self, Texts, Ui};
 use crate::state::{Machine, Phase, SpringKind, Triggers};
 
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
@@ -38,6 +39,8 @@ const RIM_STOPS: [(f32, Color); 3] = [
     (0.45, Color::rgba(1.0, 1.0, 1.0, 0.05)),
     (1.0, Color::rgba(1.0, 1.0, 1.0, 0.25)),
 ];
+/// X-01 parıltısı: Figma 02 "parıltı açık" 22 px bulanık.
+const GLOW_RADIUS: f32 = 22.0;
 /// Figma kapalı notch DROP_SHADOW: yarıçap 24, y +8 (efekt değeri).
 const SHADOW_RADIUS: f32 = 24.0;
 const SHADOW_OFFSET_Y: f32 = 8.0;
@@ -67,6 +70,8 @@ pub(crate) struct ViewGfx {
 pub(crate) struct Style {
     pub look: Look,
     pub glass_on: bool,
+    /// X-01 parıltısı açık (`[media] glow`).
+    pub glow: bool,
 }
 
 impl Style {
@@ -113,8 +118,19 @@ pub(crate) struct View {
     /// Kısa genişleme kuyruğu ve gösterilen öğe (N-04).
     pub pulses: VecDeque<(ModuleId, ViewState)>,
     pub pulse: Option<(ModuleId, ViewState)>,
-    /// Bölgenin şu an uyduğu durum (spike 03: büyürken hemen, küçülürken yerleşince).
-    region_phase: Phase,
+    /// Açık paneldeki etkileşim (hover öğesi, seçici, sürükleme).
+    pub ui: Ui,
+    /// Ses dalgasının kısa oynama süresi sürüyor (çalma başladı, şarkı değişti, fare geldi).
+    pub wave_burst: bool,
+    /// GPU'ya yüklenmiş kapak; aynı tampon gelirse yeniden yüklenmez (ADR 0008).
+    cover: Option<(ImageHandle, Image)>,
+    /// Son uygulanan süsler (`None`: henüz uygulanmadı). Aynıysa yeniden kurulmaz: dalga
+    /// her yeniden çizimde (süre etiketi, hover) baştan başlamasın, ilerleme akmaya devam etsin.
+    wave_applied: Option<Option<ng_render::WaveSpec>>,
+    progress_applied: Option<Option<paint::ProgressKey>>,
+    /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
+    /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
+    region: ShapeDip,
     /// Cam teması (`effect/blur > 0`): gövde camda saydamdır.
     glass_theme: bool,
     /// Pencereler görünür.
@@ -127,10 +143,6 @@ pub(crate) struct View {
     pub strip: PopupWindow,
     pub effect_window: PopupWindow,
     pub window: PopupWindow,
-}
-
-fn area(s: ShapeDip) -> f32 {
-    s.rect.w * s.rect.h
 }
 
 impl View {
@@ -204,7 +216,12 @@ impl View {
             fills_monitor: false,
             pulses: VecDeque::new(),
             pulse: None,
-            region_phase: Phase::Closed,
+            ui: Ui::default(),
+            wave_burst: false,
+            cover: None,
+            wave_applied: None,
+            progress_applied: None,
+            region: closed,
             glass_theme,
             shown: false,
             hiding: false,
@@ -222,6 +239,9 @@ impl View {
 
     pub fn build_gfx(&mut self, gpu: &Rc<Gpu>) -> ng_render::Result<()> {
         self.gfx = None;
+        self.cover = None;
+        self.wave_applied = None;
+        self.progress_applied = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
         let surface = Surface::new(
@@ -347,13 +367,14 @@ impl View {
         to: Phase,
         kind: SpringKind,
         style: Style,
+        glow: Option<Color>,
     ) -> ng_render::Result<std::time::Duration> {
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
-        if area(target) > area(self.layout.shape(self.region_phase)) {
+        if grows(target, self.region) {
             self.window
                 .set_region(target.region(Layout::margin(to), scale));
-            self.region_phase = to;
+            self.region = target;
         }
         self.motion
             .retarget_with(spring(kind), target, Instant::now());
@@ -373,8 +394,10 @@ impl View {
             p.grain(open, grain);
             p.fill_shape(open, scrim);
         })?;
+        // Süsler (dalga, ilerleme) yay boyunca gizli; yerleşince yeniden kurulur.
+        g.surface.set_decor_opacity(0.0)?;
         // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
-        paint_effects(&mut g.effects, look, target)?;
+        paint_effects(&mut g.effects, look, target, glow)?;
         let s = settle.as_secs_f64();
         let (delay, dur) = (s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START));
         g.effects.fade_in(delay, dur)?;
@@ -393,37 +416,91 @@ impl View {
     }
 
     /// Yerleşmiş durumu çizer: Figma "Kabuk" katman sırası (yüzey dolgusu + gren + kenar →
-    /// metin perdesi → kenar ışığı), içerik, sabit clip, gölge, dar bölge.
-    pub fn settle(&mut self, style: Style, content: Option<&ViewState>) -> ng_render::Result<()> {
+    /// metin perdesi → kenar ışığı), içerik ve süsler, sabit clip, gölge ve parıltı, dar
+    /// bölge.
+    pub fn settle(
+        &mut self,
+        style: Style,
+        content: Option<&ViewState>,
+        texts: &Texts,
+    ) -> ng_render::Result<()> {
         self.animating = false;
+        let phase = self.machine.phase();
+        let shape = self.layout.shape(phase);
+        let look = style.look;
+        self.redraw(style, content, texts)?;
+        let Some(g) = self.gfx.as_mut() else {
+            return Err(ng_render::RenderError::new("gpu_unavailable", 0));
+        };
+        g.surface.set_clip(shape)?;
+        g.surface.set_opacity(1.0)?;
+        g.effects.set_opacity(1.0)?;
+        let glow = paint::glow(look, content, style.glow);
+        paint_effects(&mut g.effects, look, shape, glow)?;
+        if let Some(b) = &self.backdrop {
+            b.set_shape(shape)?;
+        }
+        self.window
+            .set_region(shape.region(Layout::margin(phase), self.layout.scale));
+        self.region = shape;
+        Ok(())
+    }
+
+    /// Yalnızca içeriği ve süsleri yeniden çizer (clip, gölge, bölge değişmez): hover
+    /// vurgusu, sürükleme, süre etiketi, yeni veri.
+    pub fn redraw(
+        &mut self,
+        style: Style,
+        content: Option<&ViewState>,
+        texts: &Texts,
+    ) -> ng_render::Result<()> {
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
         let has_backdrop = self.glass_theme;
         let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
         let scrim = tokens::color::TEXT_SCRIM.at(look);
-        let pad = tokens::shape::PAD_X.at(look);
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
+        };
+        // Kapak: tampon değiştiyse yüklenir (UI iş parçacığı yalnızca yükler; ADR 0008).
+        match content.and_then(|c| c.image.as_ref()) {
+            Some(h) if self.cover.as_ref().is_none_or(|(k, _)| k != h) => {
+                self.cover = None;
+                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
+                self.cover = Some((h.clone(), img));
+            }
+            Some(_) => {}
+            None => self.cover = None,
+        }
+        let ctx = paint::Ctx {
+            look,
+            phase,
+            shape,
+            content,
+            cover: self.cover.as_ref().map(|(_, i)| i),
+            ui: self.ui,
+            texts,
+            now: Instant::now(),
+            wave_live: self.wave_burst || phase == Phase::Open,
         };
         g.surface.draw(|p| {
             p.fill_shape(shape, fill);
             p.grain(shape, grain);
             p.fill_shape(shape, scrim);
-            if let Some(v) = content {
-                paint_content(p, phase, shape, pad, look, v);
-            }
+            paint::content(p, &ctx);
         })?;
-        g.surface.set_clip(shape)?;
-        g.surface.set_opacity(1.0)?;
-        g.effects.set_opacity(1.0)?;
-        paint_effects(&mut g.effects, look, shape)?;
-        if let Some(b) = &self.backdrop {
-            b.set_shape(shape)?;
+        let (wave, progress) = paint::decor(&ctx);
+        if self.wave_applied != Some(wave) {
+            g.surface.set_wave(wave)?;
+            self.wave_applied = Some(wave);
         }
-        self.window
-            .set_region(shape.region(Layout::margin(phase), self.layout.scale));
-        self.region_phase = phase;
+        let key = progress.map(|(_, k)| k);
+        if self.progress_applied != Some(key) {
+            g.surface.set_progress(progress.map(|(s, _)| s))?;
+            self.progress_applied = Some(key);
+        }
+        g.surface.set_decor_opacity(1.0)?;
         Ok(())
     }
 
@@ -453,67 +530,56 @@ impl View {
 
 /// Efekt penceresine gölgeyi çizer. Gölge saydam dolgunun arkasında görünmez (Figma
 /// varsayılanı), bu yüzden şeklin içi kesilir.
-fn paint_effects(effects: &mut Surface, look: Look, shape: ShapeDip) -> ng_render::Result<()> {
+fn paint_effects(
+    effects: &mut Surface,
+    look: Look,
+    shape: ShapeDip,
+    glow: Option<Color>,
+) -> ng_render::Result<()> {
     let on = tokens::fx::SHADOW.at(look);
     let color = tokens::color::SHADOW.at(look);
     effects.draw(|p| {
-        if !on {
+        if !on && glow.is_none() {
             return;
         }
         // Notch penceresi koordinatlarından efekt penceresine: x + pay.
         let mut fx = shape;
         fx.rect.x += EFFECT_PAD;
-        p.drop_shadow(fx, color, SHADOW_RADIUS, SHADOW_OFFSET_Y);
+        if on {
+            p.drop_shadow(fx, color, SHADOW_RADIUS, SHADOW_OFFSET_Y);
+        }
+        // X-01: albüm renginde yumuşak parıltı (Figma 02/04 "parıltı açık").
+        if let Some(c) = glow {
+            p.glow(fx, c, GLOW_RADIUS);
+        }
         p.cut_out(fx);
     })
 }
 
-/// Adım 3 içeriği: kısa genişlemede ana metin; açık panelde ana ve ikincil metin. Kapak,
-/// ses dalgası ve ilerleme adım 4'te (medya) gelir.
-fn paint_content(
-    p: &mut ng_render::Painter<'_>,
-    phase: Phase,
-    shape: ShapeDip,
-    pad: f32,
-    look: Look,
-    v: &ViewState,
-) {
-    let primary = tokens::color::TEXT_PRIMARY.at(look);
-    let secondary = tokens::color::TEXT_SECONDARY.at(look);
-    let r = shape.rect;
-    match phase {
-        Phase::Short => p.text(
-            &v.primary,
-            RectDip::new(r.x + pad, r.y, r.w - 2.0 * pad, r.h),
-            TextStyle {
-                size: tokens::r#type::TYPE_13,
-                weight: 600,
-                color: primary,
-                align: Align::Center,
-            },
-        ),
-        Phase::Open => {
-            p.text(
-                &v.primary,
-                RectDip::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, 22.0),
-                TextStyle {
-                    size: tokens::r#type::TYPE_15,
-                    weight: 600,
-                    color: primary,
-                    align: Align::Start,
-                },
-            );
-            p.text(
-                &v.secondary,
-                RectDip::new(r.x + pad, r.y + pad + 22.0, r.w - 2.0 * pad, 20.0),
-                TextStyle {
-                    size: tokens::r#type::TYPE_13,
-                    weight: 400,
-                    color: secondary,
-                    align: Align::Start,
-                },
-            );
+/// Hedef şekil uygulanan bölgenin dışına taşıyor mu (bölge hemen genişlemeli).
+fn grows(target: ShapeDip, region: ShapeDip) -> bool {
+    let (t, r) = (target.rect, region.rect);
+    t.x < r.x || t.y < r.y || t.right() > r.right() || t.bottom() > r.bottom()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(w: f32, h: f32) -> ShapeDip {
+        ShapeDip {
+            rect: RectDip::new((436.0 - w) / 2.0, 14.0, w, h),
+            radii: Radii::new(10.0, 10.0),
         }
-        Phase::Closed | Phase::Hover => {}
+    }
+
+    #[test]
+    fn region_grows_with_open_height_not_phase() {
+        // Seçici açılınca durum Open kalır ama şekil 224 → 368 büyür: bölge hemen genişler.
+        assert!(grows(s(420.0, 368.0), s(420.0, 224.0)));
+        // Küçülürken bölge yerleşince daralır (animasyon başında değil).
+        assert!(!grows(s(420.0, 224.0), s(420.0, 368.0)));
+        assert!(grows(s(420.0, 168.0), s(190.0, 34.0)));
+        assert!(!grows(s(190.0, 34.0), s(190.0, 34.0)));
     }
 }

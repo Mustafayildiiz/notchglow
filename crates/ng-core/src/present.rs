@@ -122,11 +122,84 @@ pub struct ViewState {
     /// İkincil metin (ör. sanatçı).
     pub secondary: String,
     pub progress: Option<Progress>,
-    /// Vurgu rengi (doğrusal RGBA 0–1), ör. X-01 albüm rengi.
+    /// Vurgu rengi (sRGB RGBA 0–1, `ng_theme::Color` ile aynı uzay), ör. X-01 albüm rengi.
     pub accent: Option<[f32; 4]>,
     pub image: Option<ImageHandle>,
     /// Öğe canlı mı (ör. medya çalıyor): süs animasyonları yalnızca o zaman oynar (M-03).
     pub live: bool,
+    /// Modüle özgü ayrıntı (açık panel için). Kutulanır: kapalı hap için gerekmez.
+    pub detail: Option<Box<Detail>>,
+}
+
+impl ViewState {
+    /// Medya ayrıntısı varsa.
+    pub fn media(&self) -> Option<&MediaDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Media(m)) => Some(m),
+            None => None,
+        }
+    }
+}
+
+/// Açık panelin modüle özgü verisi (ADR 0008 eki). Genel alanlar (`primary`, kapak,
+/// ilerleme) [`ViewState`]'te kalır; burada yalnızca tek modülün panelinin istedikleri var.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Detail {
+    Media(MediaDetail),
+}
+
+/// Oynatma durumu (SMTC `PlaybackStatus`'un notch'un ilgilendiği kısmı).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayStatus {
+    Playing,
+    Paused,
+    #[default]
+    Stopped,
+}
+
+/// Medya paneli (Figma 04 "Medya — varsayılan" ve "oynatıcı seçici"; M-02, M-04, M-05).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MediaDetail {
+    /// Oynatıcının görünen adı (ör. "Spotify"). Veridir, log'a yazılmaz.
+    pub player: String,
+    /// Sanatçı (ikincil metin "sanatçı · oynatıcı" olarak birleştirilir).
+    pub artist: String,
+    pub status: PlayStatus,
+    pub can_prev: bool,
+    pub can_next: bool,
+    pub can_toggle: bool,
+    pub can_seek: bool,
+    /// Bütün oturumlar (M-05 seçici); gösterilen oturum `active`.
+    pub sessions: Vec<SessionItem>,
+}
+
+/// Oynatıcı seçicideki bir satır. `key` modülün oturuma verdiği kimliktir; uygulama
+/// kimliğinden türetilmez (aynı tarayıcının sekmeleri aynı kimliği paylaşır).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionItem {
+    pub key: u64,
+    pub app: String,
+    pub title: String,
+    pub playing: bool,
+    pub active: bool,
+}
+
+/// Notch'tan modüle giden komut (ADR 0008: komutlar da olaydır, notch modülü çağırmaz).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Media(MediaCommand),
+}
+
+/// Medya komutları (M-02 kontroller, M-04 sarma, M-05 oturum seçimi).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaCommand {
+    TogglePlay,
+    Next,
+    Previous,
+    /// Mutlak konuma sar.
+    Seek(Duration),
+    /// Seçicide [`SessionItem::key`] ile seçilen oturumu göster.
+    Select(u64),
 }
 
 #[cfg(test)]
@@ -182,6 +255,41 @@ mod tests {
             a, b,
             "aynı içerik ama farklı tampon: yeniden yükleme gerekir"
         );
+    }
+
+    #[test]
+    fn media_detail_compares_by_value_and_cover_by_identity() {
+        let px: Arc<[u8]> = Arc::from(vec![0u8; 4]);
+        let cover = |p: &Arc<[u8]>| ImageHandle {
+            width: 1,
+            height: 1,
+            pixels: Arc::clone(p),
+        };
+        let detail = MediaDetail {
+            player: "Oynatıcı".into(),
+            status: PlayStatus::Playing,
+            sessions: vec![SessionItem {
+                key: 1,
+                app: "Oynatıcı".into(),
+                title: "Şarkı".into(),
+                playing: true,
+                active: true,
+            }],
+            ..MediaDetail::default()
+        };
+        let v = ViewState {
+            image: Some(cover(&px)),
+            detail: Some(Box::new(Detail::Media(detail.clone()))),
+            ..ViewState::default()
+        };
+        assert_eq!(v, v.clone());
+        assert_eq!(v.media(), Some(&detail));
+        let other = ViewState {
+            image: Some(cover(&Arc::from(vec![0u8; 4]))),
+            ..v.clone()
+        };
+        assert_ne!(v, other, "kapak tamponu değişti");
+        assert_eq!(ViewState::default().media(), None);
     }
 
     #[test]

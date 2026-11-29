@@ -24,6 +24,35 @@ pub struct Config {
     pub schema_version: u32,
     pub general: General,
     pub notch: Notch,
+    pub media: Media,
+}
+
+/// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
+///
+/// Varsayılanı `true` olan alan [`lenient`] ile okunamaz (bkz. [`Triggers`]); elle okunur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Media {
+    /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
+    pub glow: bool,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self { glow: true }
+    }
+}
+
+impl<'de> Deserialize<'de> for Media {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        Ok(Self {
+            glow: v
+                .get("glow")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.glow),
+        })
+    }
 }
 
 /// Bir alanı hoşgörüyle okur: değer TOML olarak geçerli ama türe uymuyorsa (ör.
@@ -253,6 +282,7 @@ impl Default for Config {
             schema_version: SCHEMA_VERSION,
             general: General::default(),
             notch: Notch::default(),
+            media: Media::default(),
         }
     }
 }
@@ -472,6 +502,21 @@ mod tests {
                 Pomodoro
             ]
         );
+    }
+
+    #[test]
+    fn media_glow_defaults_on_and_survives_bad_value() {
+        assert!(Media::default().glow, "X-01 varsayılan açık");
+        let d = temp_dir("media");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[media]\nglow = \"evet\"\n").unwrap();
+        let (cfg, out) = load(&p);
+        assert_eq!(out, LoadOutcome::Loaded);
+        assert!(cfg.media.glow, "bozuk değer varsayılana düşer");
+        let mut cfg = Config::default();
+        cfg.media.glow = false;
+        save(&p, &cfg).unwrap();
+        assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
     }
 
     #[test]

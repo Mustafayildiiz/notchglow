@@ -323,11 +323,30 @@ pub struct Foreground {
     /// Örtme kararında yok sayılmalı: masaüstü, görev çubuğu, bu süreç, küçültülmüş,
     /// görünmez veya gizlenmiş (cloaked).
     pub ignorable: bool,
+    /// Geçici kabuk penceresi (Alt+Tab, Başlat/arama, bildirim merkezi): kısa süre öne
+    /// geçer, sonra önceki pencere döner. Örtme kararı değiştirilmez; yoksa Akıllı modda
+    /// notch Alt+Tab sırasında belirip kaybolur (kullanıcı denemesi 2026-11-29).
+    pub transient: bool,
     /// Başlık çubuğu var (`WS_CAPTION`). Görev çubuğu olmayan monitörde ekranı kaplayan
     /// (maximized) pencere monitöre eşit olur; tam ekranı ondan ayıran budur (N-07,
     /// ADR 0011). Tarayıcı, maximized durumdan tam ekrana geçince `IsZoomed`'u korur, bu
     /// yüzeden o bayrak kullanılmaz (kullanıcı denemesi 2026-11-28).
     pub caption: bool,
+}
+
+/// Geçici kabuk pencerelerinin sınıfları (Windows 11 Alt+Tab `XamlExplorerHostIslandWindow`,
+/// eski Alt+Tab `MultitaskingViewFrame`, Başlat/arama/bildirim `Windows.UI.Core.CoreWindow`).
+const TRANSIENT_CLASSES: [&str; 5] = [
+    "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
+    "TaskSwitcherWnd",
+    "ForegroundStaging",
+    "Windows.UI.Core.CoreWindow",
+];
+
+/// Sınıf adı geçici bir kabuk penceresi mi.
+pub fn is_transient(class: &str) -> bool {
+    TRANSIENT_CLASSES.contains(&class)
 }
 
 const SHELL_CLASSES: [&str; 4] = [
@@ -374,6 +393,7 @@ pub fn foreground() -> Option<Foreground> {
             hwnd: Hwnd::from_raw(hwnd.0 as isize),
             rect: RectPx::new(r.left, r.top, r.right, r.bottom),
             ignorable,
+            transient: is_transient(&class),
             caption: GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0,
         })
     }
@@ -383,6 +403,17 @@ pub fn foreground() -> Option<Foreground> {
 mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::OBJID_CARET;
+
+    #[test]
+    fn transient_shell_windows() {
+        assert!(
+            is_transient("XamlExplorerHostIslandWindow"),
+            "Win11 Alt+Tab"
+        );
+        assert!(is_transient("Windows.UI.Core.CoreWindow"), "Başlat / arama");
+        assert!(!is_transient("Chrome_WidgetWin_1"));
+        assert!(!is_transient("Progman"));
+    }
 
     #[test]
     fn classify_filters_location_events() {

@@ -13,17 +13,21 @@
 //! sahibi olan durumdan yeniden kurulur.
 
 pub mod backdrop;
+pub mod decor;
 pub mod error;
 pub mod geom;
 pub mod gpu;
+pub mod icon;
 pub mod image;
 pub mod motion;
 pub mod painter;
 pub mod surface;
 
+pub use decor::{ProgressSpec, WaveSpec};
 pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
+pub use icon::Icon;
 pub use motion::ShapeMotion;
 pub use painter::{Align, Image, Painter, TextStyle};
 pub use surface::Surface;
@@ -40,6 +44,77 @@ mod tests {
         gpu.commit().expect("boş commit");
         gpu.simulate_device_lost();
         assert!(gpu.check().unwrap_err().is_device_lost());
+    }
+
+    /// Figma'dan dışa aktarılan bütün SVG'ler D2D SVG belgesine ayrıştırılıp çizilir
+    /// (ADR 0012 uyumluluk denetimi).
+    #[test]
+    #[ignore = "masaüstü oturumu ve DComp hedefi gerekir"]
+    fn every_icon_draws() {
+        use ng_platform::geom::RectPx;
+        use ng_platform::window::PopupWindow;
+        use ng_theme::Color;
+        let win = PopupWindow::new(
+            "NgIconTest",
+            RectPx::new(-3000, -3000, -2600, -2800),
+            |_| {},
+        )
+        .expect("pencere");
+        let gpu = Gpu::new().expect("gpu");
+        let mut s = Surface::new(&gpu, win.hwnd(), (400, 40), 144).expect("yüzey");
+        for c in [
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            Color::rgba(1.0, 1.0, 1.0, 0.4),
+        ] {
+            s.draw(|p| {
+                for (i, icon) in Icon::ALL.iter().enumerate() {
+                    p.icon(*icon, RectDip::new(i as f32 * 22.0, 2.0, 20.0, 20.0), c);
+                }
+            })
+            .expect("bütün ikonlar çizilmeli");
+        }
+    }
+
+    /// Ses dalgası ve ilerleme süsleri kurulur, değiştirilir ve kaldırılır (M-03, M-04).
+    #[test]
+    #[ignore = "masaüstü oturumu ve DComp hedefi gerekir"]
+    fn decor_builds_and_rebuilds() {
+        use ng_platform::geom::RectPx;
+        use ng_platform::window::PopupWindow;
+        use ng_theme::Color;
+        let win = PopupWindow::new(
+            "NgDecorTest",
+            RectPx::new(-3000, -3000, -2400, -2600),
+            |_| {},
+        )
+        .expect("pencere");
+        let gpu = Gpu::new().expect("gpu");
+        let mut s = Surface::new(&gpu, win.hwnd(), (600, 400), 144).expect("yüzey");
+        let color = Color::rgba(0.48, 0.72, 1.0, 1.0);
+        for live in [true, false, true] {
+            s.set_wave(Some(WaveSpec {
+                rect: RectDip::new(350.0, 77.0, 30.0, 22.0),
+                color,
+                live,
+            }))
+            .expect("dalga");
+            gpu.commit().expect("commit");
+        }
+        for (per_sec, knob) in [(0.004, None), (0.0, Some(12.0)), (0.01, Some(12.0))] {
+            s.set_progress(Some(ProgressSpec {
+                track: RectDip::new(51.0, 140.0, 314.0, 4.0),
+                color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+                ratio: 0.6,
+                per_sec,
+                knob: knob.map(|d| (d, Color::rgba(1.0, 1.0, 1.0, 1.0))),
+            }))
+            .expect("ilerleme");
+            gpu.commit().expect("commit");
+        }
+        s.set_decor_opacity(0.0).expect("opaklık");
+        s.set_wave(None).expect("dalga kaldır");
+        s.set_progress(None).expect("ilerleme kaldır");
+        gpu.commit().expect("commit");
     }
 
     /// Pencere + DComp hedefi + çizim. Yerelde: `cargo test -p ng-render -- --ignored`.

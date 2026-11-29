@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::module::ModuleId;
-use crate::present::{PriorityClass, ViewState};
+use crate::present::{Command, PriorityClass, ViewState};
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -44,6 +44,9 @@ pub enum Event {
         module: ModuleId,
         view: Box<ViewState>,
     },
+    /// Notch'tan modüle komut (ADR 0008: ters yön de olaydır; ör. oynat/duraklat, sarma).
+    /// Yalnızca `module` kimlikli modül uygular.
+    Command { module: ModuleId, command: Command },
     /// Uygulama kapanıyor.
     Shutdown,
 }

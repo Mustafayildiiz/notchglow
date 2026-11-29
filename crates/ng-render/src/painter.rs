@@ -86,6 +86,7 @@ pub struct Painter<'a> {
     pub(crate) brush: &'a ID2D1SolidColorBrush,
     pub(crate) dwrite: &'a IDWriteFactory,
     pub(crate) grain: &'a ID2D1Bitmap1,
+    pub(crate) svg: &'a crate::icon::SvgCache,
     pub(crate) err: Option<RenderError>,
 }
 
@@ -428,6 +429,35 @@ impl Painter<'_> {
                 self.fill_with(s, &b);
             }
             Err(err) => self.record(Err(err)),
+        }
+    }
+
+    /// Çizgi ikonu (Figma `İkon/*`, 20×20 ızgara) dikdörtgene gerilerek çizilir.
+    pub fn icon(&mut self, icon: crate::icon::Icon, rect: RectDip, color: Color) {
+        if self.err.is_some() || color.a <= 0.0 || rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        let (ctx5, doc) = match self.svg.get(icon, color) {
+            Ok(v) => v,
+            Err(err) => return self.record(Err(err)),
+        };
+        let grid = crate::icon::GRID;
+        let m = Matrix3x2 {
+            M11: rect.w / grid,
+            M12: 0.0,
+            M21: 0.0,
+            M22: rect.h / grid,
+            M31: rect.x,
+            M32: rect.y,
+        };
+        let mut old = Matrix3x2::default();
+        // SAFETY: BeginDraw/EndDraw arasında; dönüşüm çizimden sonra geri yüklenir. D2D
+        // satır vektörü kullanır: önce ikon ölçeği, sonra mevcut dönüşüm.
+        unsafe {
+            self.ctx.GetTransform(&mut old);
+            self.ctx.SetTransform(&(m * old));
+            ctx5.DrawSvgDocument(&doc);
+            self.ctx.SetTransform(&old);
         }
     }
 

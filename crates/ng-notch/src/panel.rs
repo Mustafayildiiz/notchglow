@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: MIT
+//! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır:
+//! - 02 "Medya çalıyor" (`24:148`): kapalı hap 190×34
+//! - hover önizlemesi (`24:551`): 206×38
+//! - 04 "Medya — varsayılan" (`44:666`): 420×224
+//! - 04 "oynatıcı seçici" (`44:1138`): 420×368
+//! - 04 "ilerleme sürükleniyor" (`44:1018`)
+//! - 08 "Medya yok": 420×168
+//!
+//! Bütün dikdörtgenler şeklin sol üst köşesine göredir (DIP); çizim ve isabet aynı
+//! fonksiyonları kullanır. Saf kod: test edilir.
+
+use ng_render::RectDip;
+
+/// Açık panel yükseklikleri.
+pub const OPEN_EMPTY_H: f32 = 168.0;
+pub const OPEN_MEDIA_H: f32 = 224.0;
+/// Seçicide en fazla bu kadar satır (Figma'da 3; daha fazlası gösterilmez).
+pub const MAX_ROWS: usize = 3;
+/// Seçici açıkken en büyük panel yüksekliği (pencere buna göre ölçülür).
+pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + 16.0;
+
+/// Modül sekmeleri: x 40'tan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri").
+pub const TAB_COUNT: usize = 9;
+const TAB_X: f32 = 40.0;
+const TAB_Y: f32 = 16.0;
+const TAB_W: f32 = 36.0;
+const TAB_H: f32 = 28.0;
+const TAB_STEP: f32 = 38.0;
+
+const LIST_Y: f32 = 220.0;
+const ROW_STEP: f32 = 42.0;
+
+/// Panelde fare neyin üstünde.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Hit {
+    #[default]
+    None,
+    Tab(usize),
+    Prev,
+    Toggle,
+    Next,
+    Lyrics,
+    Chip,
+    /// İlerleme çubuğu; oran 0–1.
+    Progress(f32),
+    /// Seçici satırı (sıra).
+    Row(usize),
+}
+
+impl Hit {
+    /// Aynı öğe mi (ilerlemede oran farkı önemsiz).
+    pub fn same_target(self, other: Hit) -> bool {
+        match (self, other) {
+            (Hit::Progress(_), Hit::Progress(_)) => true,
+            (a, b) => a == b,
+        }
+    }
+}
+
+fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
+    RectDip::new(x, y, w, h)
+}
+
+// ---- Kapalı (190×34) ve hover (206×38) ----
+
+pub fn closed_cover() -> RectDip {
+    r(14.0, 6.0, 22.0, 22.0)
+}
+pub fn closed_wave() -> RectDip {
+    r(146.0, 10.0, 30.0, 14.0)
+}
+pub fn hover_cover() -> RectDip {
+    r(16.0, 8.0, 22.0, 22.0)
+}
+pub fn hover_wave() -> RectDip {
+    r(160.0, 12.0, 30.0, 14.0)
+}
+pub fn hover_title() -> RectDip {
+    r(46.0, 0.0, 106.0, 38.0)
+}
+
+// ---- Açık panel ----
+
+pub fn tab(i: usize) -> RectDip {
+    r(TAB_X + TAB_STEP * i as f32, TAB_Y, TAB_W, TAB_H)
+}
+pub fn tab_icon(i: usize) -> RectDip {
+    let t = tab(i);
+    r(t.x + 10.0, t.y + 6.0, 16.0, 16.0)
+}
+pub fn cover() -> RectDip {
+    r(20.0, 56.0, 64.0, 64.0)
+}
+pub fn title() -> RectDip {
+    r(98.0, 69.0, 258.0, 20.0)
+}
+pub fn subtitle() -> RectDip {
+    r(98.0, 91.0, 258.0, 16.0)
+}
+pub fn wave() -> RectDip {
+    r(370.0, 77.0, 30.0, 22.0)
+}
+pub fn time_left() -> RectDip {
+    r(20.0, 135.0, 30.0, 14.0)
+}
+pub fn time_right() -> RectDip {
+    r(360.0, 135.0, 40.0, 14.0)
+}
+/// İlerleme izi (dinlenme: 4 yüksek).
+pub fn track() -> RectDip {
+    r(51.0, 140.0, 314.0, 4.0)
+}
+/// İlerleme izi (hover/sürükleme: 6 yüksek, Figma `44:1018`).
+pub fn track_active() -> RectDip {
+    r(55.0, 139.0, 310.0, 6.0)
+}
+/// İlerleme isabet alanı: izin çevresindeki satır.
+fn progress_hit() -> RectDip {
+    r(45.0, 128.0, 326.0, 28.0)
+}
+/// Sürükleme düğmesi (24,8×16) ve zaman balonu (37×18, düğmenin üstünde).
+pub const KNOB: (f32, f32) = (24.8, 16.0);
+pub const BUBBLE: (f32, f32) = (37.0, 18.0);
+
+pub fn chip() -> RectDip {
+    r(20.0, 172.0, 127.0, 28.0)
+}
+pub fn chip_tile() -> RectDip {
+    r(28.0, 176.0, 20.0, 20.0)
+}
+pub fn chip_text() -> RectDip {
+    r(54.0, 178.0, 65.0, 16.0)
+}
+pub fn chip_arrow() -> RectDip {
+    r(125.0, 179.0, 14.0, 14.0)
+}
+pub fn prev() -> RectDip {
+    r(197.5, 170.0, 32.0, 32.0)
+}
+pub fn toggle() -> RectDip {
+    r(235.5, 164.0, 44.0, 44.0)
+}
+pub fn next() -> RectDip {
+    r(285.5, 170.0, 32.0, 32.0)
+}
+pub fn lyrics() -> RectDip {
+    r(368.0, 170.0, 32.0, 32.0)
+}
+/// Düğmenin içindeki ikon (32'lik düğmede 20, 44'lükte 24; ortalı).
+pub fn icon_in(b: RectDip) -> RectDip {
+    let s = if b.w > 40.0 { 24.0 } else { 20.0 };
+    r(b.x + (b.w - s) / 2.0, b.y + (b.h - s) / 2.0, s, s)
+}
+
+// ---- Oynatıcı seçici ----
+
+pub fn list(rows: usize) -> RectDip {
+    r(
+        20.0,
+        LIST_Y,
+        380.0,
+        6.0 + ROW_STEP * rows.min(MAX_ROWS) as f32,
+    )
+}
+pub fn row(i: usize) -> RectDip {
+    r(24.0, LIST_Y + 4.0 + ROW_STEP * i as f32, 372.0, 40.0)
+}
+pub fn row_icon(i: usize) -> RectDip {
+    let b = row(i);
+    r(36.0, b.y + 10.0, 20.0, 20.0)
+}
+pub fn row_title(i: usize) -> RectDip {
+    let b = row(i);
+    r(68.0, b.y + 3.0, 275.0, 18.0)
+}
+pub fn row_sub(i: usize) -> RectDip {
+    let b = row(i);
+    r(68.0, b.y + 21.0, 275.0, 16.0)
+}
+pub fn row_right(i: usize) -> RectDip {
+    let b = row(i);
+    r(343.0, b.y + 12.0, 41.0, 16.0)
+}
+
+/// Açık panelin yüksekliği: medya yoksa boş durum, seçici açıksa satır sayısına göre.
+pub fn open_height(has_media: bool, selector_rows: Option<usize>) -> f32 {
+    match (has_media, selector_rows) {
+        (false, _) => OPEN_EMPTY_H,
+        (true, None) => OPEN_MEDIA_H,
+        (true, Some(n)) => {
+            let n = n.clamp(1, MAX_ROWS);
+            LIST_Y + 6.0 + ROW_STEP * n as f32 + 16.0
+        }
+    }
+}
+
+// ---- Boş durum (Figma 08) ----
+
+pub fn empty_icon() -> RectDip {
+    r(196.0, 62.0, 28.0, 28.0)
+}
+pub fn empty_title() -> RectDip {
+    r(20.0, 98.0, 380.0, 20.0)
+}
+pub fn empty_body() -> RectDip {
+    r(20.0, 126.0, 380.0, 16.0)
+}
+
+/// İsabet testi (şeklin sol üstüne göre DIP). `media` yoksa yalnızca sekmeler; seçici
+/// açıksa satırlar da.
+pub fn hit_test(x: f32, y: f32, media: bool, selector_rows: Option<usize>) -> Hit {
+    let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    if let Some(i) = (0..TAB_COUNT).find(|&i| inside(tab(i))) {
+        return Hit::Tab(i);
+    }
+    if !media {
+        return Hit::None;
+    }
+    if inside(progress_hit()) {
+        let t = track();
+        return Hit::Progress(((x - t.x) / t.w).clamp(0.0, 1.0));
+    }
+    for (b, h) in [
+        (prev(), Hit::Prev),
+        (toggle(), Hit::Toggle),
+        (next(), Hit::Next),
+        (lyrics(), Hit::Lyrics),
+        (chip(), Hit::Chip),
+    ] {
+        if inside(b) {
+            return h;
+        }
+    }
+    if let Some(n) = selector_rows
+        && let Some(i) = (0..n.min(MAX_ROWS)).find(|&i| inside(row(i)))
+    {
+        return Hit::Row(i);
+    }
+    Hit::None
+}
+
+/// Süre biçimi: `m:ss`, bir saati aşarsa `s:mm:ss`.
+pub fn clock(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn center(b: RectDip) -> (f32, f32) {
+        (b.x + b.w / 2.0, b.y + b.h / 2.0)
+    }
+
+    #[test]
+    fn buttons_hit_at_their_centers() {
+        for (b, h) in [
+            (prev(), Hit::Prev),
+            (toggle(), Hit::Toggle),
+            (next(), Hit::Next),
+            (lyrics(), Hit::Lyrics),
+            (chip(), Hit::Chip),
+            (tab(0), Hit::Tab(0)),
+            (tab(8), Hit::Tab(8)),
+        ] {
+            let (x, y) = center(b);
+            assert_eq!(hit_test(x, y, true, None), h, "{h:?}");
+        }
+        // Boşluklar: kapak, başlık, kenar.
+        for (x, y) in [center(cover()), center(title()), (5.0, 5.0), (410.0, 220.0)] {
+            assert_eq!(hit_test(x, y, true, None), Hit::None, "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn progress_ratio_is_clamped() {
+        let t = track();
+        let y = t.y + 1.0;
+        assert_eq!(hit_test(t.x, y, true, None), Hit::Progress(0.0));
+        assert_eq!(hit_test(t.x + t.w / 2.0, y, true, None), Hit::Progress(0.5));
+        assert_eq!(hit_test(t.x - 4.0, y, true, None), Hit::Progress(0.0));
+        assert_eq!(hit_test(t.x + t.w + 4.0, y, true, None), Hit::Progress(1.0));
+        assert!(Hit::Progress(0.1).same_target(Hit::Progress(0.9)));
+        assert!(!Hit::Prev.same_target(Hit::Next));
+    }
+
+    #[test]
+    fn rows_only_when_selector_open() {
+        let (x, y) = center(row(1));
+        assert_eq!(hit_test(x, y, true, None), Hit::None);
+        assert_eq!(hit_test(x, y, true, Some(3)), Hit::Row(1));
+        assert_eq!(
+            hit_test(x, y, true, Some(1)),
+            Hit::None,
+            "yalnız bir satır var"
+        );
+        // Medya yokken yalnızca sekmeler.
+        let (x, y) = center(toggle());
+        assert_eq!(hit_test(x, y, false, None), Hit::None);
+    }
+
+    #[test]
+    fn heights_follow_figma() {
+        assert_eq!(open_height(false, None), 168.0);
+        assert_eq!(open_height(true, None), 224.0);
+        assert_eq!(open_height(true, Some(3)), 368.0, "Figma 44:1138");
+        assert_eq!(open_height(true, Some(9)), OPEN_MAX_H);
+        assert_eq!(OPEN_MAX_H, 368.0);
+        assert_eq!(list(3).h, 132.0);
+        assert_eq!(row(2).y, 308.0);
+        // Satırlar listenin içinde.
+        assert!(row(2).y + row(2).h <= list(3).y + list(3).h);
+    }
+
+    #[test]
+    fn layout_fits_panel_width() {
+        for b in [lyrics(), wave(), time_right(), tab(TAB_COUNT - 1), track()] {
+            assert!(b.x + b.w <= 400.0 + 1e-3, "{b:?}");
+        }
+        assert_eq!(tab(8).x + tab(8).w, 380.0, "9 sekme 340 DIP");
+    }
+
+    #[test]
+    fn clock_format() {
+        assert_eq!(clock(Duration::from_secs(72)), "1:12");
+        assert_eq!(clock(Duration::from_secs(5)), "0:05");
+        assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
+    }
+}

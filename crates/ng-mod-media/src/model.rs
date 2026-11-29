@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: MIT
+//! SMTC'den bağımsız medya modeli: oturum anlık görüntüleri, gösterilecek oturumun
+//! seçimi (M-05), yerel ilerleme (M-04, spike 07) ve `ViewState`'e çeviri (ADR 0008).
+//! Saf kod; iş parçacığı ve WinRT çağrıları `worker` içindedir.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+
+use ng_core::{Detail, ImageHandle, MediaDetail, PlayStatus, Progress, SessionItem, ViewState};
+
+/// Notch'taki ikon kimliği.
+pub const ICON: &str = "media";
+
+/// Oynatıcının bildirdiği kontrol yetenekleri.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Caps {
+    pub prev: bool,
+    pub next: bool,
+    pub toggle: bool,
+    pub seek: bool,
+}
+
+/// Zaman çizelgesi: `position`, `updated_ago` önce okunmuş konumdur (SMTC
+/// `LastUpdatedTime`). Oynatıcılar seyrek bildirir (~19 s, spike 07); konum yerelde
+/// ilerletilir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeline {
+    pub position: Duration,
+    /// Parça süresi (`EndTime - StartTime`).
+    pub duration: Duration,
+    pub updated_ago: Duration,
+}
+
+/// Bir SMTC oturumunun okunmuş hali. Metinler veridir; log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Snapshot {
+    /// Modülün verdiği kimlik (oturum nesnesinin kimliğinden; AUMID'den değil).
+    pub key: u64,
+    /// Oynatıcının görünen adı; bilinmiyorsa boş (notch i18n yer tutucusunu çizer).
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub status: PlayStatus,
+    /// Oynatma hızı (SMTC vermezse 1).
+    pub rate: f64,
+    pub timeline: Option<Timeline>,
+    pub caps: Caps,
+}
+
+impl Snapshot {
+    /// Notch'ta gösterilmeye değer mi: başlığı var ya da çalıyor/duraklatılmış.
+    pub fn presentable(&self) -> bool {
+        !self.title.is_empty() || self.status != PlayStatus::Stopped
+    }
+
+    /// Kapağın yeniden okunması gerekip gerekmediğini anlamak için meta veri özeti.
+    pub fn meta_key(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        (self.key, &self.title, &self.artist, &self.album).hash(&mut h);
+        h.finish()
+    }
+}
+
+/// Gösterilecek oturum (M-05):
+/// 1. kullanıcının seçtiği oturum hâlâ varsa o,
+/// 2. yoksa sistemin geçerli oturumu (`GetCurrentSession`),
+/// 3. yoksa ilk çalan, 4. yoksa ilk gösterilebilir oturum.
+pub fn choose(sessions: &[Snapshot], current: Option<u64>, pick: Option<u64>) -> Option<usize> {
+    let find = |key: Option<u64>| {
+        key.and_then(|k| sessions.iter().position(|s| s.key == k && s.presentable()))
+    };
+    find(pick)
+        .or_else(|| find(current))
+        .or_else(|| {
+            sessions
+                .iter()
+                .position(|s| s.status == PlayStatus::Playing && s.presentable())
+        })
+        .or_else(|| sessions.iter().position(Snapshot::presentable))
+}
+
+/// Zaman çizelgesinden notch'un başlangıç noktası (ADR 0008): çalıyorsa okunduğundan beri
+/// geçen süre hızla çarpılıp eklenir; duraklatılmışsa hız 0. Süre bilinmiyorsa `None`.
+pub fn progress(t: &Timeline, status: PlayStatus, rate: f64, now: Instant) -> Option<Progress> {
+    if t.duration.is_zero() {
+        return None;
+    }
+    let playing = status == PlayStatus::Playing;
+    let rate = if playing && rate.is_finite() && rate > 0.0 {
+        rate
+    } else if playing {
+        1.0
+    } else {
+        0.0
+    };
+    let pos = t.position.as_secs_f64() + t.updated_ago.as_secs_f64() * rate;
+    let pos = pos.clamp(0.0, t.duration.as_secs_f64());
+    Some(Progress {
+        position: Duration::from_secs_f64(pos),
+        at: now,
+        duration: t.duration,
+        rate: rate as f32,
+    })
+}
+
+/// Seçilen oturumdan notch görünümü.
+pub fn view(
+    sessions: &[Snapshot],
+    chosen: usize,
+    cover: Option<ImageHandle>,
+    accent: Option<[f32; 4]>,
+    now: Instant,
+) -> ViewState {
+    let s = &sessions[chosen];
+    let items = sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| x.presentable())
+        .map(|(i, x)| SessionItem {
+            key: x.key,
+            app: x.app.clone(),
+            title: x.title.clone(),
+            playing: x.status == PlayStatus::Playing,
+            active: i == chosen,
+        })
+        .collect();
+    ViewState {
+        icon: ICON,
+        primary: s.title.clone(),
+        secondary: s.artist.clone(),
+        progress: s
+            .timeline
+            .as_ref()
+            .and_then(|t| progress(t, s.status, s.rate, now)),
+        accent,
+        image: cover,
+        live: s.status == PlayStatus::Playing,
+        detail: Some(Box::new(Detail::Media(MediaDetail {
+            player: s.app.clone(),
+            artist: s.artist.clone(),
+            status: s.status,
+            can_prev: s.caps.prev,
+            can_next: s.caps.next,
+            can_toggle: s.caps.toggle,
+            can_seek: s.caps.seek && s.timeline.is_some_and(|t| !t.duration.is_zero()),
+            sessions: items,
+        }))),
+    }
+}
+
+/// `GetCurrentSession`'ın döndürdüğü oturumu listedekilerle eşler. Bu çağrı listedeki
+/// nesnenin aynısını döndürmez (ölçüm 2026-11-29: `IUnknown` göstericisi farklı), bu yüzden
+/// nesne kimliği tutmazsa uygulama kimliğine (AUMID), o da birden çok oturuma çıkıyorsa
+/// (aynı tarayıcının sekmeleri) başlığa bakılır. `candidates`: (anahtar, AUMID, başlık).
+pub fn match_current(candidates: &[(u64, &str, &str)], aumid: &str, title: &str) -> Option<u64> {
+    let same: Vec<&(u64, &str, &str)> = candidates.iter().filter(|c| c.1 == aumid).collect();
+    match same.as_slice() {
+        [] => None,
+        [only] => Some(only.0),
+        many => many.iter().find(|c| c.2 == title).map(|c| c.0),
+    }
+}
+
+/// Uygulama kimliğinden (AUMID) okunabilir ad; `AppInfo` adı veremediğinde kullanılır.
+/// - `Spotify.exe` → `Spotify`; yol ise dosya adı.
+/// - Paketli uygulama `Yayıncı.Ad_hash!Uygulama` → `Uygulama`'nın son noktalı parçası.
+/// - Yalnızca onaltılık karakterlerden oluşan kimlikler (ör. Firefox'un kısayol özeti) ad
+///   değildir → boş (notch "bilinmeyen oynatıcı" yazar).
+pub fn app_name_from_aumid(aumid: &str) -> String {
+    let s = aumid.trim();
+    let s = s.rsplit(['\\', '/']).next().unwrap_or(s);
+    let s = match s.split_once('!') {
+        Some((_, app)) => app.rsplit('.').next().unwrap_or(app),
+        None => s,
+    };
+    let s = s
+        .strip_suffix(".exe")
+        .or_else(|| s.strip_suffix(".EXE"))
+        .unwrap_or(s);
+    if s.len() >= 12 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        return String::new();
+    }
+    s.to_owned()
+}
+
+/// Kapak baytlarının özeti: aynıysa yeniden çözülmez, aynı `Arc` gönderilir.
+pub fn bytes_hash(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(key: u64, title: &str, status: PlayStatus) -> Snapshot {
+        Snapshot {
+            key,
+            app: "Oynatıcı".into(),
+            title: title.into(),
+            status,
+            rate: 1.0,
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn choose_follows_pick_then_current_then_playing() {
+        use PlayStatus::*;
+        let list = [s(1, "a", Paused), s(2, "b", Playing), s(3, "c", Paused)];
+        assert_eq!(choose(&list, Some(3), Some(1)), Some(0), "kullanıcı seçimi");
+        assert_eq!(choose(&list, Some(3), None), Some(2), "geçerli oturum");
+        assert_eq!(choose(&list, None, None), Some(1), "ilk çalan");
+        // Seçilen oturum kapandı: geçerliye döner.
+        assert_eq!(choose(&list, Some(3), Some(9)), Some(2));
+        let idle = [s(1, "", Stopped), s(2, "x", Paused)];
+        assert_eq!(
+            choose(&idle, Some(1), None),
+            Some(1),
+            "boş oturum gösterilmez"
+        );
+        assert_eq!(choose(&[s(1, "", Stopped)], None, None), None);
+        assert_eq!(choose(&[], None, None), None);
+    }
+
+    #[test]
+    fn progress_is_extrapolated_only_while_playing() {
+        let now = Instant::now();
+        let t = Timeline {
+            position: Duration::from_secs(60),
+            duration: Duration::from_secs(200),
+            updated_ago: Duration::from_secs(10),
+        };
+        let p = progress(&t, PlayStatus::Playing, 1.0, now).unwrap();
+        assert_eq!(p.position, Duration::from_secs(70));
+        assert_eq!((p.rate, p.at), (1.0, now));
+        let fast = progress(&t, PlayStatus::Playing, 2.0, now).unwrap();
+        assert_eq!(fast.position, Duration::from_secs(80));
+        let paused = progress(&t, PlayStatus::Paused, 1.0, now).unwrap();
+        assert_eq!(
+            (paused.position, paused.rate),
+            (Duration::from_secs(60), 0.0)
+        );
+        // Hız bilinmiyorsa (0/NaN) çalarken 1 kabul edilir.
+        let nan = progress(&t, PlayStatus::Playing, f64::NAN, now).unwrap();
+        assert_eq!(nan.position, Duration::from_secs(70));
+        // Süreyi aşmaz.
+        let late = Timeline {
+            updated_ago: Duration::from_secs(1000),
+            ..t
+        };
+        let p = progress(&late, PlayStatus::Playing, 1.0, now).unwrap();
+        assert_eq!(p.position, Duration::from_secs(200));
+        let unknown = Timeline {
+            duration: Duration::ZERO,
+            ..t
+        };
+        assert_eq!(progress(&unknown, PlayStatus::Playing, 1.0, now), None);
+    }
+
+    #[test]
+    fn view_carries_detail_and_marks_active_session() {
+        use PlayStatus::*;
+        let mut list = vec![s(1, "a", Paused), s(2, "b", Playing), s(3, "", Stopped)];
+        list[1].artist = "sanatçı".into();
+        list[1].caps = Caps {
+            prev: true,
+            next: true,
+            toggle: true,
+            seek: true,
+        };
+        let v = view(&list, 1, None, Some([1.0, 0.0, 0.0, 1.0]), Instant::now());
+        assert_eq!((v.icon, v.primary.as_str(), v.live), (ICON, "b", true));
+        assert_eq!(v.secondary, "sanatçı");
+        let m = v.media().unwrap();
+        assert_eq!(m.status, Playing);
+        assert!(m.can_next && m.can_toggle);
+        assert!(!m.can_seek, "süre yoksa sarma yok");
+        assert_eq!(m.sessions.len(), 2, "boş oturum listede yok");
+        assert!(m.sessions[1].active && !m.sessions[0].active);
+        assert_eq!(v.accent, Some([1.0, 0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn current_session_matches_by_app_then_title() {
+        let list = [
+            (1, "Spotify.exe", "a"),
+            (2, "MSEdge", "video 1"),
+            (3, "MSEdge", "video 2"),
+        ];
+        assert_eq!(
+            match_current(&list, "Spotify.exe", "x"),
+            Some(1),
+            "tek oturumlu uygulama"
+        );
+        assert_eq!(
+            match_current(&list, "MSEdge", "video 2"),
+            Some(3),
+            "sekmeler başlıkla"
+        );
+        assert_eq!(
+            match_current(&list, "MSEdge", "başka"),
+            None,
+            "belirsiz: tahmin yok"
+        );
+        assert_eq!(match_current(&list, "Chrome", "a"), None);
+    }
+
+    #[test]
+    fn app_names() {
+        assert_eq!(app_name_from_aumid("Spotify.exe"), "Spotify");
+        assert_eq!(app_name_from_aumid(r"C:\Program Files\Foo\bar.EXE"), "bar");
+        assert_eq!(
+            app_name_from_aumid("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "ZuneMusic"
+        );
+        assert_eq!(app_name_from_aumid("MSEdge"), "MSEdge");
+        assert_eq!(app_name_from_aumid("308046B0AF4A39CB"), "");
+        assert_eq!(app_name_from_aumid(""), "");
+    }
+
+    #[test]
+    fn meta_key_tracks_track_identity() {
+        let a = s(1, "a", PlayStatus::Playing);
+        let mut b = a.clone();
+        b.status = PlayStatus::Paused;
+        assert_eq!(a.meta_key(), b.meta_key(), "durum kapağı değiştirmez");
+        b.title = "b".into();
+        assert_ne!(a.meta_key(), b.meta_key());
+        assert_eq!(bytes_hash(b"x"), bytes_hash(b"x"));
+        assert_ne!(bytes_hash(b"x"), bytes_hash(b"y"));
+    }
+}

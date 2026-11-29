@@ -55,3 +55,23 @@
   - `TimerRegistry` 1'den yukarı sayar.
   - Uygulama ve notch zamanlayıcıları `0x4000_xxxx` aralığındadır.
   - Kayıt zamanlayıcıları modüllere `Event::TimerFired` olarak ulaşır (adım 3, dilim 5).
+
+## Ek (2026-11-29, adım 4): panel ayrıntısı ve komutlar
+**Panel ayrıntısı:**
+- `ViewState.detail: Option<Box<Detail>>` modüle özgü panel verisini taşır.
+- Genel alanlar (`primary`, kapak, ilerleme, `live`) aynı kalır.
+- İlk varyant `Detail::Media(MediaDetail)` (Figma 04):
+  - oynatıcı adı, sanatçı, `PlayStatus`
+  - yetenekler (önceki, sonraki, oynat/duraklat, sarma)
+  - oturum listesi (`SessionItem`, M-05)
+
+**Oturum anahtarı:**
+- `SessionItem.key`'i modül verir.
+- Uygulama kimliğinden (AUMID) türetilmez: Edge/Chrome'da her sekme ayrı bir oturumdur ve sekmeler aynı AUMID'yi paylaşır.
+
+**Komutlar:**
+- `Event::Command { module, command }` ile gider:
+  - `Command::Media(MediaCommand)`: `TogglePlay`, `Next`, `Previous`, `Seek(Duration)`, `Select(key)`
+- Notch komutu olay yoluna koyar; yalnızca kimliği eşleşen modül uygular.
+
+**Ayar:** `[media] glow` (X-01, varsayılan açık).

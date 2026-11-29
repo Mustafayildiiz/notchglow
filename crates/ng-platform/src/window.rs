@@ -19,15 +19,18 @@ use windows::Win32::Graphics::Gdi::{
     SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
     GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
     RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -77,6 +80,8 @@ pub enum WindowMsg {
     },
     DisplayChanged,
     SettingChanged,
+    /// Fare yakalaması bu pencereden çıktı (bırakıldı ya da başka pencere aldı; Alt+Tab).
+    CaptureChanged,
 }
 
 type Handler = Box<dyn FnMut(WindowMsg)>;
@@ -227,6 +232,20 @@ impl PopupWindow {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             )
         }
+    }
+
+    /// Fareyi yakalar: düğme basılıyken imleç pencere dışına çıksa da hareket ve bırakma
+    /// bu pencereye gelir (ör. ilerleme çubuğunu sürükleme, M-04).
+    pub fn capture(&self) {
+        // SAFETY: Pencere bu iş parçacığına aittir; önceki yakalamanın tanıtıcısı
+        // kullanılmaz.
+        let _ = unsafe { SetCapture(self.hwnd) };
+    }
+
+    /// Yakalamayı bırakır (`WindowMsg::CaptureChanged` gelir).
+    pub fn release(&self) {
+        // SAFETY: Bu iş parçacığının yakalamasını bırakır; yakalama yoksa etkisizdir.
+        let _ = unsafe { ReleaseCapture() };
     }
 
     /// Fare isabet alanını şekle göre ayarlar (N-08). Bölge içeriği de sert kırpar; spike
@@ -386,6 +405,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     );
                     return LRESULT(0);
                 }
+                WM_CAPTURECHANGED => dispatch(slot, WindowMsg::CaptureChanged),
                 WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
                 WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
                 _ => {}

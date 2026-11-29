@@ -18,7 +18,7 @@ use ng_core::config::{self, LoadOutcome};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{Event, EventBus, ModuleHost, logging};
-use ng_notch::{DevOptions, Notch};
+use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
 
@@ -26,14 +26,15 @@ const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
 /// Geliştirici seçenekleri yalnızca `dev` özelliğiyle derlenir (ölçüm ve görsel
 /// karşılaştırma); üründe yapılandırma her zaman `%APPDATA%\NotchGlow`'dan okunur.
-fn dev_args() -> (Option<PathBuf>, DevOptions) {
+fn dev_args() -> (Option<PathBuf>, DevOptions, bool) {
     #[cfg(feature = "dev")]
     {
-        dev::parse(std::env::args().skip(1))
+        let d = dev::parse(std::env::args().skip(1));
+        (d.config, d.notch, d.fake_media)
     }
     #[cfg(not(feature = "dev"))]
     {
-        (None, DevOptions::default())
+        (None, DevOptions::default(), false)
     }
 }
 
@@ -54,7 +55,7 @@ fn main() {
 
     ng_platform::dpi::enable_per_monitor_v2();
 
-    let (cfg_override, dev) = dev_args();
+    let (cfg_override, dev, fake_media) = dev_args();
     let app_dir = config::app_dir();
     if let Some(d) = &app_dir {
         logging::init(&d.join("logs"));
@@ -69,7 +70,7 @@ fn main() {
     if let LoadOutcome::Corrupt { .. } = outcome {
         logging::warn("config", "corrupt_reset_to_defaults");
     }
-    let _i18n = I18n::new(cfg.general.language);
+    let i18n = I18n::new(cfg.general.language);
 
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
@@ -80,11 +81,23 @@ fn main() {
     };
     let bus = EventBus::new(Box::new(event_loop.waker()));
     let host = Rc::new(RefCell::new(ModuleHost::new(bus.sender())));
+    // Medya (M-01..M-05): SMTC iş parçacığı; içerik sunum olaylarıyla notch'a gider.
+    if !fake_media {
+        host.borrow_mut()
+            .register(Box::new(ng_mod_media::MediaModule::new()));
+    }
     host.borrow_mut().start_all();
 
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
     let mut notch = match catch_unwind(AssertUnwindSafe(|| {
-        Notch::new(&cfg.notch, &event_loop, dev)
+        Notch::new(
+            &cfg.notch,
+            &cfg.media,
+            Texts::from_i18n(&i18n),
+            bus.sender(),
+            &event_loop,
+            dev,
+        )
     })) {
         Ok(Ok(n)) => Some(n),
         Ok(Err(kind)) => {
@@ -97,6 +110,14 @@ fn main() {
         }
     };
     logging::info("app", "started");
+    #[cfg(feature = "dev")]
+    if fake_media {
+        let _ = bus.sender().send(Event::Present {
+            module: ng_mod_media::ID,
+            class: ng_core::PriorityClass::Media,
+            view: Box::new(dev::fake_media()),
+        });
+    }
 
     let tx = bus.sender();
     let loop_host = Rc::clone(&host);

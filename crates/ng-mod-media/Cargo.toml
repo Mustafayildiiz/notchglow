@@ -1,0 +1,27 @@
+[package]
+name = "ng-mod-media"
+description = "NotchGlow medya modülü: SMTC oturumları, kontroller, kapak, ilerleme, çoklu oynatıcı (M-01..M-05, X-01)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-core.workspace = true
+ng-platform.workspace = true
+ng-render.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Storage_Streams",
+]
+
+[lints]
+workspace = true

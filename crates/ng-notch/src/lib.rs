@@ -13,6 +13,8 @@
 #![forbid(unsafe_code)]
 
 pub mod layout;
+mod paint;
+pub mod panel;
 pub mod placement;
 pub mod priority;
 pub mod runtime;
@@ -20,4 +22,5 @@ pub mod state;
 mod view;
 pub mod visibility;
 
+pub use paint::Texts;
 pub use runtime::{DevOptions, Notch};
