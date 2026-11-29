@@ -80,10 +80,10 @@ pub mod color {
 
     /// `color/accent` (Tema, Tema × Ton)
     pub const ACCENT: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.48, 0.72, 1.0, 1.0), Color::rgba(0.0, 0.42, 0.88, 1.0)], // Liquid Glass
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Liquid Glass
         [Color::rgba(0.8157, 0.7373, 1.0, 1.0), Color::rgba(0.4039, 0.3137, 0.6431, 1.0)], // Material You
-        [Color::rgba(0.3765, 0.8039, 1.0, 1.0), Color::rgba(0.0, 0.3725, 0.7216, 1.0)], // Buzlu Cam
-        [Color::rgba(0.19, 0.82, 0.35, 1.0), Color::rgba(0.05, 0.55, 0.2, 1.0)], // Düz
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Buzlu Cam
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Düz
         [Color::rgba(0.1, 0.92, 1.0, 1.0), Color::rgba(0.22, 0.0, 0.43, 1.0)], // Yüksek Kontrast
     ]);
 
@@ -109,10 +109,10 @@ pub mod color {
     ///
     /// Klavye odak halkası (2 px, 2 px dış boşluk).
     pub const FOCUS_RING: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.48, 0.72, 1.0, 1.0), Color::rgba(0.0, 0.42, 0.88, 1.0)], // Liquid Glass
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Liquid Glass
         [Color::rgba(0.8157, 0.7373, 1.0, 1.0), Color::rgba(0.4039, 0.3137, 0.6431, 1.0)], // Material You
-        [Color::rgba(0.3765, 0.8039, 1.0, 1.0), Color::rgba(0.0, 0.3725, 0.7216, 1.0)], // Buzlu Cam
-        [Color::rgba(0.19, 0.82, 0.35, 1.0), Color::rgba(0.05, 0.55, 0.2, 1.0)], // Düz
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Buzlu Cam
+        [Color::rgba(0.898, 0.898, 0.9176, 1.0), Color::rgba(0.2275, 0.2275, 0.2353, 1.0)], // Düz
         [Color::rgba(1.0, 1.0, 0.0, 1.0), Color::rgba(0.22, 0.0, 0.43, 1.0)], // Yüksek Kontrast
     ]);
 
@@ -127,10 +127,10 @@ pub mod color {
 
     /// `color/on-accent` (Tema, Tema × Ton)
     pub const ON_ACCENT: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.02, 0.1, 0.2, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Liquid Glass
+        [Color::rgba(0.1098, 0.1098, 0.1176, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Liquid Glass
         [Color::rgba(0.2196, 0.1176, 0.4471, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Material You
-        [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Buzlu Cam
-        [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz
+        [Color::rgba(0.1098, 0.1098, 0.1176, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Buzlu Cam
+        [Color::rgba(0.1098, 0.1098, 0.1176, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Yüksek Kontrast
     ]);
 
