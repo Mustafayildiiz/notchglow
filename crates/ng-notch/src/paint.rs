@@ -800,7 +800,7 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     let Some((v, m)) = c.media() else {
         return (None, None);
     };
-    let accent = c.c(tokens::color::ACCENT);
+    let accent = wave_color(c.look, v);
     let wave = |b: RectDip| WaveSpec {
         rect: c.at(b),
         color: accent,
@@ -839,6 +839,58 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
         }
         Phase::Short => (None, None),
     }
+}
+
+/// Ses dalgasının rengi: kapağın baskın rengi, okunur kalsın diye açıklığı en az
+/// [`WAVE_MIN_LIGHTNESS`]'e çekilir (kullanıcı isteği 2026-11-29: "müziğe göre renk").
+/// Kapak yoksa ve Yüksek Kontrast'ta temanın `color/accent`'i.
+pub(crate) fn wave_color(look: Look, v: &ViewState) -> Color {
+    let theme = tokens::color::ACCENT.at(look);
+    match v.accent {
+        Some([r, g, b, _]) if look.theme != ng_theme::Theme::YuksekKontrast => {
+            let (h, s, l) = hsl(r, g, b);
+            let (r, g, b) = rgb(h, s, l.max(WAVE_MIN_LIGHTNESS));
+            Color::rgba(r, g, b, 1.0)
+        }
+        _ => theme,
+    }
+}
+
+/// Dalga renginin en düşük açıklığı (HSL L): koyu kapaklarda da çubuklar seçilsin.
+pub(crate) const WAVE_MIN_LIGHTNESS: f32 = 0.6;
+
+fn hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d <= f32::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h * 60.0, s.clamp(0.0, 1.0), l)
+}
+
+fn rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (r + m, g + m, b + m)
 }
 
 /// X-01 parıltısının rengi: kapaktan baskın renk, yalnızca çalarken; opaklık
@@ -900,6 +952,39 @@ mod tests {
         assert!(!k(1, 2).slides_from(Some(k(1, 3))), "geri sarma");
         assert!(!k(2, 4).slides_from(Some(k(1, 3))), "yeni şarkı");
         assert!(!k(1, 4).slides_from(None), "ilk gösterim");
+    }
+
+    #[test]
+    fn wave_follows_cover_color_and_stays_light() {
+        let look = Look::default();
+        let mut v = media(true, 1);
+        // Koyu kırmızı kapak: ton korunur, açıklık en az %60.
+        v.accent = Some([0.4, 0.0, 0.0, 1.0]);
+        let c = wave_color(look, &v);
+        let (h, _, l) = hsl(c.r, c.g, c.b);
+        assert!(
+            h.abs() < 1.0 && (l - WAVE_MIN_LIGHTNESS).abs() < 1e-3,
+            "{c:?}"
+        );
+        // Açık renk olduğu gibi kalır.
+        v.accent = Some([0.5, 0.8, 1.0, 1.0]);
+        let c = wave_color(look, &v);
+        assert!((c.r - 0.5).abs() < 1e-3 && (c.g - 0.8).abs() < 1e-3 && (c.b - 1.0).abs() < 1e-3);
+        // Kapak yok ya da Yüksek Kontrast: tema rengi.
+        v.accent = None;
+        assert_eq!(wave_color(look, &v), tokens::color::ACCENT.at(look));
+        v.accent = Some([0.4, 0.0, 0.0, 1.0]);
+        let hc = Look {
+            theme: ng_theme::Theme::YuksekKontrast,
+            ..look
+        };
+        assert_eq!(wave_color(hc, &v), tokens::color::ACCENT.at(hc));
+        // Gidiş-dönüş.
+        for (r, g, b) in [(0.2, 0.6, 0.9), (0.9, 0.3, 0.1), (0.5, 0.5, 0.5)] {
+            let (h, s, l) = hsl(r, g, b);
+            let (r2, g2, b2) = rgb(h, s, l);
+            assert!((r - r2).abs() < 1e-3 && (g - g2).abs() < 1e-3 && (b - b2).abs() < 1e-3);
+        }
     }
 
     #[test]
