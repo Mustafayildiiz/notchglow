@@ -23,7 +23,7 @@ pub mod motion;
 pub mod painter;
 pub mod surface;
 
-pub use decor::{ProgressSpec, WaveSpec};
+pub use decor::{LayerSpec, ProgressSpec, WaveSpec};
 pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
@@ -111,6 +111,33 @@ mod tests {
             .expect("ilerleme");
             gpu.commit().expect("commit");
         }
+        // Söz katmanı: sabit, kayarak ve kaldırma; içine metin ve ikon çizilir.
+        for slide_from in [0.0, 24.0, 24.0] {
+            s.set_layer(
+                Some(LayerSpec {
+                    rect: RectDip::new(20.0, 108.0, 380.0, 114.0),
+                    overscan: 24.0,
+                    slide_from,
+                    duration: 0.24,
+                }),
+                |p| {
+                    p.text(
+                        "Son vagonda bir şarkı kaldı",
+                        RectDip::new(0.0, 40.0, 380.0, 20.0),
+                        TextStyle {
+                            size: 15.0,
+                            weight: 600,
+                            color,
+                            align: Align::Center,
+                        },
+                    );
+                    p.icon(Icon::Soz, RectDip::new(0.0, -20.0, 16.0, 16.0), color);
+                },
+            )
+            .expect("katman");
+            gpu.commit().expect("commit");
+        }
+        s.set_layer(None, |_| {}).expect("katman kaldır");
         s.set_decor_opacity(0.0).expect("opaklık");
         s.set_wave(None).expect("dalga kaldır");
         s.set_progress(None).expect("ilerleme kaldır");

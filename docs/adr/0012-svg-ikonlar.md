@@ -14,7 +14,7 @@ Medya paneli (Figma 04) çizgi ikonları kullanır: modül sekmeleri, önceki/oy
 
 ## Karar
 **Kaynak:**
-- Ürünün kullandığı ikonlar `crates/ng-render/icons/*.svg`'dedir ve `include_str!` ile gömülür. Şu an 17 ikon var.
+- Ürünün kullandığı ikonlar `crates/ng-render/icons/*.svg`'dedir ve `include_str!` ile gömülür. Şu an 23 ikon var (adım 5: pencereye-al, notcha-don, kapat, tutamac, wifi-kapali, yenile).
 - Dışa aktarma `exportAsync({ format: 'SVG_STRING' })` ile yapılır. Biçim yalnızca düz `path` öğeleridir; `defs`, `clipPath` ve `mask` yoktur (test denetler).
 
 **Renk:**

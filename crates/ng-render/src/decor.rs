@@ -37,6 +37,29 @@ pub const WAVE_BARS: [f32; 7] = [0.4, 0.9, 0.6, 1.0, 0.5, 0.8, 0.35];
 pub const WAVE_BAR_W: f32 = 2.5;
 pub const WAVE_STEP: f32 = 4.5;
 
+/// Kayan içerik katmanı (M-06 söz satırları): `rect` görünen alan (DIP, gövdeye göre).
+/// Katman yüzeyi `overscan` kadar yukarı taşar; çizim koordinatlarında görünen alan
+/// `(0, 0)`'dan başlar, `y < 0` taşma bölgesidir. `slide_from` sıfır değilse içerik o kadar
+/// aşağıdan başlayıp `duration` saniyede yerine kayar (yavaşlayan kübik, compositor'da).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerSpec {
+    pub rect: RectDip,
+    pub overscan: f32,
+    pub slide_from: f32,
+    pub duration: f64,
+}
+
+/// Yavaşlayan kübik (`1 − (1 − u)³`) ile `from`'dan `to`'ya: `t` saniye cinsinden
+/// katsayılar.
+pub(crate) fn ease_out(from: f32, to: f32, duration: f64) -> Cubic {
+    let d = to - from;
+    let t = duration.max(1e-3) as f32;
+    Cubic {
+        begin: 0.0,
+        c: [from, 3.0 * d / t, -3.0 * d / (t * t), d / (t * t * t)],
+    }
+}
+
 /// Ses dalgası: kutu (DIP), renk ve canlı mı (canlıysa oynar, değilse Figma'daki sabit
 /// yükseklikler).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,6 +135,7 @@ pub(crate) struct Decor {
     fx: IDCompositionEffectGroup,
     wave: Option<IDCompositionVisual>,
     progress: Option<IDCompositionVisual>,
+    layer: Option<IDCompositionVisual>,
 }
 
 impl Decor {
@@ -132,12 +156,33 @@ impl Decor {
                 fx,
                 wave: None,
                 progress: None,
+                layer: None,
             })
         }
     }
 
     pub(crate) fn fx(&self) -> &IDCompositionEffectGroup {
         &self.fx
+    }
+
+    /// Kayan katmanı değiştirir (`None` kaldırır).
+    ///
+    /// # Safety
+    /// `v` bu kapsayıcının cihazından olmalıdır.
+    pub(crate) unsafe fn replace_layer(&mut self, v: Option<IDCompositionVisual>) -> Result<()> {
+        // SAFETY: Çağıranın sözleşmesi; visual'lar bu kapsayıcının köküne eklenir/çıkarılır.
+        unsafe {
+            if let Some(old) = self.layer.take() {
+                self.root.RemoveVisual(&old).map_err(e("dcomp_remove"))?;
+            }
+            if let Some(v) = v {
+                self.root
+                    .AddVisual(&v, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.layer = Some(v);
+            }
+        }
+        Ok(())
     }
 
     /// # Safety
@@ -433,6 +478,18 @@ mod tests {
         }
         // Periyodun başı ve sonu aynı: tekrar dikişsiz.
         assert!((eval(&segs, 0.0) - eval(&segs, 0.9 - 1e-9)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ease_out_starts_ends_and_decelerates() {
+        let c = ease_out(30.0, 0.0, 0.24);
+        let at = |t: f64| eval(&[c], t);
+        assert!((at(0.0) - 30.0).abs() < 1e-3);
+        assert!(at(0.24).abs() < 1e-3);
+        // İlk yarıda yolun çoğu alınır (yavaşlayan).
+        assert!(at(0.12) < 10.0, "{}", at(0.12));
+        // Son anda hız ~0: sıçrama olmadan oturur.
+        assert!((at(0.239) - at(0.24)).abs() < 1e-2);
     }
 
     #[test]

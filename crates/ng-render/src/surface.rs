@@ -331,6 +331,137 @@ impl Surface {
         unsafe { self.decor.set_progress(&self.gpu.dcomp, &self.ctx, s, spec) }
     }
 
+    /// Kayan içerik katmanını kurar (`None` kaldırır) ve `f` ile içine çizer (M-06 söz
+    /// satırları). Katman süs kapsayıcısındadır: şekil animasyonunda dalga ve ilerlemeyle
+    /// birlikte gizlenir. `slide_from` verilmişse içerik compositor'da yerine kayar; uygulama
+    /// kare üretmez. Uygulanması için `Gpu::commit`.
+    pub fn set_layer(
+        &mut self,
+        spec: Option<crate::decor::LayerSpec>,
+        f: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<()> {
+        let Some(l) = spec else {
+            // SAFETY: Kapsayıcı bu yüzeye aittir.
+            return unsafe { self.decor.replace_layer(None) };
+        };
+        self.gpu.check()?;
+        let s = self.scale();
+        let over = l.overscan.max(0.0);
+        let (w_px, h_px) = (
+            (l.rect.w * s).ceil().max(1.0) as u32,
+            ((l.rect.h + over) * s).ceil().max(1.0) as u32,
+        );
+        let dpi = self.dpi as f32;
+        // SAFETY: Yüzey, visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
+        // kapsayıcısına bağlanır. BeginDraw/EndDraw eşlenir; çizimden sonra bağlamın hedefi
+        // ve dönüşümü gövdeye geri döner.
+        unsafe {
+            let surf = self
+                .gpu
+                .dcomp
+                .CreateSurface(
+                    w_px,
+                    h_px,
+                    DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED,
+                )
+                .map_err(e("dcomp_surface"))?;
+            let mut off = windows::Win32::Foundation::POINT::default();
+            let dxgi: IDXGISurface = surf
+                .BeginDraw(None, &mut off)
+                .map_err(e("dcomp_surface_draw"))?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: dpi,
+                dpiY: dpi,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                ..Default::default()
+            };
+            let drawn = (|| -> Result<()> {
+                let bmp = self
+                    .ctx
+                    .CreateBitmapFromDxgiSurface(&dxgi, Some(&props))
+                    .map_err(e("d2d_target"))?;
+                self.ctx.SetTarget(&bmp);
+                self.ctx.BeginDraw();
+                // Atlas bölgesi `off`'tan (piksel) başlar; çizim koordinatları DIP.
+                let (ox, oy) = (off.x as f32 / s, off.y as f32 / s);
+                self.ctx.PushAxisAlignedClip(
+                    &windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F {
+                        left: ox,
+                        top: oy,
+                        right: ox + w_px as f32 / s,
+                        bottom: oy + h_px as f32 / s,
+                    },
+                    windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED,
+                );
+                self.ctx
+                    .Clear(Some(&d2d_color(ng_theme::Color::rgba(0.0, 0.0, 0.0, 0.0))));
+                self.ctx
+                    .SetTransform(&windows_numerics::Matrix3x2::translation(ox, oy + over));
+                let mut p = Painter {
+                    ctx: &self.ctx,
+                    factory: &self.gpu.d2d_factory,
+                    brush: &self.brush,
+                    dwrite: &self.gpu.dwrite,
+                    grain: &self.grain.bmp,
+                    svg: &self.svg,
+                    err: None,
+                };
+                f(&mut p);
+                let painted = p.err.take();
+                self.ctx
+                    .SetTransform(&windows_numerics::Matrix3x2::identity());
+                self.ctx.PopAxisAlignedClip();
+                let r = self.ctx.EndDraw(None, None).map_err(e("d2d_end_draw"));
+                set_target(&self.ctx, self.bmp.as_ref());
+                r?;
+                painted.map_or(Ok(()), Err)
+            })();
+            let ended = surf.EndDraw().map_err(e("dcomp_surface_draw"));
+            drawn?;
+            ended?;
+
+            // Kap: görünen alanı kırpar (taşma ve kayma dışarı sızmaz).
+            let holder = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            holder.SetOffsetX2(l.rect.x * s).map_err(e("offset"))?;
+            holder.SetOffsetY2(l.rect.y * s).map_err(e("offset"))?;
+            let clip = self
+                .gpu
+                .dcomp
+                .CreateRectangleClip()
+                .map_err(e("dcomp_clip"))?;
+            clip.SetLeft2(0.0).map_err(e("clip"))?;
+            clip.SetTop2(0.0).map_err(e("clip"))?;
+            clip.SetRight2(l.rect.w * s).map_err(e("clip"))?;
+            clip.SetBottom2(l.rect.h * s).map_err(e("clip"))?;
+            holder.SetClip(&clip).map_err(e("clip"))?;
+            holder
+                .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            let content = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            content.SetContent(&surf).map_err(e("dcomp_content"))?;
+            let rest = -over * s;
+            if l.slide_from == 0.0 {
+                content.SetOffsetY2(rest).map_err(e("offset"))?;
+            } else {
+                let c = crate::decor::ease_out(rest + l.slide_from * s, rest, l.duration);
+                let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+                a.AddCubic(0.0, c.c[0], c.c[1], c.c[2], c.c[3])
+                    .map_err(e("dcomp_anim"))?;
+                a.End(l.duration.max(1e-3), rest).map_err(e("dcomp_anim"))?;
+                content.SetOffsetY(&a).map_err(e("offset"))?;
+            }
+            holder
+                .AddVisual(&content, false, None)
+                .map_err(e("dcomp_add"))?;
+            self.decor.replace_layer(Some(holder))
+        }
+    }
+
     /// Süslerin (dalga, ilerleme) opaklığı: şekil animasyonunda 0, yerleşince 1.
     pub fn set_decor_opacity(&self, opacity: f32) -> Result<()> {
         set_opacity(self.decor.fx(), opacity)
