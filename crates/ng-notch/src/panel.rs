@@ -134,26 +134,25 @@ fn progress_hit() -> RectDip {
 pub const KNOB: (f32, f32) = (24.8, 16.0);
 pub const BUBBLE: (f32, f32) = (37.0, 18.0);
 
+/// Oynatıcı seçici: harf kutusu + ok (kullanıcı isteği 2026-11-29: küçük; ad listede).
 pub fn chip() -> RectDip {
-    r(20.0, 172.0, 127.0, 28.0)
+    r(20.0, 172.0, 56.0, 28.0)
 }
 pub fn chip_tile() -> RectDip {
     r(28.0, 176.0, 20.0, 20.0)
 }
-pub fn chip_text() -> RectDip {
-    r(54.0, 178.0, 65.0, 16.0)
-}
 pub fn chip_arrow() -> RectDip {
-    r(125.0, 179.0, 14.0, 14.0)
+    r(54.0, 179.0, 14.0, 14.0)
 }
+/// Kontroller panelin ortasında (merkez x210; kullanıcı isteği 2026-11-29).
 pub fn prev() -> RectDip {
-    r(197.5, 170.0, 32.0, 32.0)
+    r(150.0, 170.0, 32.0, 32.0)
 }
 pub fn toggle() -> RectDip {
-    r(235.5, 164.0, 44.0, 44.0)
+    r(188.0, 164.0, 44.0, 44.0)
 }
 pub fn next() -> RectDip {
-    r(285.5, 170.0, 32.0, 32.0)
+    r(238.0, 170.0, 32.0, 32.0)
 }
 pub fn lyrics() -> RectDip {
     r(368.0, 170.0, 32.0, 32.0)
@@ -466,6 +465,15 @@ mod tests {
         assert_eq!(row(2).y, 308.0);
         // Satırlar listenin içinde.
         assert!(row(2).y + row(2).h <= list(3).y + list(3).h);
+    }
+
+    #[test]
+    fn controls_are_centered() {
+        let (p, n) = (prev(), next());
+        assert_eq!((p.x + n.x + n.w) / 2.0, 210.0, "grup panelin ortasında");
+        let t = toggle();
+        assert_eq!(t.x + t.w / 2.0, 210.0);
+        assert!(chip().x + chip().w < p.x, "seçici kontrollerle çakışmaz");
     }
 
     #[test]

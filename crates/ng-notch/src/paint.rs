@@ -504,11 +504,6 @@ fn controls_row(p: &mut Painter<'_>, c: &Ctx<'_>, m: &MediaDetail, dy: f32) {
             Align::Center,
         ),
     );
-    p.text(
-        player,
-        at(panel::chip_text()),
-        style(tokens::r#type::TYPE_12, 400, primary, Align::Start),
-    );
     p.icon(Icon::Asagi, at(panel::chip_arrow()), primary);
 
     let playing = m.status == PlayStatus::Playing;
