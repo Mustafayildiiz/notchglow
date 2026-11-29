@@ -19,7 +19,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | M-03 | O | 1 | yapıldı | kapalı ve hover'da kapak + ses dalgası; dalga compositor süsü (`ng_render::decor`, `AddRepeat`), uygulama kare üretmez. Kapalıda/hover'da 5 s oynar (çalma başladı, şarkı değişti, fare geldi), açık panelde sürekli: sürekli dalga DWM'e ~%17 tek çekirdek yük getiriyordu (kullanıcı kararı 2026-11-29). `docs/gorsel/faz1/medya-*.png` |
 | M-04 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | ilerleme dolgusu tek doğrusal compositor parçası; sürükleyerek sarma (`SetCapture`, `WM_CAPTURECHANGED` ile iptal); süre etiketi yalnızca panel açık ve çalarken 1 s |
 | M-05 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | oynatıcı seçici (Figma 44:1138); oturum anahtarı nesne kimliğinden (tarayıcı sekmeleri aynı AUMID) |
-| M-06 | Ol | 1 | planlandı |  |
+| M-06 | Ol | 1 | yapıldı (kullanıcı denemesi bekliyor) | `ng-mod-lyrics` (LRCLIB `/api/get`, WinHTTP `ng_platform::http`, `Windows.Data.Json`, disk önbelleği); istek yalnızca sözler ekrandayken; senkron satırlar kayan katmanda (240 ms); bulunamadı/hata ekranları; ADR 0013, ADR 0008 eki 2; sahte sunucu testleri `crates/ng-mod-lyrics/tests/lrclib.rs` |
 | F-01 | Z | 2 | planlandı |  |
 | F-02 | Z | 2 | planlandı |  |
 | F-03 | O | 2 | planlandı |  |

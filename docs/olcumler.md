@@ -56,6 +56,7 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-29 | ff4917c | **adım 4 kapı 3**: sabit görünür (Liquid Glass), Spotify çalıyor (dalga canlı, ilerleme akıyor), dokunmadan | 0.002 | 440559 | 6.05 | 2.25 | 46.10 | ng-measure 60s; geliştirici derlemesi `--config` |
 | 2026-11-29 | ff4917c | **adım 4 kapı 4**: ürün varsayılanı (Akıllı), tarayıcıda video oynuyor, dokunmadan | 0.002 | 402081 | 5.66 | 2.02 | 32.50 | ng-measure 60s |
 | 2026-11-29 | ff4917c | adım 4 dayanıklılık: aynı, sonraki 240 s (kullanıcı bilgisayarı kullanabildi) | 0.001 | 238680 | 7.54 | 2.45 | 32.59 | ng-measure 240s; commit sabit, Private WS +0,4 MB |
+| 2026-11-29 | 8f504c2 | adım 5 erken bellek (NF-02): açık panel söz görünümü, sahte medya, gerçek LRCLIB HTTPS isteğinden sonra (WinHTTP + Schannel yüklü; sonuç bulunamadı) | 0.000 | 22015 | 9.55 | 3.04 | 56.18 | ng-measure 15s; geliştirici derlemesi `--fake-media --lyrics --state open`; önbellek önceden silindi |
 
 ## DWM yükü (adım 4, 2026-11-29)
 - **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.
