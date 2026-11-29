@@ -49,6 +49,8 @@ pub struct Gpu {
     pub(crate) d2d: ID2D1Device,
     pub(crate) dcomp: IDCompositionDevice,
     pub(crate) dwrite: IDWriteFactory,
+    /// Gömülü yazı tipi (ADR 0014); kurulamazsa `None` ve sistem yazı tipi kullanılır.
+    pub(crate) fonts: Option<crate::font::Fonts>,
     backend: Backend,
     adapter: String,
     simulate_lost: Cell<bool>,
@@ -112,6 +114,10 @@ impl Gpu {
                 DCompositionCreateDevice(&dxgi).map_err(e("dcomp_device"))?;
             let dwrite: IDWriteFactory =
                 DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).map_err(e("dwrite_factory"))?;
+            let fonts = crate::font::Fonts::new(&dwrite);
+            if fonts.is_none() {
+                ng_core::logging::warn("render", "font_fallback");
+            }
             Ok(Rc::new(Self {
                 d3d,
                 dxgi_factory,
@@ -119,6 +125,7 @@ impl Gpu {
                 d2d,
                 dcomp,
                 dwrite,
+                fonts,
                 backend,
                 adapter: adapter_name,
                 simulate_lost: Cell::new(false),

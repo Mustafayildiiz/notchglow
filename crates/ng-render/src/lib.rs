@@ -15,6 +15,7 @@
 pub mod backdrop;
 pub mod decor;
 pub mod error;
+mod font;
 pub mod geom;
 pub mod gpu;
 pub mod icon;

@@ -76,6 +76,8 @@ Proje henüz erken aşamada. Fikir, hata bildirimi ve öneriler için [Issues](h
 
 [MIT](LICENSE)
 
+Arayüz yazı tipi M PLUS Rounded 1c, SIL Open Font License 1.1 ile dağıtılır ([`crates/ng-render/fonts/OFL.txt`](crates/ng-render/fonts/OFL.txt)).
+
 ---
 
 <details>

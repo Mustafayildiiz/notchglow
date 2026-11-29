@@ -36,9 +36,6 @@ use windows_numerics::{Matrix3x2, Vector2};
 use crate::error::{RenderError, e};
 use crate::geom::{Radii, RectDip, ShapeDip};
 
-/// Yazı tipi ailesi (Figma'da Inter; ürün Windows 11 sistem yazı tipini kullanır).
-const FONT_FAMILY: windows::core::PCWSTR = w!("Segoe UI Variable");
-
 /// Yatay hizalama.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Align {
@@ -85,6 +82,8 @@ pub struct Painter<'a> {
     pub(crate) factory: &'a ID2D1Factory1,
     pub(crate) brush: &'a ID2D1SolidColorBrush,
     pub(crate) dwrite: &'a IDWriteFactory,
+    /// Gömülü yazı tipi koleksiyonu (ADR 0014); yoksa sistem yazı tipi.
+    pub(crate) fonts: Option<&'a windows::Win32::Graphics::DirectWrite::IDWriteFontCollection>,
     pub(crate) grain: &'a ID2D1Bitmap1,
     pub(crate) svg: &'a crate::icon::SvgCache,
     pub(crate) err: Option<RenderError>,
@@ -517,8 +516,12 @@ impl Painter<'_> {
             let fmt = self
                 .dwrite
                 .CreateTextFormat(
-                    FONT_FAMILY,
-                    None,
+                    if self.fonts.is_some() {
+                        crate::font::FAMILY
+                    } else {
+                        crate::font::FALLBACK
+                    },
+                    self.fonts,
                     DWRITE_FONT_WEIGHT(i32::from(style.weight)),
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
