@@ -582,7 +582,30 @@ impl Worker {
         let ok = match c {
             MediaCommand::TogglePlay => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
             MediaCommand::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
-            MediaCommand::Previous => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+            MediaCommand::Previous => {
+                let view = self.last.as_ref();
+                let position = view
+                    .and_then(|v| v.progress)
+                    .map(|p| p.position_at(Instant::now()));
+                let can_seek = view.and_then(|v| v.media()).is_some_and(|m| m.can_seek);
+                let start = s
+                    .GetTimelineProperties()
+                    .and_then(|t| t.StartTime())
+                    .map_or(0, |t| t.Duration);
+                let mut r = Ok(true);
+                for step in model::previous_plan(position, can_seek) {
+                    r = match step {
+                        model::PrevStep::SeekStart => s
+                            .TryChangePlaybackPositionAsync(start)
+                            .and_then(|o| o.join()),
+                        model::PrevStep::Skip => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+                    };
+                    if !matches!(r, Ok(true)) {
+                        break;
+                    }
+                }
+                r
+            }
             MediaCommand::Seek(pos) => {
                 let start = s
                     .GetTimelineProperties()

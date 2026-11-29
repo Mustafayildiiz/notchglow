@@ -196,6 +196,28 @@ pub fn bytes_hash(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
+/// "Önceki" tuşunun adımı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrevStep {
+    /// Başa sar.
+    SeekStart,
+    /// Önceki parçaya geç (`TrySkipPreviousAsync`).
+    Skip,
+}
+
+/// Oynatıcılar (Spotify, tarayıcılar) konum ~3 s'yi geçtiyse "önceki"yi başa sarma olarak
+/// uygular; kullanıcı önceki şarkıya geçmek istiyor (kullanıcı denemesi 2026-11-29: "geri
+/// gitmiyor, gidip geri geliyor"). Konum eşiği aşmışsa önce başa sarılır ya da sarma
+/// desteklenmiyorsa iki kez geçilir.
+pub fn previous_plan(position: Option<Duration>, can_seek: bool) -> &'static [PrevStep] {
+    const RESTART_WINDOW: Duration = Duration::from_millis(2500);
+    match position {
+        Some(p) if p > RESTART_WINDOW && can_seek => &[PrevStep::SeekStart, PrevStep::Skip],
+        Some(p) if p > RESTART_WINDOW => &[PrevStep::Skip, PrevStep::Skip],
+        _ => &[PrevStep::Skip],
+    }
+}
+
 /// Tarayıcı oturumu mu (uygulama kimliğinden). Tarayıcı satırında site ikonu yerine
 /// oturumun kendi kapağı gösterilir.
 pub fn is_browser(aumid: &str) -> bool {
@@ -413,5 +435,19 @@ mod tests {
         assert!(is_browser("Chrome"));
         assert!(!is_browser("Spotify.exe"));
         assert!(is_browser("Opera.exe"));
+    }
+
+    #[test]
+    fn previous_goes_to_previous_track_not_restart() {
+        use PrevStep::*;
+        let s = Duration::from_secs;
+        assert_eq!(
+            previous_plan(Some(s(1)), true),
+            &[Skip],
+            "başta: doğrudan önceki"
+        );
+        assert_eq!(previous_plan(None, true), &[Skip]);
+        assert_eq!(previous_plan(Some(s(42)), true), &[SeekStart, Skip]);
+        assert_eq!(previous_plan(Some(s(42)), false), &[Skip, Skip]);
     }
 }
