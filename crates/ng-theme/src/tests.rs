@@ -64,7 +64,7 @@ fn close_and_short_springs() {
 fn shape_sizes() {
     use tokens::shape::*;
     for s in Shape::ALL {
-        assert_eq!((CLOSED_WIDTH.get(s), CLOSED_HEIGHT.get(s)), (190.0, 34.0));
+        assert_eq!((CLOSED_WIDTH.get(s), CLOSED_HEIGHT.get(s)), (190.0, 38.0));
         assert_eq!((OPEN_WIDTH.get(s), OPEN_HEIGHT.get(s)), (420.0, 168.0));
     }
     assert_eq!(MARGIN_TOP.get(Shape::Notch), 0.0);
@@ -85,7 +85,8 @@ fn alias_chains_resolve() {
     // Tema → Ton ilkeli.
     assert_eq!(
         SURFACE.at(lg(Tone::Koyu)),
-        Color::rgba(0.1, 0.1, 0.14, 0.45)
+        // Neredeyse siyah cam (kullanıcı kararı 2026-11-29).
+        Color::rgba(0.0392, 0.0392, 0.0471, 0.85)
     );
     // Tema → Ton → Ton (`lg/focus-ring` → `lg/accent`).
     assert_eq!(FOCUS_RING.at(lg(Tone::Koyu)), ACCENT.at(lg(Tone::Koyu)));
