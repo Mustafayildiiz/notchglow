@@ -75,10 +75,12 @@ enum ViewTimer {
     Wave,
     /// Söz görünümünde sonraki satırın zamanı geldi (M-06).
     Lyric,
+    /// Geçişte yeni içeriğin çizilme anı (eski içerik söndü).
+    Swap,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 9] = [
+    const ALL: [ViewTimer; 10] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -88,6 +90,7 @@ impl ViewTimer {
         ViewTimer::Clock,
         ViewTimer::Wave,
         ViewTimer::Lyric,
+        ViewTimer::Swap,
     ];
 
     const fn code(self) -> u32 {
@@ -101,6 +104,7 @@ impl ViewTimer {
             ViewTimer::Clock => 6,
             ViewTimer::Wave => 7,
             ViewTimer::Lyric => 8,
+            ViewTimer::Swap => 9,
         }
     }
 
@@ -491,13 +495,7 @@ impl Notch {
         let style = self.style();
         let content = self.content_for(i);
         let glow = paint::glow(self.look, content.as_ref(), self.glow_on);
-        let pane = lyrics_pane(
-            &self.lyrics,
-            self.lyrics_view,
-            self.lyrics_scroll,
-            content.as_ref(),
-        );
-        let r = self.views[i].animate(to, spring, style, glow, content.as_ref(), pane, &self.texts);
+        let r = self.views[i].animate(to, spring, style, glow);
         match r {
             Ok(settle) => {
                 self.commit();
@@ -505,6 +503,9 @@ impl Notch {
                 self.report(r);
                 self.timers
                     .start(ViewTimer::Settle.id(i), settle + Duration::from_millis(16));
+                // Yeni içerik eski içerik söndükten sonra çizilir (bkz. `View::swap`).
+                self.timers
+                    .start(ViewTimer::Swap.id(i), crate::view::CONTENT_SWAP);
             }
             Err(e) => self.report(Err(e)),
         }
@@ -513,6 +514,7 @@ impl Notch {
     }
 
     fn settle(&mut self, i: usize) {
+        self.timers.stop(ViewTimer::Swap.id(i));
         // İçerik yay sürerken değişmiş olabilir (ör. medya geldi): açık panel yeni
         // yüksekliğe yayla geçer. Görünmüyorsa yükseklik doğrudan uygulanır.
         if self.fit_open(i) && self.views[i].shown && !self.views[i].hiding {
@@ -1093,6 +1095,21 @@ impl Notch {
             ViewTimer::Lyric => {
                 self.redraw(i);
                 self.update_lyric_timer(i);
+            }
+            ViewTimer::Swap => {
+                if self.views[i].animating {
+                    let style = self.style();
+                    let content = self.content_for(i);
+                    let pane = lyrics_pane(
+                        &self.lyrics,
+                        self.lyrics_view,
+                        self.lyrics_scroll,
+                        content.as_ref(),
+                    );
+                    let r = self.views[i].swap(style, content.as_ref(), pane, &self.texts);
+                    self.report(r);
+                    self.commit();
+                }
             }
             ViewTimer::Hide => {
                 if self.views[i].hiding {

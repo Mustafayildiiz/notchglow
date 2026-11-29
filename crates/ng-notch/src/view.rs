@@ -52,6 +52,13 @@ pub(crate) const EFFECT_PAD: f32 = 40.0;
 const SHADOW_FADE_START: f64 = 0.6;
 /// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
 const LINE_SLIDE: f64 = 0.24;
+/// Geçişte eski içerik bu sürede söner; yeni içerik [`CONTENT_SWAP`] sonra çizilip
+/// [`CONTENT_IN`] içinde belirir (Figma 09: içerik opaklığı gecikmeli; kullanıcı denemesi
+/// 2026-11-29: geçişte sayfa kararmasın). Süsler yerleşince [`DECOR_IN`] içinde belirir.
+pub(crate) const CONTENT_OUT: f64 = 0.09;
+pub(crate) const CONTENT_SWAP: std::time::Duration = std::time::Duration::from_millis(100);
+const CONTENT_IN: f64 = 0.18;
+const DECOR_IN: f64 = 0.12;
 
 /// Pencere mesajının kaynağı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,9 +145,8 @@ pub(crate) struct View {
     progress_applied: Option<Option<paint::ProgressKey>>,
     /// Son uygulanan söz katmanı (aynı mantık; bir satır ilerleyince kayarak gelir).
     layer_applied: Option<Option<paint::LayerKey>>,
-    /// Son animasyonun ya da yerleşmenin durumu: açık → açık yükseklik değişiminde içerik
-    /// yay boyunca görünür kalsın (kullanıcı denemesi 2026-11-29: sözler açılınca kararıyordu).
-    last_phase: Phase,
+    /// Son kurulan gövde dolgusu (renk, gren, perde); aynıysa yeniden çizilmez.
+    fill_applied: Option<(Color, f32, Color)>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -236,7 +242,7 @@ impl View {
             wave_applied: None,
             progress_applied: None,
             layer_applied: None,
-            last_phase: Phase::Closed,
+            fill_applied: None,
             region: closed,
             glass_theme,
             shown: false,
@@ -260,6 +266,7 @@ impl View {
         self.wave_applied = None;
         self.progress_applied = None;
         self.layer_applied = None;
+        self.fill_applied = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
         let surface = Surface::new(
@@ -377,27 +384,17 @@ impl View {
         )
     }
 
-    /// Geçişi başlatır: bölge büyüyorsa hemen genişler, gövde dolgusu çizilir, gölge hedef
-    /// şekle göre çizilip yayın sonunda belirir, clip ve cam compositor'da oynar.
-    /// Döndürdüğü süre sonra [`View::settle`] çağrılmalıdır.
-    #[allow(clippy::too_many_arguments)]
+    /// Geçişi başlatır: bölge büyüyorsa hemen genişler, eski içerik hızla söner (yeni içerik
+    /// [`CONTENT_SWAP`] sonra [`View::swap`] ile çizilir), gölge hedef şekle göre çizilip
+    /// yayın sonunda belirir, clip ve cam compositor'da oynar. Dolgu ayrı katmanda kalır:
+    /// panel geçiş boyunca dolu görünür. Döndürdüğü süre sonra [`View::settle`] çağrılmalıdır.
     pub fn animate(
         &mut self,
         to: Phase,
         kind: SpringKind,
         style: Style,
         glow: Option<Color>,
-        content: Option<&ViewState>,
-        lyrics: Option<LyricsPane<'_>>,
-        texts: &Texts,
     ) -> ng_render::Result<std::time::Duration> {
-        // Açık panel yalnızca yükseklik değiştiriyorsa (söz görünümü, seçici) içerik yeni
-        // yerleşimle çizilir; clip yayla açılır ya da kapanır.
-        let keep = to == Phase::Open && self.last_phase == Phase::Open;
-        self.last_phase = to;
-        if keep {
-            self.redraw(style, content, lyrics, texts)?;
-        }
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
         if grows(target, self.region) {
@@ -408,24 +405,13 @@ impl View {
         self.motion
             .retarget_with(spring(kind), target, Instant::now());
         let settle = self.motion.settle_after();
-        let open = self.layout.shape(Phase::Open);
-        let has_backdrop = self.glass_theme;
         let look = style.look;
-        let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
-        let scrim = tokens::color::TEXT_SCRIM.at(look);
+        self.ensure_fill(style)?;
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        // Animasyon boyunca açık şeklin tamamı yüzey; clip neyin görüneceğini seçer. Gren ve
-        // metin perdesi de çizilir ki yerleşince ton sıçramasın.
-        if !keep {
-            g.surface.draw(|p| {
-                p.fill_shape(open, fill);
-                p.grain(open, grain);
-                p.fill_shape(open, scrim);
-            })?;
-        }
-        // Süsler (dalga, ilerleme) yay boyunca gizli; yerleşince yeniden kurulur.
+        g.surface.fade_content(1.0, 0.0, 0.0, CONTENT_OUT)?;
+        // Süsler (dalga, ilerleme, söz satırları) yay boyunca gizli; yerleşince belirir.
         g.surface.set_decor_opacity(0.0)?;
         // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
         paint_effects(&mut g.effects, look, target, glow)?;
@@ -435,6 +421,53 @@ impl View {
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
         Ok(settle)
+    }
+
+    /// Geçiş sürerken yeni içerik: hedef durumun yerleşimiyle çizilir ve belirir; süsler
+    /// yerleşmeye kadar gizli kalır.
+    pub fn swap(
+        &mut self,
+        style: Style,
+        content: Option<&ViewState>,
+        lyrics: Option<LyricsPane<'_>>,
+        texts: &Texts,
+    ) -> ng_render::Result<()> {
+        self.redraw(style, content, lyrics, texts)?;
+        let Some(g) = self.gfx.as_mut() else {
+            return Err(ng_render::RenderError::new("gpu_unavailable", 0));
+        };
+        g.surface.set_decor_opacity(0.0)?;
+        g.surface.fade_content(0.0, 1.0, 0.0, CONTENT_IN)
+    }
+
+    /// Gövde dolgusu (yüzey rengi + gren + metin perdesi) ayrı katmanda; yalnızca tema, ton
+    /// ya da cam durumu değişince yeniden çizilir. Pencerenin tamamını kaplar, görünen
+    /// kısmı clip seçer.
+    fn ensure_fill(&mut self, style: Style) -> ng_render::Result<()> {
+        let has_backdrop = self.glass_theme;
+        let key = (
+            style.body_fill(has_backdrop),
+            style.grain(has_backdrop),
+            tokens::color::TEXT_SCRIM.at(style.look),
+        );
+        if self.fill_applied == Some(key) {
+            return Ok(());
+        }
+        let Some(g) = self.gfx.as_mut() else {
+            return Err(ng_render::RenderError::new("gpu_unavailable", 0));
+        };
+        let all = ShapeDip {
+            rect: RectDip::new(0.0, 0.0, self.layout.win_w, self.layout.win_h),
+            radii: Radii::default(),
+        };
+        let (fill, grain, scrim) = key;
+        g.surface.set_fill(|p| {
+            p.fill_shape(all, fill);
+            p.grain(all, grain);
+            p.fill_shape(all, scrim);
+        })?;
+        self.fill_applied = Some(key);
+        Ok(())
     }
 
     /// Cam ve kenar katmanının animasyonu (commit sonrası; ADR 0006). Cam gizliyken de
@@ -456,15 +489,19 @@ impl View {
         lyrics: Option<LyricsPane<'_>>,
         texts: &Texts,
     ) -> ng_render::Result<()> {
-        self.animating = false;
+        let was_animating = std::mem::replace(&mut self.animating, false);
         let phase = self.machine.phase();
-        self.last_phase = phase;
         let shape = self.layout.shape(phase);
         let look = style.look;
         self.redraw(style, content, lyrics, texts)?;
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
+        g.surface.set_content_opacity(1.0)?;
+        if was_animating {
+            // Süsler geçişten sonra ani değil, yumuşak belirir.
+            g.surface.fade_decor_in(DECOR_IN)?;
+        }
         g.surface.set_clip(shape)?;
         g.surface.set_opacity(1.0)?;
         g.effects.set_opacity(1.0)?;
@@ -491,9 +528,7 @@ impl View {
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
-        let has_backdrop = self.glass_theme;
-        let (fill, grain) = (style.body_fill(has_backdrop), style.grain(has_backdrop));
-        let scrim = tokens::color::TEXT_SCRIM.at(look);
+        self.ensure_fill(style)?;
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
@@ -533,12 +568,8 @@ impl View {
             wave_progress: style.wave_progress,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
-        g.surface.draw(|p| {
-            p.fill_shape(shape, fill);
-            p.grain(shape, grain);
-            p.fill_shape(shape, scrim);
-            paint::content(p, &ctx);
-        })?;
+        // Gövde yüzeyi yalnızca içerik (dolgu ayrı katmanda, `ensure_fill`).
+        g.surface.draw(|p| paint::content(p, &ctx))?;
         let (wave, progress) = paint::decor(&ctx);
         if self.wave_applied != Some(wave) {
             g.surface.set_wave(wave)?;

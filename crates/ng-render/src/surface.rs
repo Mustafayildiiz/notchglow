@@ -51,6 +51,11 @@ pub struct Surface {
     _target: IDCompositionTarget,
     root: IDCompositionVisual,
     body: IDCompositionVisual,
+    /// Gövdenin opaklığı (içerik geçişte söner ve belirir; dolgu katmanı etkilenmez).
+    content_fx: IDCompositionEffectGroup,
+    /// Gövde dolgusu (yüzey rengi, gren, metin perdesi): içeriğin altında, aynı clip'le.
+    /// İçerik geçişte solup belirirken panel dolu görünsün (kullanıcı denemesi 2026-11-29).
+    fill: Option<IDCompositionVisual>,
     /// Kök visual'ın opaklığı (gölge akışı, gizlenirken solma; ADR 0010 eki).
     fx: IDCompositionEffectGroup,
     clip: IDCompositionRectangleClip,
@@ -94,6 +99,8 @@ impl Surface {
             // Spike 03: clip'li visual'da yumuşak kenar.
             body.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
                 .map_err(e("dcomp_border"))?;
+            let content_fx = gpu.dcomp.CreateEffectGroup().map_err(e("dcomp_effect"))?;
+            body.SetEffect(&content_fx).map_err(e("dcomp_effect"))?;
             root.AddVisual(&body, false, None).map_err(e("dcomp_add"))?;
             let fx = gpu.dcomp.CreateEffectGroup().map_err(e("dcomp_effect"))?;
             root.SetEffect(&fx).map_err(e("dcomp_effect"))?;
@@ -114,6 +121,8 @@ impl Surface {
                 _target: target,
                 root,
                 body,
+                content_fx,
+                fill: None,
                 fx,
                 clip,
                 swap,
@@ -502,6 +511,48 @@ impl Surface {
             ended?;
             Ok(surf)
         }
+    }
+
+    /// Gövde dolgusunu kurar: `f` pencerenin tamamı boyunda (DIP) bir DComp yüzeyine çizer;
+    /// görünen kısmı gövdenin clip'i seçer. Tema, ton ya da cam durumu değişince çağrılır.
+    /// Uygulanması için `Gpu::commit`.
+    pub fn set_fill(&mut self, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
+        let s = self.scale();
+        let (w, h) = (self.size_px.0 as f32 / s, self.size_px.1 as f32 / s);
+        let surf = self.paint_surface(w, h, 0.0, f)?;
+        // SAFETY: Visual bu cihazdan oluşturulur; clip bu yüzeyindir; eski dolgu çıkarılır.
+        unsafe {
+            let v = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            v.SetContent(&surf).map_err(e("dcomp_content"))?;
+            v.SetClip(&self.clip).map_err(e("dcomp_clip"))?;
+            v.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            if let Some(old) = self.fill.take() {
+                self.root.RemoveVisual(&old).map_err(e("dcomp_remove"))?;
+            }
+            // Gövdenin (içeriğin) altına.
+            self.root
+                .AddVisual(&v, false, &self.body)
+                .map_err(e("dcomp_add"))?;
+            self.fill = Some(v);
+        }
+        Ok(())
+    }
+
+    /// İçeriğin opaklığı (dolgu ve gölge etkilenmez). Uygulanması için `Gpu::commit`.
+    pub fn set_content_opacity(&self, opacity: f32) -> Result<()> {
+        set_opacity(&self.content_fx, opacity)
+    }
+
+    /// İçeriği compositor'da `from`'dan `to`'ya götürür (`delay` sonra, `duration`
+    /// içinde); uygulama kare üretmez.
+    pub fn fade_content(&self, from: f32, to: f32, delay: f64, duration: f64) -> Result<()> {
+        fade(&self.gpu, &self.content_fx, from, to, delay, duration)
+    }
+
+    /// Süsleri (dalga, ilerleme, söz katmanı) `duration` içinde belirtir.
+    pub fn fade_decor_in(&self, duration: f64) -> Result<()> {
+        fade(&self.gpu, self.decor.fx(), 0.0, 1.0, 0.0, duration)
     }
 
     /// Süslerin (dalga, ilerleme) opaklığı: şekil animasyonunda 0, yerleşince 1.

@@ -147,6 +147,25 @@ mod tests {
             gpu.commit().expect("commit");
         }
         s.set_layer(None, |_| {}).expect("katman kaldır");
+        // Dolgu katmanı (içeriğin altında) ve içerik solması/belirmesi.
+        for c in [color, Color::rgba(0.04, 0.04, 0.05, 0.55)] {
+            s.set_fill(|p| {
+                p.fill_shape(
+                    ShapeDip {
+                        rect: RectDip::new(0.0, 0.0, 400.0, 260.0),
+                        radii: Radii::default(),
+                    },
+                    c,
+                )
+            })
+            .expect("dolgu");
+            gpu.commit().expect("commit");
+        }
+        s.fade_content(1.0, 0.0, 0.0, 0.09).expect("söndür");
+        s.fade_content(0.0, 1.0, 0.0, 0.18).expect("belirt");
+        s.set_content_opacity(1.0).expect("opaklık");
+        s.fade_decor_in(0.12).expect("süs belir");
+        gpu.commit().expect("commit");
         s.set_decor_opacity(0.0).expect("opaklık");
         s.set_wave(None).expect("dalga kaldır");
         s.set_progress(None).expect("ilerleme kaldır");
