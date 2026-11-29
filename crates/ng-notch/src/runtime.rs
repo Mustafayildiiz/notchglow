@@ -132,6 +132,8 @@ pub struct DevOptions {
     /// 400 ms arayla aktif monitörü değiştirip görünümleri bu kadar kez yeniden kur
     /// (Aktif monitör modundaki yeniden kurulum yolunun sızıntı denetimi).
     pub rebuilds: u32,
+    /// Açık panel söz görünümüyle başlasın (görsel karşılaştırma).
+    pub lyrics: bool,
 }
 
 pub struct Notch {
@@ -219,7 +221,7 @@ impl Notch {
             last_live: false,
             last_track: None,
             lyrics: None,
-            lyrics_view: false,
+            lyrics_view: dev.lyrics,
             lyrics_scroll: 0,
             lyrics_want: false,
             events,

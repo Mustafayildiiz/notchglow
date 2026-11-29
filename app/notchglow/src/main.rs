@@ -26,15 +26,21 @@ const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
 /// Geliştirici seçenekleri yalnızca `dev` özelliğiyle derlenir (ölçüm ve görsel
 /// karşılaştırma); üründe yapılandırma her zaman `%APPDATA%\NotchGlow`'dan okunur.
-fn dev_args() -> (Option<PathBuf>, DevOptions, bool) {
+/// Dördüncü değer: sahte söz durumu (`--fake-lyrics`); varsa söz modülü kaydedilmez.
+fn dev_args() -> (
+    Option<PathBuf>,
+    DevOptions,
+    bool,
+    Option<ng_core::LyricsState>,
+) {
     #[cfg(feature = "dev")]
     {
         let d = dev::parse(std::env::args().skip(1));
-        (d.config, d.notch, d.fake_media)
+        (d.config, d.notch, d.fake_media, d.fake_lyrics)
     }
     #[cfg(not(feature = "dev"))]
     {
-        (None, DevOptions::default(), false)
+        (None, DevOptions::default(), false, None)
     }
 }
 
@@ -55,7 +61,7 @@ fn main() {
 
     ng_platform::dpi::enable_per_monitor_v2();
 
-    let (cfg_override, dev, fake_media) = dev_args();
+    let (cfg_override, dev, fake_media, fake_lyrics) = dev_args();
     let app_dir = config::app_dir();
     if let Some(d) = &app_dir {
         logging::init(&d.join("logs"));
@@ -87,8 +93,10 @@ fn main() {
             .register(Box::new(ng_mod_media::MediaModule::new()));
     }
     // Sözler (M-06, ADR 0013): istek yalnızca notch sözleri gösterirken gider.
-    host.borrow_mut()
-        .register(Box::new(ng_mod_lyrics::LyricsModule::new()));
+    if fake_lyrics.is_none() {
+        host.borrow_mut()
+            .register(Box::new(ng_mod_lyrics::LyricsModule::new()));
+    }
     host.borrow_mut().start_all();
 
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
@@ -115,11 +123,19 @@ fn main() {
     logging::info("app", "started");
     #[cfg(feature = "dev")]
     if fake_media {
+        let view = dev::fake_media();
+        let track = ng_core::TrackKey::of_view(&view);
         let _ = bus.sender().send(Event::Present {
             module: ng_mod_media::ID,
             class: ng_core::PriorityClass::Media,
-            view: Box::new(dev::fake_media()),
+            view: Box::new(view),
         });
+        if let (Some(track), Some(state)) = (track, fake_lyrics) {
+            let _ = bus.sender().send(Event::Lyrics {
+                track,
+                state: Box::new(state),
+            });
+        }
     }
 
     let tx = bus.sender();
