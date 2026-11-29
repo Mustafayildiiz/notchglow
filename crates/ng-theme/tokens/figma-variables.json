@@ -973,16 +973,16 @@
           "description": "Parıltı katman opaklığı (yüzde, 0–100).",
           "values": {
             "Liquid Glass": {
-              "number": 70
+              "number": 35
             },
             "Material You": {
-              "number": 50
+              "number": 25
             },
             "Buzlu Cam": {
-              "number": 55
+              "number": 28
             },
             "Düz": {
-              "number": 40
+              "number": 20
             },
             "Yüksek Kontrast": {
               "number": 0
@@ -3197,7 +3197,7 @@
                 1,
                 1,
                 1,
-                0.35
+                0.12
               ]
             },
             "Açık": {
@@ -3243,7 +3243,7 @@
                 0.0392,
                 0.0392,
                 0.0471,
-                0.85
+                0.55
               ]
             },
             "Açık": {

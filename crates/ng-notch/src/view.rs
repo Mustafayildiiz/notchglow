@@ -34,10 +34,12 @@ const HAIRLINE: f32 = tokens::stroke::HAIRLINE;
 /// (r2, y+1, %35) şimdilik yok: kenar WinRT katmanında şekli izliyor, iç gölge ince ayarda
 /// (kullanıcı 2026-11-28: önce mekanik, güzelleştirme sonra). Efekt değerleridir.
 const RIM_WIDTH: f32 = 1.2;
+/// Kullanıcı isteği 2026-11-29: kenar sırıtmasın, hafif bir üst parlama kalsın (Figma
+/// "Kenar ışığı" gradyanı da güncellendi).
 const RIM_STOPS: [(f32, Color); 3] = [
-    (0.0, Color::rgba(1.0, 1.0, 1.0, 0.9)),
-    (0.45, Color::rgba(1.0, 1.0, 1.0, 0.05)),
-    (1.0, Color::rgba(1.0, 1.0, 1.0, 0.25)),
+    (0.0, Color::rgba(1.0, 1.0, 1.0, 0.28)),
+    (0.45, Color::rgba(1.0, 1.0, 1.0, 0.02)),
+    (1.0, Color::rgba(1.0, 1.0, 1.0, 0.06)),
 ];
 /// X-01 parıltısı: Figma 02 "parıltı açık" 22 px bulanık.
 const GLOW_RADIUS: f32 = 22.0;

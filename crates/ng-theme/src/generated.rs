@@ -145,7 +145,7 @@ pub mod color {
 
     /// `color/stroke` (Tema, Tema × Ton)
     pub const STROKE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(1.0, 1.0, 1.0, 0.35), Color::rgba(1.0, 1.0, 1.0, 0.85)], // Liquid Glass
+        [Color::rgba(1.0, 1.0, 1.0, 0.12), Color::rgba(1.0, 1.0, 1.0, 0.85)], // Liquid Glass
         [Color::rgba(0.2902, 0.2667, 0.3451, 1.0), Color::rgba(0.7922, 0.7686, 0.8157, 1.0)], // Material You
         [Color::rgba(1.0, 1.0, 1.0, 0.12), Color::rgba(0.0, 0.0, 0.0, 0.08)], // Buzlu Cam
         [Color::rgba(1.0, 1.0, 1.0, 0.08), Color::rgba(0.0, 0.0, 0.0, 0.1)], // Düz
@@ -163,7 +163,7 @@ pub mod color {
 
     /// `color/surface` (Tema, Tema × Ton)
     pub const SURFACE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.0392, 0.0392, 0.0471, 0.85), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
+        [Color::rgba(0.0392, 0.0392, 0.0471, 0.55), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
         [Color::rgba(0.1294, 0.1216, 0.149, 1.0), Color::rgba(0.9529, 0.9294, 0.9686, 1.0)], // Material You
         [Color::rgba(0.0392, 0.0392, 0.0471, 0.85), Color::rgba(0.95, 0.95, 0.95, 0.78)], // Buzlu Cam
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz
@@ -286,7 +286,7 @@ pub mod fx {
     /// `fx/glow-strength` (Tema, Tema)
     ///
     /// Parıltı katman opaklığı (yüzde, 0–100).
-    pub const GLOW_STRENGTH: ByTheme<f32> = ByTheme([70.0, 50.0, 55.0, 40.0, 0.0]);
+    pub const GLOW_STRENGTH: ByTheme<f32> = ByTheme([35.0, 25.0, 28.0, 20.0, 0.0]);
 
     /// `fx/grain` (Tema, Tema)
     pub const GRAIN: ByTheme<bool> = ByTheme([false, false, true, false, false]);
