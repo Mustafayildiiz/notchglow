@@ -51,3 +51,27 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-28 | 45d6cda | **adım 3 kapı**: Liquid Glass Koyu görünür (sabit), 4 aç/kapa sonrası, kullanıcı dokunmadan, boşta | 0.000 | 103339 | 2.41 | 0.98 | 43.22 | ng-measure 60s; önceki %0,018–0,026 ölçümleri kullanıcı etkinliğindendi |
 | 2026-11-29 | 1a594d7 | adım 4 erken bellek: ürün varsayılanı + medya modülü (bir oturum, duraklatılmış), pencere 368'lik panele göre; her zaman çizelgesi olayında tam okuma | 0.003 | 2563317 | 9.90 | 3.25 | 54.10 | ng-measure 60s; kullanıcı bilgisayarı kullanırken |
 | 2026-11-29 | 88935e1 | adım 4: aynı, zaman çizelgesi olayında yalnızca o oturumun çizelgesi okunur | 0.000 | 399306 | 5.38 | 1.78 | 32.29 | ng-measure 60s; kullanıcı bilgisayarı kullanırken; kapı ölçümü kullanıcı dokunmadan yapılacak |
+| 2026-11-29 | ff4917c | **adım 4 kapı 1**: ürün varsayılanı (Akıllı + Aktif), medya oturumu yok, kullanıcı dokunmadan | 0.000 | 127540 | 3.44 | 1.29 | 32.09 | ng-measure 60s; başlatmadan 15 s sonra |
+| 2026-11-29 | ff4917c | **adım 4 kapı 2**: sabit görünür (Liquid Glass), Spotify duraklatılmış (dalga durgun), dokunmadan | 0.000 | 395260 | 5.88 | 2.17 | 57.91 | ng-measure 60s; geliştirici derlemesi `--config` |
+| 2026-11-29 | ff4917c | **adım 4 kapı 3**: sabit görünür (Liquid Glass), Spotify çalıyor (dalga canlı, ilerleme akıyor), dokunmadan | 0.002 | 440559 | 6.05 | 2.25 | 46.10 | ng-measure 60s; geliştirici derlemesi `--config` |
+| 2026-11-29 | ff4917c | **adım 4 kapı 4**: ürün varsayılanı (Akıllı), tarayıcıda video oynuyor, dokunmadan | 0.002 | 402081 | 5.66 | 2.02 | 32.50 | ng-measure 60s |
+| 2026-11-29 | ff4917c | adım 4 dayanıklılık: aynı, sonraki 240 s (kullanıcı bilgisayarı kullanabildi) | 0.001 | 238680 | 7.54 | 2.45 | 32.59 | ng-measure 240s; commit sabit, Private WS +0,4 MB |
+
+## DWM yükü (adım 4, 2026-11-29)
+- **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.
+- **Değerler** tek çekirdek ölçeğindedir (%100 = bir mantıksal işlemci; 16 işlemcide toplamın 1/16'sı). Ölçüm sırasında kullanıcı dokunmadı.
+- Notch'un kendi süreci bütün satırlarda ~%0 kaldı. Yük DWM'de: notch görünürken compositor'u her karede çizmeye zorlayan iki şey var.
+
+| Durum | DWM % (tek çekirdek) |
+| --- | --- |
+| Notch kapalı (süreç yok) | 0,00 |
+| Düz tema, görünür, dalga durgun | 0,28 |
+| Liquid Glass, görünür, `--no-glass` (ton yedeği) | 0,00 |
+| Liquid Glass, görünür, cam açık, dalga durgun | 6,4–15,2 |
+| Düz tema, görünür, dalga canlı (Spotify çalıyor) | 16,9 |
+| Liquid Glass, görünür, cam açık, dalga canlı | 25,9–31,1 |
+
+**Sonuçlar (kullanıcıya soruldu):**
+- **Canlı ses dalgası (M-03):** sürekli bir compositor animasyonudur; DWM'e tek çekirdeğin ~%17'si kadar yük getirir.
+- **Cam bulanıklığı (HostBackdropBrush, ADR 0006):** notch görünürken, içerik durgun olsa da DWM'e %6–15 yük getirir. Bu adım 2'den beri vardır; daha önce ölçülmemişti.
+
