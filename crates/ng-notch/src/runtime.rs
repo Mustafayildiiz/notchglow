@@ -491,7 +491,13 @@ impl Notch {
         let style = self.style();
         let content = self.content_for(i);
         let glow = paint::glow(self.look, content.as_ref(), self.glow_on);
-        let r = self.views[i].animate(to, spring, style, glow);
+        let pane = lyrics_pane(
+            &self.lyrics,
+            self.lyrics_view,
+            self.lyrics_scroll,
+            content.as_ref(),
+        );
+        let r = self.views[i].animate(to, spring, style, glow, content.as_ref(), pane, &self.texts);
         match r {
             Ok(settle) => {
                 self.commit();

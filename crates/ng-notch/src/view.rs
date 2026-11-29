@@ -134,6 +134,9 @@ pub(crate) struct View {
     progress_applied: Option<Option<paint::ProgressKey>>,
     /// Son uygulanan söz katmanı (aynı mantık; bir satır ilerleyince kayarak gelir).
     layer_applied: Option<Option<paint::LayerKey>>,
+    /// Son animasyonun ya da yerleşmenin durumu: açık → açık yükseklik değişiminde içerik
+    /// yay boyunca görünür kalsın (kullanıcı denemesi 2026-11-29: sözler açılınca kararıyordu).
+    last_phase: Phase,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -228,6 +231,7 @@ impl View {
             wave_applied: None,
             progress_applied: None,
             layer_applied: None,
+            last_phase: Phase::Closed,
             region: closed,
             glass_theme,
             shown: false,
@@ -370,13 +374,24 @@ impl View {
     /// Geçişi başlatır: bölge büyüyorsa hemen genişler, gövde dolgusu çizilir, gölge hedef
     /// şekle göre çizilip yayın sonunda belirir, clip ve cam compositor'da oynar.
     /// Döndürdüğü süre sonra [`View::settle`] çağrılmalıdır.
+    #[allow(clippy::too_many_arguments)]
     pub fn animate(
         &mut self,
         to: Phase,
         kind: SpringKind,
         style: Style,
         glow: Option<Color>,
+        content: Option<&ViewState>,
+        lyrics: Option<LyricsPane<'_>>,
+        texts: &Texts,
     ) -> ng_render::Result<std::time::Duration> {
+        // Açık panel yalnızca yükseklik değiştiriyorsa (söz görünümü, seçici) içerik yeni
+        // yerleşimle çizilir; clip yayla açılır ya da kapanır.
+        let keep = to == Phase::Open && self.last_phase == Phase::Open;
+        self.last_phase = to;
+        if keep {
+            self.redraw(style, content, lyrics, texts)?;
+        }
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
         if grows(target, self.region) {
@@ -397,11 +412,13 @@ impl View {
         };
         // Animasyon boyunca açık şeklin tamamı yüzey; clip neyin görüneceğini seçer. Gren ve
         // metin perdesi de çizilir ki yerleşince ton sıçramasın.
-        g.surface.draw(|p| {
-            p.fill_shape(open, fill);
-            p.grain(open, grain);
-            p.fill_shape(open, scrim);
-        })?;
+        if !keep {
+            g.surface.draw(|p| {
+                p.fill_shape(open, fill);
+                p.grain(open, grain);
+                p.fill_shape(open, scrim);
+            })?;
+        }
         // Süsler (dalga, ilerleme) yay boyunca gizli; yerleşince yeniden kurulur.
         g.surface.set_decor_opacity(0.0)?;
         // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
@@ -435,6 +452,7 @@ impl View {
     ) -> ng_render::Result<()> {
         self.animating = false;
         let phase = self.machine.phase();
+        self.last_phase = phase;
         let shape = self.layout.shape(phase);
         let look = style.look;
         self.redraw(style, content, lyrics, texts)?;
