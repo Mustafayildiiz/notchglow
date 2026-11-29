@@ -163,9 +163,9 @@ pub mod color {
 
     /// `color/surface` (Tema, Tema × Ton)
     pub const SURFACE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.1, 0.1, 0.14, 0.45), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
+        [Color::rgba(0.0392, 0.0392, 0.0471, 0.85), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
         [Color::rgba(0.1294, 0.1216, 0.149, 1.0), Color::rgba(0.9529, 0.9294, 0.9686, 1.0)], // Material You
-        [Color::rgba(0.13, 0.13, 0.14, 0.78), Color::rgba(0.95, 0.95, 0.95, 0.78)], // Buzlu Cam
+        [Color::rgba(0.0392, 0.0392, 0.0471, 0.85), Color::rgba(0.95, 0.95, 0.95, 0.78)], // Buzlu Cam
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Yüksek Kontrast
     ]);
