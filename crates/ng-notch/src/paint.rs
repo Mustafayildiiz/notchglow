@@ -886,20 +886,34 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     }
 }
 
-/// Ses dalgasının rengi: kapağın baskın rengi, okunur kalsın diye açıklığı en az
-/// [`WAVE_MIN_LIGHTNESS`]'e çekilir (kullanıcı isteği 2026-11-29: "müziğe göre renk").
-/// Kapak yoksa ve Yüksek Kontrast'ta temanın `color/accent`'i.
+/// Ses dalgasının rengi: kapağın baskın rengi, sakinleştirilmiş (doygunluk en fazla
+/// [`WAVE_MAX_SATURATION`], açıklık [`WAVE_MIN_LIGHTNESS`]–[`WAVE_MAX_LIGHTNESS`];
+/// kullanıcı isteği 2026-11-29: "müziğe göre renk, cırtlak olmasın, varsayılan gri").
+/// Renk yoksa `color/text-secondary`; Yüksek Kontrast'ta `color/accent`.
 pub(crate) fn wave_color(look: Look, v: &ViewState) -> Color {
-    let theme = tokens::color::ACCENT.at(look);
+    if look.theme == ng_theme::Theme::YuksekKontrast {
+        return tokens::color::ACCENT.at(look);
+    }
     match v.accent {
-        Some([r, g, b, _]) if look.theme != ng_theme::Theme::YuksekKontrast => {
+        // Sakin ton (kullanıcı 2026-11-29: "çok cırtlak olmasın"): doygunluk sınırlı,
+        // açıklık dar bir aralıkta.
+        Some([r, g, b, _]) => {
             let (h, s, l) = hsl(r, g, b);
-            let (r, g, b) = rgb(h, s, l.max(WAVE_MIN_LIGHTNESS));
+            let (r, g, b) = rgb(
+                h,
+                s.min(WAVE_MAX_SATURATION),
+                l.clamp(WAVE_MIN_LIGHTNESS, WAVE_MAX_LIGHTNESS),
+            );
             Color::rgba(r, g, b, 1.0)
         }
-        _ => theme,
+        // Renk yoksa gri (mavi değil).
+        None => tokens::color::TEXT_SECONDARY.at(look),
     }
 }
+
+/// Dalga renginin en yüksek doygunluğu ve açıklığı (HSL).
+pub(crate) const WAVE_MAX_SATURATION: f32 = 0.55;
+pub(crate) const WAVE_MAX_LIGHTNESS: f32 = 0.75;
 
 /// Düz renkli bir yüzeyin üstündeki yazı rengi: göreli parlaklığa göre siyah ya da beyaz.
 pub(crate) fn on_color(bg: Color) -> Color {
@@ -1021,21 +1035,23 @@ mod tests {
     fn wave_follows_cover_color_and_stays_light() {
         let look = Look::default();
         let mut v = media(true, 1);
-        // Koyu kırmızı kapak: ton korunur, açıklık en az %60.
+        // Koyu, doygun kırmızı kapak: ton korunur, açıklık en az %60, doygunluk sınırlı.
         v.accent = Some([0.4, 0.0, 0.0, 1.0]);
         let c = wave_color(look, &v);
-        let (h, _, l) = hsl(c.r, c.g, c.b);
-        assert!(
-            h.abs() < 1.0 && (l - WAVE_MIN_LIGHTNESS).abs() < 1e-3,
-            "{c:?}"
-        );
-        // Açık renk olduğu gibi kalır.
-        v.accent = Some([0.5, 0.8, 1.0, 1.0]);
-        let c = wave_color(look, &v);
-        assert!((c.r - 0.5).abs() < 1e-3 && (c.g - 0.8).abs() < 1e-3 && (c.b - 1.0).abs() < 1e-3);
-        // Kapak yok ya da Yüksek Kontrast: tema rengi.
+        let (h, s, l) = hsl(c.r, c.g, c.b);
+        assert!(h.abs() < 1.0, "{c:?}");
+        assert!((l - WAVE_MIN_LIGHTNESS).abs() < 1e-3, "{c:?}");
+        assert!(s <= WAVE_MAX_SATURATION + 1e-3, "{c:?}");
+        // Çok açık renk kısılır.
+        v.accent = Some([0.95, 0.97, 1.0, 1.0]);
+        let (_, _, l) = {
+            let c = wave_color(look, &v);
+            hsl(c.r, c.g, c.b)
+        };
+        assert!(l <= WAVE_MAX_LIGHTNESS + 1e-3);
+        // Renk yok: gri; Yüksek Kontrast: tema rengi.
         v.accent = None;
-        assert_eq!(wave_color(look, &v), tokens::color::ACCENT.at(look));
+        assert_eq!(wave_color(look, &v), tokens::color::TEXT_SECONDARY.at(look));
         v.accent = Some([0.4, 0.0, 0.0, 1.0]);
         let hc = Look {
             theme: ng_theme::Theme::YuksekKontrast,
