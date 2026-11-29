@@ -16,7 +16,7 @@ media-unknown-player = Player
 # Lyrics (M-06)
 lyrics-source = Lyrics: LRCLIB
 lyrics-loading = Looking for lyrics…
-lyrics-not-found = No lyrics found for this song
+lyrics-not-found = No lyrics found for this media
 lyrics-not-found-source = Source: open lyrics service (LRCLIB)
 lyrics-instrumental = This song is instrumental
 lyrics-error-title = The lyrics service didn't respond
