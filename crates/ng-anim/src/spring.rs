@@ -15,9 +15,11 @@ pub struct SpringParams {
 }
 
 impl SpringParams {
+    /// Açılış yayı (Figma `spring/stiffness`, `spring/damping`): 260/30, ζ ≈ 0,93, görünür
+    /// aşım yok (kullanıcı isteği 2026-11-29: "gidip gelmesin"; önceki 300/26 ζ ≈ 0,75).
     pub const DEFAULT: Self = Self {
-        stiffness: 300.0,
-        damping: 26.0,
+        stiffness: 260.0,
+        damping: 30.0,
         mass: 1.0,
     };
 
@@ -226,7 +228,13 @@ impl Spring {
 mod tests {
     use super::*;
 
-    const P: SpringParams = SpringParams::DEFAULT;
+    /// Çözücü doğrulaması için sabit referans: Figma 09'un ilk yayı (300/26), spike 01'de
+    /// Figma kesitleriyle karşılaştırıldı. Ürün varsayılanından bağımsızdır.
+    const P: SpringParams = SpringParams {
+        stiffness: 300.0,
+        damping: 26.0,
+        mass: 1.0,
+    };
 
     /// 0 → 1 basamak yanıtını ince adımla tarar.
     fn step_response() -> (Spring, Vec<(f64, f64, f64)>) {
@@ -250,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn default_params_match_figma() {
+    fn reference_params() {
         assert!((P.omega0() - 17.3205).abs() < 1e-3);
         assert!((P.zeta() - 0.75056).abs() < 1e-4);
     }

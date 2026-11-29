@@ -279,9 +279,9 @@ mod tests {
     fn springs_follow_figma() {
         assert_eq!(spring(SpringKind::Open), SpringParams::DEFAULT);
         let c = spring(SpringKind::Close);
-        assert_eq!((c.stiffness, c.damping), (380.0, 34.0));
+        assert_eq!((c.stiffness, c.damping), (340.0, 34.0));
         let s = spring(SpringKind::Short);
-        assert_eq!((s.stiffness, s.damping), (420.0, 30.0));
+        assert_eq!((s.stiffness, s.damping), (380.0, 34.0));
         let r = spring(SpringKind::Reveal);
         assert_eq!((r.stiffness, r.damping), (200.0, 24.0));
         // İniş açılıştan yavaş ama aşımsız (sönüm oranı ≥ 0,8).

@@ -4351,7 +4351,7 @@
         {
           "name": "spring/close-damping",
           "type": "FLOAT",
-          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
               "number": 34
@@ -4361,20 +4361,20 @@
         {
           "name": "spring/close-stiffness",
           "type": "FLOAT",
-          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 380
+              "number": 340
             }
           }
         },
         {
           "name": "spring/damping",
           "type": "FLOAT",
-          "description": "",
+          "description": "(aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 26
+              "number": 30
             }
           }
         },
@@ -4411,30 +4411,30 @@
         {
           "name": "spring/short-damping",
           "type": "FLOAT",
-          "description": "Kısa genişleme yayı, Figma 09",
+          "description": "Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 30
+              "number": 34
             }
           }
         },
         {
           "name": "spring/short-stiffness",
           "type": "FLOAT",
-          "description": "Kısa genişleme yayı, Figma 09",
+          "description": "Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 420
+              "number": 380
             }
           }
         },
         {
           "name": "spring/stiffness",
           "type": "FLOAT",
-          "description": "",
+          "description": "(aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 300
+              "number": 260
             }
           }
         }

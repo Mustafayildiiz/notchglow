@@ -170,10 +170,10 @@ mod tests {
 
     #[test]
     fn retarget_with_switches_spring_continuously() {
-        // Figma 09: kapanış yayı (380/34) daha sert ve daha sönümlü; daha çabuk oturur.
+        // Belirgin biçimde sert bir yay daha çabuk oturur: `retarget_with` verilen yayı kullanır.
         let close = SpringParams {
-            stiffness: 380.0,
-            damping: 34.0,
+            stiffness: 600.0,
+            damping: 49.0,
             mass: 1.0,
         };
         let t0 = Instant::now();

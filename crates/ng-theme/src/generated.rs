@@ -450,16 +450,18 @@ pub mod spring {
 
     /// `spring/close-damping` (Hareket, sabit)
     ///
-    /// Kapanış yayı (Açık → kapalı), Figma 09
+    /// Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)
     pub const CLOSE_DAMPING: f32 = 34.0;
 
     /// `spring/close-stiffness` (Hareket, sabit)
     ///
-    /// Kapanış yayı (Açık → kapalı), Figma 09
-    pub const CLOSE_STIFFNESS: f32 = 380.0;
+    /// Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)
+    pub const CLOSE_STIFFNESS: f32 = 340.0;
 
     /// `spring/damping` (Hareket, sabit)
-    pub const DAMPING: f32 = 26.0;
+    ///
+    /// (aşımsız, kullanıcı isteği 2026-11-29)
+    pub const DAMPING: f32 = 30.0;
 
     /// `spring/mass` (Hareket, sabit)
     pub const MASS: f32 = 1.0;
@@ -476,16 +478,18 @@ pub mod spring {
 
     /// `spring/short-damping` (Hareket, sabit)
     ///
-    /// Kısa genişleme yayı, Figma 09
-    pub const SHORT_DAMPING: f32 = 30.0;
+    /// Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)
+    pub const SHORT_DAMPING: f32 = 34.0;
 
     /// `spring/short-stiffness` (Hareket, sabit)
     ///
-    /// Kısa genişleme yayı, Figma 09
-    pub const SHORT_STIFFNESS: f32 = 420.0;
+    /// Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)
+    pub const SHORT_STIFFNESS: f32 = 380.0;
 
     /// `spring/stiffness` (Hareket, sabit)
-    pub const STIFFNESS: f32 = 300.0;
+    ///
+    /// (aşımsız, kullanıcı isteği 2026-11-29)
+    pub const STIFFNESS: f32 = 260.0;
 }
 
 pub mod stroke {
