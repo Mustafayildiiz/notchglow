@@ -25,7 +25,7 @@ use ng_render::{Gpu, Image, Radii, RectDip, ShapeDip, ShapeMotion, Surface};
 use ng_theme::{Color, Look, tokens};
 
 use crate::layout::{Layout, spring};
-use crate::paint::{self, Texts, Ui};
+use crate::paint::{self, LyricsPane, Texts, Ui};
 use crate::state::{Machine, Phase, SpringKind, Triggers};
 
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
@@ -48,6 +48,8 @@ const SHADOW_OFFSET_Y: f32 = 8.0;
 pub(crate) const EFFECT_PAD: f32 = 40.0;
 /// Gölge yayın son bölümünde belirir (yerleşme süresinin oranı; ADR 0010 eki).
 const SHADOW_FADE_START: f64 = 0.6;
+/// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
+const LINE_SLIDE: f64 = 0.24;
 
 /// Pencere mesajının kaynağı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +130,8 @@ pub(crate) struct View {
     /// her yeniden çizimde (süre etiketi, hover) baştan başlamasın, ilerleme akmaya devam etsin.
     wave_applied: Option<Option<ng_render::WaveSpec>>,
     progress_applied: Option<Option<paint::ProgressKey>>,
+    /// Son uygulanan söz katmanı (aynı mantık; bir satır ilerleyince kayarak gelir).
+    layer_applied: Option<Option<paint::LayerKey>>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -221,6 +225,7 @@ impl View {
             cover: None,
             wave_applied: None,
             progress_applied: None,
+            layer_applied: None,
             region: closed,
             glass_theme,
             shown: false,
@@ -242,6 +247,7 @@ impl View {
         self.cover = None;
         self.wave_applied = None;
         self.progress_applied = None;
+        self.layer_applied = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
         let surface = Surface::new(
@@ -422,13 +428,14 @@ impl View {
         &mut self,
         style: Style,
         content: Option<&ViewState>,
+        lyrics: Option<LyricsPane<'_>>,
         texts: &Texts,
     ) -> ng_render::Result<()> {
         self.animating = false;
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
-        self.redraw(style, content, texts)?;
+        self.redraw(style, content, lyrics, texts)?;
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
@@ -452,6 +459,7 @@ impl View {
         &mut self,
         style: Style,
         content: Option<&ViewState>,
+        lyrics: Option<LyricsPane<'_>>,
         texts: &Texts,
     ) -> ng_render::Result<()> {
         let phase = self.machine.phase();
@@ -483,6 +491,7 @@ impl View {
             texts,
             now: Instant::now(),
             wave_live: self.wave_burst || phase == Phase::Open,
+            lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         g.surface.draw(|p| {
             p.fill_shape(shape, fill);
@@ -499,6 +508,25 @@ impl View {
         if self.progress_applied != Some(key) {
             g.surface.set_progress(progress.map(|(s, _)| s))?;
             self.progress_applied = Some(key);
+        }
+        // Söz satırları (M-06): satır değişince katman yeniden kurulur; bir satır
+        // ilerlediyse aşağıdan kayarak gelir. Compositor oynatır, uygulama kare üretmez.
+        let layer = paint::layer(&ctx);
+        let key = layer.map(|(_, k)| k);
+        if self.layer_applied != Some(key) {
+            let prev = self.layer_applied.flatten();
+            let spec = layer.map(|(rect, k)| ng_render::LayerSpec {
+                rect,
+                overscan: crate::panel::LINE_STEP,
+                slide_from: if k.slides_from(prev) {
+                    crate::panel::LINE_STEP
+                } else {
+                    0.0
+                },
+                duration: LINE_SLIDE,
+            });
+            g.surface.set_layer(spec, |p| paint::lyric_lines(p, &ctx))?;
+            self.layer_applied = Some(key);
         }
         g.surface.set_decor_opacity(1.0)?;
         Ok(())

@@ -13,3 +13,13 @@ media-playing = playing
 media-paused = paused
 media-unknown-title = Unknown title
 media-unknown-player = Player
+# Lyrics (M-06)
+lyrics-source = Lyrics: LRCLIB
+lyrics-loading = Looking for lyrics…
+lyrics-not-found = No lyrics found for this song
+lyrics-not-found-source = Source: open lyrics service (LRCLIB)
+lyrics-instrumental = This song is instrumental
+lyrics-error-title = The lyrics service didn't respond
+lyrics-error-body = Music keeps playing. Trying again automatically in { $secs } s.
+lyrics-error-body-manual = Music keeps playing.
+lyrics-retry = Try again

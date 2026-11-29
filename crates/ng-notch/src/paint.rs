@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use ng_core::i18n::I18n;
-use ng_core::{MediaDetail, PlayStatus, ViewState};
+use ng_core::{LyricLine, LyricsState, MediaDetail, PlayStatus, ViewState};
 use ng_render::{
     Align, Icon, Image, Painter, ProgressSpec, Radii, RectDip, ShapeDip, TextStyle, WaveSpec,
 };
@@ -28,11 +28,39 @@ pub struct Texts {
     pub paused: String,
     pub unknown_title: String,
     pub unknown_player: String,
+    pub lyrics_source: String,
+    pub lyrics_loading: String,
+    pub lyrics_not_found: String,
+    pub lyrics_not_found_source: String,
+    pub lyrics_instrumental: String,
+    pub lyrics_error_title: String,
+    /// "… { $secs } sn sonra …" metninin sayıdan önceki ve sonraki parçaları.
+    pub lyrics_error_auto: (String, String),
+    pub lyrics_error_manual: String,
+    pub lyrics_retry: String,
 }
 
 impl Texts {
     pub fn from_i18n(i: &I18n) -> Self {
+        // Saniye çizimde bilinir; metin bir kez biçimlenir ve sayının yerinden bölünür.
+        const MARK: i64 = 987_654_321;
+        let mut args = ng_core::i18n::FluentArgs::new();
+        args.set("secs", MARK);
+        let auto = i.t_args("lyrics-error-body", Some(&args));
+        let lyrics_error_auto = match auto.split_once(&MARK.to_string()) {
+            Some((a, b)) => (a.to_owned(), b.to_owned()),
+            None => (auto.clone(), String::new()),
+        };
         Self {
+            lyrics_source: i.t("lyrics-source"),
+            lyrics_loading: i.t("lyrics-loading"),
+            lyrics_not_found: i.t("lyrics-not-found"),
+            lyrics_not_found_source: i.t("lyrics-not-found-source"),
+            lyrics_instrumental: i.t("lyrics-instrumental"),
+            lyrics_error_title: i.t("lyrics-error-title"),
+            lyrics_error_auto,
+            lyrics_error_manual: i.t("lyrics-error-body-manual"),
+            lyrics_retry: i.t("lyrics-retry"),
             empty_title: i.t("media-empty-title"),
             empty_body: i.t("media-empty-body"),
             active: i.t("media-session-active"),
@@ -53,6 +81,26 @@ pub(crate) struct Ui {
     pub selector: bool,
     /// İlerleme sürükleniyor (oran).
     pub drag: Option<f32>,
+}
+
+/// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,
+/// yükleniyor gibi çizilir) ve düz metinde kaydırma.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LyricsPane<'a> {
+    pub layout: panel::LyricsLayout,
+    pub state: Option<&'a LyricsState>,
+    pub scroll: usize,
+}
+
+impl LyricsPane<'_> {
+    /// Söz durumundan yerleşim.
+    pub fn layout_of(state: Option<&LyricsState>) -> panel::LyricsLayout {
+        match state {
+            Some(LyricsState::Synced(_) | LyricsState::Plain(_)) => panel::LyricsLayout::Lines,
+            Some(LyricsState::Failed { .. }) => panel::LyricsLayout::Error,
+            _ => panel::LyricsLayout::Status,
+        }
+    }
 }
 
 /// Figma "Bileşen/Uygulama İkonu" harf kutusunun sabit rengi (tema değişkeni değil).
@@ -78,6 +126,8 @@ pub(crate) struct Ctx<'a> {
     /// Ses dalgası şu an oynayabilir mi (kısa oynama süresi ya da açık panel; kullanıcı
     /// kararı 2026-11-29). Medya çalmıyorsa yine durgundur.
     pub wave_live: bool,
+    /// Açık panel söz görünümünde (M-06).
+    pub lyrics: Option<LyricsPane<'a>>,
 }
 
 impl Ctx<'_> {
@@ -155,7 +205,10 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         }
         (Phase::Open, Some((v, m))) => {
             tabs(p, c);
-            open_media(p, c, v, m);
+            match c.lyrics {
+                Some(l) => open_lyrics(p, c, v, m, l),
+                None => open_media(p, c, v, m),
+            }
         }
         (Phase::Open, None) if c.content.is_none() => {
             tabs(p, c);
@@ -272,7 +325,7 @@ fn player_name<'a>(c: &'a Ctx<'_>, m: &'a MediaDetail) -> &'a str {
 fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) {
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let secondary = c.c(tokens::color::TEXT_SECONDARY);
-    let disabled = c.c(tokens::color::TEXT_DISABLED);
+    let raised = c.c(tokens::color::SURFACE_RAISED);
     cover(p, c, c.at(panel::cover()));
     let title = if v.primary.is_empty() {
         &c.texts.unknown_title
@@ -296,134 +349,8 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
         style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
     );
 
-    // İlerleme ve süreler (M-04).
-    let time = style(tokens::r#type::TYPE_11, 500, secondary, Align::Start);
-    if let Some(pr) = v.progress {
-        let ratio = c.ui.drag.unwrap_or_else(|| pr.ratio_at(c.now));
-        let pos = pr.duration.mul_f32(ratio.clamp(0.0, 1.0));
-        p.text(&panel::clock(pos), c.at(panel::time_left()), time);
-        p.text(
-            &panel::clock(pr.duration),
-            c.at(panel::time_right()),
-            TextStyle {
-                align: Align::End,
-                ..time
-            },
-        );
-        let active = c.ui.drag.is_some() || matches!(c.ui.hover, Hit::Progress(_));
-        if active && m.can_seek {
-            let t = c.at(panel::track_active());
-            p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
-            let fill_w = t.w * ratio;
-            if fill_w > 0.0 {
-                p.fill_shape(
-                    rounded(RectDip::new(t.x, t.y, fill_w, t.h), t.h / 2.0),
-                    primary,
-                );
-            }
-            let (kw, kh) = panel::KNOB;
-            let cx = t.x + fill_w;
-            let cy = t.y + t.h / 2.0;
-            p.fill_shape(
-                rounded(RectDip::new(cx - kw / 2.0, cy - kh / 2.0, kw, kh), kh / 2.0),
-                primary,
-            );
-            if c.ui.drag.is_some() {
-                let (bw, bh) = panel::BUBBLE;
-                let b = RectDip::new(cx - bw / 2.0, t.y - 27.0, bw, bh);
-                p.fill_shape(rounded(b, 10.0), c.c(tokens::color::ACCENT));
-                p.text(
-                    &panel::clock(pos),
-                    b,
-                    style(
-                        tokens::r#type::TYPE_11,
-                        500,
-                        c.c(tokens::color::ON_ACCENT),
-                        Align::Center,
-                    ),
-                );
-            }
-        } else {
-            // Dinlenmede iz çizilir; dolgu compositor süsüdür (`decor`).
-            let t = c.at(panel::track());
-            p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
-        }
-    } else {
-        let t = c.at(panel::track());
-        p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
-    }
-
-    // Oynatıcı çipi (M-05).
-    let raised = c.c(tokens::color::SURFACE_RAISED);
-    let chip = c.at(panel::chip());
-    p.fill_shape(rounded(chip, 10.0), raised);
-    if c.ui.hover == Hit::Chip || c.ui.selector {
-        p.fill_shape(
-            rounded(chip, 10.0),
-            Color {
-                a: HOVER_ALPHA,
-                ..primary
-            },
-        );
-    }
-    let tile = c.at(panel::chip_tile());
-    p.fill_shape(rounded(tile, 5.0), APP_TILE);
-    let letter: String = player
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().collect())
-        .unwrap_or_default();
-    p.text(
-        &letter,
-        tile,
-        style(
-            tokens::r#type::TYPE_11,
-            500,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
-            Align::Center,
-        ),
-    );
-    p.text(
-        player,
-        c.at(panel::chip_text()),
-        style(tokens::r#type::TYPE_12, 400, primary, Align::Start),
-    );
-    p.icon(Icon::Asagi, c.at(panel::chip_arrow()), primary);
-
-    // Kontroller (M-02).
-    let playing = m.status == PlayStatus::Playing;
-    for (b, icon, enabled, hit) in [
-        (panel::prev(), Icon::Onceki, m.can_prev, Hit::Prev),
-        (
-            panel::toggle(),
-            if playing { Icon::Duraklat } else { Icon::Oynat },
-            m.can_toggle,
-            Hit::Toggle,
-        ),
-        (panel::next(), Icon::Sonraki, m.can_next, Hit::Next),
-        // Sözler adım 5'te (M-06); şimdilik tıklama bir şey yapmaz, görünüm Figma'daki gibi.
-        (panel::lyrics(), Icon::Soz, true, Hit::Lyrics),
-    ] {
-        let b = c.at(b);
-        let circle = rounded(b, b.w / 2.0);
-        if hit == Hit::Toggle {
-            p.fill_shape(circle, raised);
-        }
-        if enabled && c.ui.hover == hit {
-            p.fill_shape(
-                circle,
-                Color {
-                    a: HOVER_ALPHA,
-                    ..primary
-                },
-            );
-        }
-        p.icon(
-            icon,
-            panel::icon_in(b),
-            if enabled { primary } else { disabled },
-        );
-    }
+    progress_row(p, c, v, m, 0.0);
+    controls_row(p, c, m, 0.0);
 
     // Oynatıcı seçici (M-05; Figma 44:1138).
     if let Some(n) = selector_rows(c.content, c.ui) {
@@ -484,6 +411,386 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
     }
 }
 
+/// İlerleme satırı ve süreler (M-04); `dy` söz görünümündeki kayma.
+fn progress_row(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail, dy: f32) {
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let at = |b: RectDip| c.at(panel::down(b, dy));
+    let time = style(tokens::r#type::TYPE_11, 500, secondary, Align::Start);
+    if let Some(pr) = v.progress {
+        let ratio = c.ui.drag.unwrap_or_else(|| pr.ratio_at(c.now));
+        let pos = pr.duration.mul_f32(ratio.clamp(0.0, 1.0));
+        p.text(&panel::clock(pos), at(panel::time_left()), time);
+        p.text(
+            &panel::clock(pr.duration),
+            at(panel::time_right()),
+            TextStyle {
+                align: Align::End,
+                ..time
+            },
+        );
+        let active = c.ui.drag.is_some() || matches!(c.ui.hover, Hit::Progress(_));
+        if active && m.can_seek {
+            let t = at(panel::track_active());
+            p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
+            let fill_w = t.w * ratio;
+            if fill_w > 0.0 {
+                p.fill_shape(
+                    rounded(RectDip::new(t.x, t.y, fill_w, t.h), t.h / 2.0),
+                    primary,
+                );
+            }
+            let (kw, kh) = panel::KNOB;
+            let cx = t.x + fill_w;
+            let cy = t.y + t.h / 2.0;
+            p.fill_shape(
+                rounded(RectDip::new(cx - kw / 2.0, cy - kh / 2.0, kw, kh), kh / 2.0),
+                primary,
+            );
+            if c.ui.drag.is_some() {
+                let (bw, bh) = panel::BUBBLE;
+                let b = RectDip::new(cx - bw / 2.0, t.y - 27.0, bw, bh);
+                p.fill_shape(rounded(b, 10.0), c.c(tokens::color::ACCENT));
+                p.text(
+                    &panel::clock(pos),
+                    b,
+                    style(
+                        tokens::r#type::TYPE_11,
+                        500,
+                        c.c(tokens::color::ON_ACCENT),
+                        Align::Center,
+                    ),
+                );
+            }
+            return;
+        }
+    }
+    // Dinlenmede iz çizilir; dolgu compositor süsüdür (`decor`).
+    let t = at(panel::track());
+    p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
+}
+
+/// Oynatıcı çipi (M-05) ve kontroller (M-02); `dy` söz görünümündeki kayma.
+fn controls_row(p: &mut Painter<'_>, c: &Ctx<'_>, m: &MediaDetail, dy: f32) {
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let disabled = c.c(tokens::color::TEXT_DISABLED);
+    let at = |b: RectDip| c.at(panel::down(b, dy));
+    let player = player_name(c, m);
+    let raised = c.c(tokens::color::SURFACE_RAISED);
+    let chip = at(panel::chip());
+    p.fill_shape(rounded(chip, 10.0), raised);
+    if c.ui.hover == Hit::Chip || c.ui.selector {
+        p.fill_shape(rounded(chip, 10.0), hover_layer(primary));
+    }
+    let tile = at(panel::chip_tile());
+    p.fill_shape(rounded(tile, 5.0), APP_TILE);
+    let letter: String = player
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().collect())
+        .unwrap_or_default();
+    p.text(
+        &letter,
+        tile,
+        style(
+            tokens::r#type::TYPE_11,
+            500,
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            Align::Center,
+        ),
+    );
+    p.text(
+        player,
+        at(panel::chip_text()),
+        style(tokens::r#type::TYPE_12, 400, primary, Align::Start),
+    );
+    p.icon(Icon::Asagi, at(panel::chip_arrow()), primary);
+
+    let playing = m.status == PlayStatus::Playing;
+    for (b, icon, enabled, hit) in [
+        (panel::prev(), Icon::Onceki, m.can_prev, Hit::Prev),
+        (
+            panel::toggle(),
+            if playing { Icon::Duraklat } else { Icon::Oynat },
+            m.can_toggle,
+            Hit::Toggle,
+        ),
+        (panel::next(), Icon::Sonraki, m.can_next, Hit::Next),
+        (panel::lyrics(), Icon::Soz, true, Hit::Lyrics),
+    ] {
+        let b = at(b);
+        let circle = rounded(b, b.w / 2.0);
+        if hit == Hit::Toggle {
+            p.fill_shape(circle, raised);
+        }
+        if enabled && c.ui.hover == hit {
+            p.fill_shape(circle, hover_layer(primary));
+        }
+        p.icon(
+            icon,
+            panel::icon_in(b),
+            if enabled { primary } else { disabled },
+        );
+    }
+}
+
+/// Figma "Durum katmanı": `color/text-primary`, görünür opaklık %8.
+fn hover_layer(primary: Color) -> Color {
+    Color {
+        a: HOVER_ALPHA,
+        ..primary
+    }
+}
+
+/// Söz görünümü (Figma `44:1286`, `44:1409`, 08 `70:811`). Satırlar kayan katmandadır
+/// ([`lyric_lines`]); burada başlık, durum metinleri, kaynak yazısı ve kontroller var.
+fn open_lyrics(
+    p: &mut Painter<'_>,
+    c: &Ctx<'_>,
+    v: &ViewState,
+    m: &MediaDetail,
+    l: LyricsPane<'_>,
+) {
+    use panel::LyricsLayout as L;
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let disabled = c.c(tokens::color::TEXT_DISABLED);
+    let popout = l.layout == L::Lines;
+    cover(p, c, c.at(panel::lyr_cover()));
+    let title = if v.primary.is_empty() {
+        &c.texts.unknown_title
+    } else {
+        &v.primary
+    };
+    p.text(
+        title,
+        c.at(panel::lyr_title(popout)),
+        style(tokens::r#type::TYPE_15, 600, primary, Align::Start),
+    );
+    let player = player_name(c, m);
+    let sub = if m.artist.is_empty() {
+        player.to_owned()
+    } else {
+        format!("{} · {player}", m.artist)
+    };
+    p.text(
+        &sub,
+        c.at(panel::lyr_subtitle(popout)),
+        style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
+    );
+    match l.layout {
+        L::Lines => {
+            // "Pencereye al" (M-07): dolgulu düğme.
+            let b = c.at(panel::popout());
+            let circle = rounded(b, b.w / 2.0);
+            p.fill_shape(circle, c.c(tokens::color::SURFACE_RAISED));
+            if c.ui.hover == Hit::PopOut {
+                p.fill_shape(circle, hover_layer(primary));
+            }
+            p.icon(Icon::PencereyeAl, panel::icon_in(b), primary);
+            p.text(
+                &c.texts.lyrics_source,
+                c.at(panel::source()),
+                style(tokens::r#type::TYPE_11, 400, disabled, Align::Center),
+            );
+            progress_row(p, c, v, m, 112.0);
+            controls_row(p, c, m, 112.0);
+        }
+        L::Status => {
+            let (icon, text) = match l.state {
+                Some(LyricsState::Instrumental) => (Icon::Muzik, &c.texts.lyrics_instrumental),
+                Some(LyricsState::NotFound) => (Icon::Soz, &c.texts.lyrics_not_found),
+                _ => (Icon::Soz, &c.texts.lyrics_loading),
+            };
+            p.icon(icon, c.at(panel::status_icon()), secondary);
+            p.text(
+                text,
+                c.at(panel::status_title()),
+                style(tokens::r#type::TYPE_13, 600, secondary, Align::Center),
+            );
+            p.text(
+                &c.texts.lyrics_not_found_source,
+                c.at(panel::status_body()),
+                style(tokens::r#type::TYPE_12, 400, disabled, Align::Center),
+            );
+            controls_row(p, c, m, 42.0);
+        }
+        L::Error => {
+            p.icon(
+                Icon::WifiKapali,
+                c.at(panel::error_icon()),
+                c.c(tokens::color::WARNING),
+            );
+            p.text(
+                &c.texts.lyrics_error_title,
+                c.at(panel::error_title()),
+                style(tokens::r#type::TYPE_15, 600, primary, Align::Center),
+            );
+            let body = match l.state {
+                Some(LyricsState::Failed {
+                    retry_in: Some(d), ..
+                }) => {
+                    let secs = d.as_secs_f32().ceil().max(1.0) as u64;
+                    let (a, b) = &c.texts.lyrics_error_auto;
+                    format!("{a}{secs}{b}")
+                }
+                _ => c.texts.lyrics_error_manual.clone(),
+            };
+            p.text_wrapped(
+                &body,
+                c.at(panel::error_body()),
+                style(tokens::r#type::TYPE_12, 400, secondary, Align::Center),
+            );
+            // "Tekrar dene": Figma "Bileşen/Düğme" İkincil.
+            let b = rounded(c.at(panel::retry()), 10.0);
+            p.fill_shape(b, c.c(tokens::color::SURFACE_RAISED));
+            p.stroke_shape(b, c.c(tokens::color::STROKE), 1.0);
+            if c.ui.hover == Hit::Retry {
+                p.fill_shape(b, hover_layer(primary));
+            }
+            p.icon(Icon::Yenile, c.at(panel::retry_icon()), primary);
+            p.text(
+                &c.texts.lyrics_retry,
+                c.at(panel::retry_text()),
+                style(tokens::r#type::TYPE_13, 600, primary, Align::Start),
+            );
+        }
+    }
+}
+
+/// Söz katmanının kimliği: aynıysa katman yeniden kurulmaz (süre etiketi, hover gibi
+/// yeniden çizimlerde kayma baştan başlamasın).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LayerKey {
+    /// Satır tamponunun kimliği (yeni sonuç = yeni tampon).
+    pub lines: usize,
+    /// Etkin satır (`-1`: ilk satırdan önce). Düz metinde hep `-1`.
+    pub active: i64,
+    pub scroll: usize,
+    pub rect: RectDip,
+}
+
+impl LayerKey {
+    /// Önceki katmandan bir satır ilerlendiyse içerik aşağıdan kayarak gelir (Figma 04:
+    /// "satır geçişi 240 ms yukarı kaydırma").
+    pub fn slides_from(self, prev: Option<LayerKey>) -> bool {
+        prev.is_some_and(|p| {
+            p.lines == self.lines
+                && p.rect == self.rect
+                && p.scroll == self.scroll
+                && self.active == p.active + 1
+        })
+    }
+}
+
+/// Söz satırlarının katmanı: görünen alan (gövdeye göre DIP) ve kimliği. Yalnızca açık
+/// panelin söz görünümünde, satır varken.
+pub(crate) fn layer(c: &Ctx<'_>) -> Option<(RectDip, LayerKey)> {
+    if c.phase != Phase::Open {
+        return None;
+    }
+    let l = c.lyrics?;
+    let rect = c.at(panel::lines_area());
+    let (lines, active) = match l.state? {
+        LyricsState::Synced(lines) => (
+            std::sync::Arc::as_ptr(lines).cast::<u8>() as usize,
+            active_line(c, lines),
+        ),
+        LyricsState::Plain(lines) => (std::sync::Arc::as_ptr(lines).cast::<u8>() as usize, -1),
+        _ => return None,
+    };
+    Some((
+        rect,
+        LayerKey {
+            lines,
+            active,
+            scroll: l.scroll,
+            rect,
+        },
+    ))
+}
+
+/// Şu anki etkin satır (`-1`: ilk satırdan önce ya da ilerleme yok).
+fn active_line(c: &Ctx<'_>, lines: &[LyricLine]) -> i64 {
+    let Some(pr) = c.content.and_then(|v| v.progress) else {
+        return -1;
+    };
+    LyricLine::active(lines, pr.position_at(c.now)).map_or(-1, |i| i as i64)
+}
+
+/// Katmanın içi (katman koordinatları: görünen alan `(0, 0)`'dan, `y < 0` taşma).
+/// Etkin satır Tip/15 `text-primary`, komşular `text-secondary`, uzaklar `text-disabled`
+/// (Figma `44:1286` açıklaması). Boş satır (ara) küçük bir nota olarak çizilir.
+pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    let Some(l) = c.lyrics else { return };
+    let w = panel::lines_area().w;
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let disabled = c.c(tokens::color::TEXT_DISABLED);
+    let center = |k: i64| -> f32 {
+        let a = panel::LINE_ACTIVE_Y;
+        match k {
+            0 => a,
+            1 => a + panel::LINE_STEP,
+            -1 => a - panel::LINE_STEP,
+            2 => a + panel::LINE_FAR,
+            -2 => a - panel::LINE_FAR,
+            k if k < 0 => a - panel::LINE_FAR - panel::LINE_STEP,
+            _ => a + panel::LINE_FAR + panel::LINE_STEP,
+        }
+    };
+    let row = |p: &mut Painter<'_>, text: &str, k: i64, active: bool, color: Color| {
+        let (size, weight, h) = if active {
+            (tokens::r#type::TYPE_15, 600, 20.0)
+        } else {
+            (tokens::r#type::TYPE_13, 400, 18.0)
+        };
+        let cy = center(k);
+        if text.is_empty() {
+            let s = 14.0;
+            p.icon(
+                Icon::Muzik,
+                RectDip::new((w - s) / 2.0, cy - s / 2.0, s, s),
+                color,
+            );
+        } else {
+            p.text(
+                text,
+                RectDip::new(0.0, cy - h / 2.0, w, h),
+                style(size, weight, color, Align::Center),
+            );
+        }
+    };
+    match l.state {
+        Some(LyricsState::Synced(lines)) => {
+            let a = active_line(c, lines);
+            if a < 0 {
+                row(p, "", 0, true, disabled);
+            }
+            for k in -3..=2i64 {
+                let idx = a + k;
+                let Some(line) = usize::try_from(idx).ok().and_then(|i| lines.get(i)) else {
+                    continue;
+                };
+                let color = match k.abs() {
+                    0 => primary,
+                    1 => secondary,
+                    _ => disabled,
+                };
+                row(p, &line.text, k, k == 0, color);
+            }
+        }
+        Some(LyricsState::Plain(lines)) => {
+            for (j, k) in (-2..=2i64).enumerate() {
+                if let Some(line) = lines.get(l.scroll + j) {
+                    row(p, line, k, false, secondary);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Compositor süsleri: ses dalgası (M-03) ve akan ilerleme dolgusu (M-04).
 /// İlerleme süsünün kimliği: başlangıç noktası ve iz. Aynıysa compositor animasyonu
 /// sürer, yeniden kurulmaz (oran her çizimde `now`'dan hesaplandığı için anahtar değildir).
@@ -503,11 +810,18 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
         Phase::Closed => (Some(wave(panel::closed_wave())), None),
         Phase::Hover => (Some(wave(panel::hover_wave())), None),
         Phase::Open => {
+            use panel::LyricsLayout as L;
+            let (wave_rect, dy) = match c.lyrics.map(|l| l.layout) {
+                None => (Some(panel::wave()), Some(0.0)),
+                Some(L::Lines) => (Some(panel::lyr_wave(true)), Some(112.0)),
+                Some(L::Status) => (Some(panel::lyr_wave(false)), None),
+                Some(L::Error) => (None, None),
+            };
             let active =
                 c.ui.drag.is_some() || (matches!(c.ui.hover, Hit::Progress(_)) && m.can_seek);
-            let progress = v.progress.filter(|_| !active).map(|pr| {
+            let progress = v.progress.filter(|_| !active).zip(dy).map(|(pr, dy)| {
                 let secs = pr.duration.as_secs_f32();
-                let track = c.at(panel::track());
+                let track = c.at(panel::down(panel::track(), dy));
                 let spec = ProgressSpec {
                     track,
                     color: c.c(tokens::color::TEXT_PRIMARY),
@@ -521,7 +835,7 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
                 };
                 (spec, (pr, track))
             });
-            (Some(wave(panel::wave())), progress)
+            (wave_rect.map(wave), progress)
         }
         Phase::Short => (None, None),
     }
@@ -560,6 +874,32 @@ mod tests {
             }))),
             ..ViewState::default()
         }
+    }
+
+    #[test]
+    fn error_text_splits_around_seconds() {
+        for lang in [ng_core::i18n::Language::Tr, ng_core::i18n::Language::En] {
+            let t = Texts::from_i18n(&I18n::new(lang));
+            let (a, b) = &t.lyrics_error_auto;
+            assert!(!a.is_empty() && !b.is_empty(), "{a:?} {b:?}");
+            assert!(!a.contains("987") && !b.contains("987"));
+        }
+    }
+
+    #[test]
+    fn layer_slides_only_one_line_forward() {
+        let k = |lines: usize, active: i64| LayerKey {
+            lines,
+            active,
+            scroll: 0,
+            rect: RectDip::new(0.0, 0.0, 10.0, 10.0),
+        };
+        assert!(k(1, 4).slides_from(Some(k(1, 3))));
+        assert!(k(1, 0).slides_from(Some(k(1, -1))));
+        assert!(!k(1, 5).slides_from(Some(k(1, 3))), "sarma: atlama");
+        assert!(!k(1, 2).slides_from(Some(k(1, 3))), "geri sarma");
+        assert!(!k(2, 4).slides_from(Some(k(1, 3))), "yeni şarkı");
+        assert!(!k(1, 4).slides_from(None), "ilk gösterim");
     }
 
     #[test]

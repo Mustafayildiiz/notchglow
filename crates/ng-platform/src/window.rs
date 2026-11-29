@@ -28,9 +28,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
     WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -82,6 +82,10 @@ pub enum WindowMsg {
     SettingChanged,
     /// Fare yakalaması bu pencereden çıktı (bırakıldı ya da başka pencere aldı; Alt+Tab).
     CaptureChanged,
+    /// Fare tekerleği; `delta` bir çentik için ±120 (`WHEEL_DELTA`), pozitif = yukarı.
+    Wheel {
+        delta: i16,
+    },
 }
 
 type Handler = Box<dyn FnMut(WindowMsg)>;
@@ -406,6 +410,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     return LRESULT(0);
                 }
                 WM_CAPTURECHANGED => dispatch(slot, WindowMsg::CaptureChanged),
+                WM_MOUSEWHEEL => {
+                    // Üst kelime işaretli tekerlek miktarıdır.
+                    let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
+                    dispatch(slot, WindowMsg::Wheel { delta });
+                    return LRESULT(0);
+                }
                 WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
                 WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
                 _ => {}

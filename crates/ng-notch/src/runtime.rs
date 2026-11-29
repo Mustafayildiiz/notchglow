@@ -11,10 +11,13 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ng_core::config::{self, MonitorMode, Visibility};
-use ng_core::{Command, Event, EventSender, MediaCommand, ModuleId, Waker, logging};
+use ng_core::{
+    Command, Event, EventSender, LyricLine, LyricsCommand, LyricsState, MediaCommand, ModuleId,
+    TrackKey, ViewState, Waker, logging,
+};
 use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
 use ng_platform::hotkey::HotkeyHandle;
@@ -26,8 +29,8 @@ use ng_render::{Gpu, RenderError};
 use ng_theme::{Look, tokens};
 
 use crate::layout::look_of;
-use crate::paint::{self, Texts, Ui};
-use crate::panel::{self, Hit};
+use crate::paint::{self, LyricsPane, Texts, Ui};
+use crate::panel::{self, Hit, LyricsLayout};
 use crate::placement;
 use crate::priority::Selector;
 use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
@@ -44,11 +47,19 @@ pub const CLOCK_TICK: Duration = Duration::from_secs(1);
 /// DWM'e tek çekirdeğin ~%17'si kadar yük getiriyordu (ölçüm ve kullanıcı kararı
 /// 2026-11-29; `docs/olcumler.md` "DWM yükü"). Açık panelde sürekli oynar.
 pub const WAVE_BURST: Duration = Duration::from_secs(5);
+/// Satır zamanlayıcısı satır değişiminden bu kadar sonra çalar (zaman damgasına tam
+/// denk gelip eski satırı yeniden çizmesin).
+const LYRIC_SLACK: Duration = Duration::from_millis(15);
+/// Şarkıyı sunan ve sözleri veren modüller (ADR 0008 eki 2).
+const MEDIA: ModuleId = "media";
+const LYRICS: ModuleId = "lyrics";
+/// Düz metin sözlerde görünen satır sayısı.
+const PLAIN_ROWS: usize = 5;
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
 const REBUILD_TIMER: u32 = APP_TIMER_BASE + 3;
-/// Görünüm zamanlayıcıları: taban + görünüm sırası × 8 + tür.
+/// Görünüm zamanlayıcıları: taban + görünüm sırası × 16 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
 
@@ -62,10 +73,12 @@ enum ViewTimer {
     Clock,
     /// Ses dalgasının kısa oynama süresi bitti.
     Wave,
+    /// Söz görünümünde sonraki satırın zamanı geldi (M-06).
+    Lyric,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 8] = [
+    const ALL: [ViewTimer; 9] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -74,6 +87,7 @@ impl ViewTimer {
         ViewTimer::Hide,
         ViewTimer::Clock,
         ViewTimer::Wave,
+        ViewTimer::Lyric,
     ];
 
     const fn code(self) -> u32 {
@@ -86,16 +100,17 @@ impl ViewTimer {
             ViewTimer::Hide => 5,
             ViewTimer::Clock => 6,
             ViewTimer::Wave => 7,
+            ViewTimer::Lyric => 8,
         }
     }
 
     fn id(self, slot: usize) -> u32 {
-        VIEW_TIMER_BASE + slot as u32 * 8 + self.code()
+        VIEW_TIMER_BASE + slot as u32 * 16 + self.code()
     }
 
     fn parse(id: u32) -> Option<(usize, ViewTimer)> {
         let rel = id.checked_sub(VIEW_TIMER_BASE)?;
-        let (slot, code) = ((rel / 8) as usize, rel % 8);
+        let (slot, code) = ((rel / 16) as usize, rel % 16);
         ViewTimer::ALL
             .into_iter()
             .find(|t| t.code() == code)
@@ -127,6 +142,14 @@ pub struct Notch {
     /// Son medya sunumu çalıyor muydu ve hangi parçaydı (ses dalgasının kısa oynaması).
     last_live: bool,
     last_track: Option<(String, String)>,
+    /// Son söz sonucu ve ait olduğu şarkı (M-06, ADR 0008 eki 2).
+    lyrics: Option<(TrackKey, LyricsState)>,
+    /// Açık panel söz görünümünde (oturum boyunca hatırlanır; medya gidince sıfırlanır).
+    lyrics_view: bool,
+    /// Düz metin sözlerde ilk görünen satır.
+    lyrics_scroll: usize,
+    /// Söz modülüne son bildirilen "sözler ekranda" (ADR 0013: istek yalnızca o zaman).
+    lyrics_want: bool,
     /// Notch'tan modüllere komutlar (ADR 0008).
     events: EventSender,
     look: Look,
@@ -195,6 +218,10 @@ impl Notch {
             texts,
             last_live: false,
             last_track: None,
+            lyrics: None,
+            lyrics_view: false,
+            lyrics_scroll: 0,
+            lyrics_want: false,
             events,
             look,
             triggers: Triggers::from(&cfg.triggers),
@@ -286,7 +313,13 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            let r = self.views[i].settle(style, content.as_ref(), &self.texts);
+            let pane = lyrics_pane(
+                &self.lyrics,
+                self.lyrics_view,
+                self.lyrics_scroll,
+                content.as_ref(),
+            );
+            let r = self.views[i].settle(style, content.as_ref(), pane, &self.texts);
             self.report(r);
         }
         self.commit();
@@ -352,10 +385,12 @@ impl Notch {
         let c = self.content_for(i);
         let media = c.as_ref().and_then(|v| v.media()).is_some();
         let rows = paint::selector_rows(c.as_ref(), self.views[i].ui);
+        let h = match self.layout_of(c.as_ref()) {
+            Some(l) => l.height(),
+            None => panel::open_height(media, rows),
+        };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
-        self.views[i]
-            .layout
-            .set_open_height(panel::open_height(media, rows));
+        self.views[i].layout.set_open_height(h);
         (self.views[i].layout.shape(Phase::Open).rect.h - before).abs() > 0.5
     }
 
@@ -446,6 +481,7 @@ impl Notch {
     fn animate(&mut self, i: usize, to: Phase, spring: SpringKind) {
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(ViewTimer::Clock.id(i));
+        self.timers.stop(ViewTimer::Lyric.id(i));
         let style = self.style();
         let content = self.content_for(i);
         let glow = paint::glow(self.look, content.as_ref(), self.glow_on);
@@ -460,6 +496,8 @@ impl Notch {
             }
             Err(e) => self.report(Err(e)),
         }
+        // Panel açılırken sözler hemen istenir, kapanırken bırakılır.
+        self.sync_want();
     }
 
     fn settle(&mut self, i: usize) {
@@ -471,11 +509,19 @@ impl Notch {
         }
         let style = self.style();
         let content = self.content_for(i);
-        let r = self.views[i].settle(style, content.as_ref(), &self.texts);
+        let pane = lyrics_pane(
+            &self.lyrics,
+            self.lyrics_view,
+            self.lyrics_scroll,
+            content.as_ref(),
+        );
+        let r = self.views[i].settle(style, content.as_ref(), pane, &self.texts);
         self.report(r);
         self.commit();
         self.timers.start(TRIM_TIMER, TRIM_DELAY);
         self.update_clock(i);
+        self.update_lyric_timer(i);
+        self.sync_want();
     }
 
     /// Yalnızca içeriği yeniden çizer (hover, sürükleme, süre etiketi).
@@ -486,26 +532,140 @@ impl Notch {
         }
         let style = self.style();
         let content = self.content_for(i);
-        let r = self.views[i].redraw(style, content.as_ref(), &self.texts);
+        let pane = lyrics_pane(
+            &self.lyrics,
+            self.lyrics_view,
+            self.lyrics_scroll,
+            content.as_ref(),
+        );
+        let r = self.views[i].redraw(style, content.as_ref(), pane, &self.texts);
         self.report(r);
         self.commit();
     }
 
-    /// Süre etiketi zamanlayıcısı yalnızca panel açık, yerleşmiş ve medya çalarken kurulur.
+    /// Söz bölmesi (bkz. [`lyrics_pane`]).
+    fn pane(&self, content: Option<&ViewState>) -> Option<LyricsPane<'_>> {
+        lyrics_pane(&self.lyrics, self.lyrics_view, self.lyrics_scroll, content)
+    }
+
+    fn layout_of(&self, content: Option<&ViewState>) -> Option<LyricsLayout> {
+        self.pane(content).map(|p| p.layout)
+    }
+
+    /// Süre etiketi zamanlayıcısı yalnızca panel açık, yerleşmiş, süre görünür ve medya
+    /// çalarken kurulur.
     fn update_clock(&mut self, i: usize) {
         let v = &self.views[i];
+        let c = self.content_for(i);
+        let shows_time = self
+            .layout_of(c.as_ref())
+            .is_none_or(|l| l == LyricsLayout::Lines);
         let need = v.shown
             && !v.animating
             && v.machine.phase() == Phase::Open
             && v.ui.drag.is_none()
-            && self
-                .content_for(i)
-                .and_then(|c| c.progress)
-                .is_some_and(|p| p.rate > 0.0);
+            && shows_time
+            && c.and_then(|c| c.progress).is_some_and(|p| p.rate > 0.0);
         if need {
             self.timers.start(ViewTimer::Clock.id(i), CLOCK_TICK);
         } else {
             self.timers.stop(ViewTimer::Clock.id(i));
+        }
+    }
+
+    /// Söz satırı zamanlayıcısı: yalnızca söz görünümü ekranda, yerleşmiş, senkron sözler
+    /// varken ve çalarken; tek atımlık, sonraki satırın zamanına kurulur (NF-04).
+    fn update_lyric_timer(&mut self, i: usize) {
+        let id = ViewTimer::Lyric.id(i);
+        let v = &self.views[i];
+        let ready = v.shown
+            && !v.hiding
+            && !v.animating
+            && v.machine.phase() == Phase::Open
+            && v.ui.drag.is_none();
+        let c = if ready { self.content_for(i) } else { None };
+        let next = match (self.pane(c.as_ref()), c.as_ref().and_then(|c| c.progress)) {
+            (
+                Some(LyricsPane {
+                    state: Some(LyricsState::Synced(lines)),
+                    ..
+                }),
+                Some(pr),
+            ) if pr.rate > 0.0 => {
+                let pos = pr.position_at(Instant::now());
+                LyricLine::next_change(lines, pos)
+                    .map(|at| (at - pos).div_f32(pr.rate) + LYRIC_SLACK)
+            }
+            _ => None,
+        };
+        match next {
+            Some(d) => self.timers.start(id, d),
+            None => self.timers.stop(id),
+        }
+    }
+
+    /// Sözler ekranda mı değiştiyse söz modülüne bildirir (ADR 0013: istek yalnızca
+    /// sözler ekrandayken gider).
+    fn sync_want(&mut self) {
+        let want = self.lyrics_view
+            && (0..self.views.len()).any(|i| {
+                let v = &self.views[i];
+                v.shown
+                    && !v.hiding
+                    && v.machine.phase() == Phase::Open
+                    && self.pane(self.content_for(i).as_ref()).is_some()
+            });
+        if want != self.lyrics_want {
+            self.lyrics_want = want;
+            self.lyrics_command(LyricsCommand::Want(want));
+        }
+    }
+
+    fn lyrics_command(&self, c: LyricsCommand) {
+        let _ = self.events.send(Event::Command {
+            module: LYRICS,
+            command: Command::Lyrics(c),
+        });
+    }
+
+    /// Söz görünümünü açar/kapar (sözler düğmesi, medya sekmesi).
+    fn set_lyrics_view(&mut self, i: usize, on: bool) {
+        self.lyrics_view = on;
+        self.lyrics_scroll = 0;
+        self.views[i].ui.selector = false;
+        self.views[i].ui.hover = Hit::None;
+        self.relayout_open(i);
+        self.update_clock(i);
+        self.update_lyric_timer(i);
+        self.sync_want();
+    }
+
+    /// Düz metin sözlerde tekerlekle kaydırma.
+    fn lyrics_wheel(&mut self, i: usize, delta: i16) {
+        if self.views[i].machine.phase() != Phase::Open || self.views[i].animating {
+            return;
+        }
+        let c = self.content_for(i);
+        let Some(LyricsPane {
+            state: Some(LyricsState::Plain(lines)),
+            scroll,
+            ..
+        }) = self.pane(c.as_ref())
+        else {
+            return;
+        };
+        let max = lines.len().saturating_sub(PLAIN_ROWS) as i64;
+        let steps = -i64::from(delta) / 120;
+        let next = (scroll as i64
+            + if steps == 0 {
+                -i64::from(delta.signum())
+            } else {
+                steps
+            })
+        .clamp(0, max) as usize;
+        if next != scroll {
+            self.lyrics_scroll = next;
+            self.redraw(i);
         }
     }
 
@@ -536,6 +696,9 @@ impl Notch {
         }
         let (dx, dy) = self.panel_point(i, x, y);
         let c = self.content_for(i);
+        if let Some(l) = self.layout_of(c.as_ref()) {
+            return Some(panel::hit_test_lyrics(dx, dy, l));
+        }
         let media = c.as_ref().and_then(|c| c.media()).is_some();
         let rows = paint::selector_rows(c.as_ref(), v.ui);
         Some(panel::hit_test(dx, dy, media, rows))
@@ -586,14 +749,22 @@ impl Notch {
             // Medya yokken yalnızca sekmeler var; Faz 1'de tek sekme (medya).
             return matches!(hit, Hit::Tab(_));
         };
+        let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
             Hit::None => return false,
-            Hit::Tab(_) | Hit::Lyrics => {}
+            // Söz görünümünde medya sekmesi medya görünümüne döner.
+            Hit::Tab(0) if lyrics_on => self.set_lyrics_view(i, false),
+            Hit::Tab(_) => {}
+            Hit::Lyrics => self.set_lyrics_view(i, !lyrics_on),
+            // Süzülen pencere (M-07) dilim 7'de.
+            Hit::PopOut => {}
+            Hit::Retry => self.lyrics_command(LyricsCommand::Retry),
             Hit::Progress(r) => {
                 if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
                     self.views[i].ui.drag = Some(r);
                     self.views[i].window.capture();
                     self.timers.stop(ViewTimer::Clock.id(i));
+                    self.timers.stop(ViewTimer::Lyric.id(i));
                     self.redraw(i);
                 }
             }
@@ -601,6 +772,12 @@ impl Notch {
             Hit::Toggle if m.can_toggle => self.command(MediaCommand::TogglePlay),
             Hit::Next if m.can_next => self.command(MediaCommand::Next),
             Hit::Prev | Hit::Toggle | Hit::Next => {}
+            // Seçici medya görünümünde açılır (Figma'da söz ekranında seçici yok).
+            Hit::Chip if lyrics_on => {
+                self.set_lyrics_view(i, false);
+                self.views[i].ui.selector = true;
+                self.relayout_open(i);
+            }
             Hit::Chip => {
                 self.views[i].ui.selector = !self.views[i].ui.selector;
                 self.relayout_open(i);
@@ -638,6 +815,7 @@ impl Notch {
         }
         self.redraw(i);
         self.update_clock(i);
+        self.update_lyric_timer(i);
         let (dx, dy) = self.panel_point(i, x, y);
         let r = self.views[i].layout.shape(Phase::Open).rect;
         let inside = dx >= 0.0 && dy >= 0.0 && dx < r.w && dy < r.h;
@@ -816,7 +994,9 @@ impl Notch {
                     self.views[i].ui.drag = None;
                     self.redraw(i);
                     self.update_clock(i);
+                    self.update_lyric_timer(i);
                 }
+                (Src::Notch, WindowMsg::Wheel { delta }) => self.lyrics_wheel(i, delta),
                 (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {
                     self.views[i].peeking = true;
                     self.timers.start(ViewTimer::Peek.id(i), PEEK_GRACE);
@@ -897,6 +1077,10 @@ impl Notch {
             ViewTimer::Wave => {
                 self.views[i].wave_burst = false;
                 self.redraw(i);
+            }
+            ViewTimer::Lyric => {
+                self.redraw(i);
+                self.update_lyric_timer(i);
             }
             ViewTimer::Hide => {
                 if self.views[i].hiding {
@@ -984,6 +1168,9 @@ impl Notch {
                 let burst =
                     view.live && track.is_some() && (!self.last_live || track != self.last_track);
                 if track.is_some() {
+                    if track != self.last_track {
+                        self.lyrics_scroll = 0;
+                    }
                     self.last_live = view.live;
                     self.last_track = track;
                 }
@@ -997,8 +1184,27 @@ impl Notch {
                 self.repaint_settled();
             }
             Event::Withdraw { module } => {
+                if *module == MEDIA {
+                    // Medya gitti: söz görünümü ve son sonuç sıfırlanır.
+                    self.lyrics_view = false;
+                    self.lyrics = None;
+                }
                 self.selector.withdraw(module);
                 self.repaint_settled();
+                self.sync_want();
+            }
+            Event::Lyrics { track, state } => {
+                let current = self
+                    .selector
+                    .get(MEDIA)
+                    .and_then(|p| TrackKey::of_view(&p.view));
+                // Önceki şarkının geç gelen sonucu düşer (ADR 0008 eki 2).
+                if current == Some(*track) {
+                    self.lyrics = Some((*track, (**state).clone()));
+                    if self.lyrics_view {
+                        self.repaint_settled();
+                    }
+                }
             }
             Event::Pulse { module, view } => {
                 if !self.triggers.auto_open {
@@ -1066,7 +1272,13 @@ impl Notch {
         let style = self.style();
         for i in 0..self.views.len() {
             let content = self.content_for(i);
-            self.views[i].settle(style, content.as_ref(), &self.texts)?;
+            let pane = lyrics_pane(
+                &self.lyrics,
+                self.lyrics_view,
+                self.lyrics_scroll,
+                content.as_ref(),
+            );
+            self.views[i].settle(style, content.as_ref(), pane, &self.texts)?;
         }
         if let Some(g) = &self.gpu {
             g.commit()?;
@@ -1074,6 +1286,27 @@ impl Notch {
         logging::info("notch", "gpu_rebuilt");
         Ok(())
     }
+}
+
+/// Söz bölmesi: söz görünümü seçiliyse ve medya varsa. Sonuç çalan şarkıya ait değilse
+/// (`TrackKey` farklı) henüz sonuç yokmuş gibi (yükleniyor) çizilir. Alanlar ayrı
+/// alındığı için görünüm değişken ödünç alınmışken de çağrılabilir.
+fn lyrics_pane<'a>(
+    lyrics: &'a Option<(TrackKey, LyricsState)>,
+    on: bool,
+    scroll: usize,
+    content: Option<&ViewState>,
+) -> Option<LyricsPane<'a>> {
+    if !on {
+        return None;
+    }
+    let key = TrackKey::of_view(content?)?;
+    let state = lyrics.as_ref().filter(|(k, _)| *k == key).map(|(_, s)| s);
+    Some(LyricsPane {
+        layout: LyricsPane::layout_of(state),
+        state,
+        scroll,
+    })
 }
 
 impl Drop for Notch {
@@ -1102,10 +1335,10 @@ mod tests {
             }
         }
         assert_eq!(ViewTimer::parse(TRIM_TIMER), None);
-        // Sekiz tür: her görünüm 8'lik bir aralık kullanır, kodlar çakışmaz.
-        assert_eq!(ViewTimer::ALL.len(), 8);
+        // Her görünüm 16'lık bir aralık kullanır, kodlar çakışmaz.
+        assert!(ViewTimer::ALL.len() <= 16);
         assert_eq!(
-            ViewTimer::parse(VIEW_TIMER_BASE + 8),
+            ViewTimer::parse(VIEW_TIMER_BASE + 16),
             Some((1, ViewTimer::ALL[0]))
         );
         // Kayıt zamanlayıcıları (TimerRegistry, 1'den yukarı) uygulama aralığına girmez.

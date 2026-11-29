@@ -6,6 +6,9 @@
 //! - 04 "oynatıcı seçici" (`44:1138`): 420×368
 //! - 04 "ilerleme sürükleniyor" (`44:1018`)
 //! - 08 "Medya yok": 420×168
+//! - 04 "Medya + şarkı sözleri" (`44:1286`): 420×336
+//! - 04 "Medya — söz bulunamadı" (`44:1409`): 420×266
+//! - 08 "Söz servisi yanıt vermedi" (`70:811`): 420×266
 //!
 //! Bütün dikdörtgenler şeklin sol üst köşesine göredir (DIP); çizim ve isabet aynı
 //! fonksiyonları kullanır. Saf kod: test edilir.
@@ -46,6 +49,10 @@ pub enum Hit {
     Progress(f32),
     /// Seçici satırı (sıra).
     Row(usize),
+    /// Söz görünümü: "Pencereye al" (M-07).
+    PopOut,
+    /// Söz servisi hatası: "Tekrar dene".
+    Retry,
 }
 
 impl Hit {
@@ -207,6 +214,143 @@ pub fn empty_body() -> RectDip {
     r(20.0, 126.0, 380.0, 16.0)
 }
 
+// ---- Söz görünümü (M-06) ----
+
+/// Söz görünümünün yerleşimi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsLayout {
+    /// Senkron ya da düz satırlar (Figma `44:1286`, 420×336).
+    Lines,
+    /// Yükleniyor, bulunamadı, enstrümantal (Figma `44:1409`, 420×266).
+    Status,
+    /// Servis yanıt vermedi (Figma 08 `70:811`, 420×266; kontrol satırı yok).
+    Error,
+}
+
+impl LyricsLayout {
+    pub fn height(self) -> f32 {
+        match self {
+            LyricsLayout::Lines => 336.0,
+            LyricsLayout::Status | LyricsLayout::Error => 266.0,
+        }
+    }
+
+    /// Medya görünümündeki ilerleme ve kontrol satırlarının bu yerleşimdeki kayması
+    /// (Figma: söz ekranında 112, bulunamadı ekranında 42). Hata ekranında kontrol yok.
+    pub fn controls_dy(self) -> Option<f32> {
+        match self {
+            LyricsLayout::Lines => Some(112.0),
+            LyricsLayout::Status => Some(42.0),
+            LyricsLayout::Error => None,
+        }
+    }
+}
+
+/// Dikdörtgeni dikey kaydırır.
+pub fn down(b: RectDip, dy: f32) -> RectDip {
+    r(b.x, b.y + dy, b.w, b.h)
+}
+
+pub fn lyr_cover() -> RectDip {
+    r(20.0, 56.0, 40.0, 40.0)
+}
+/// Başlık: "Pencereye al" düğmesi varsa dar (Figma 236), yoksa geniş (282).
+pub fn lyr_title(popout: bool) -> RectDip {
+    r(74.0, 57.0, if popout { 236.0 } else { 282.0 }, 20.0)
+}
+pub fn lyr_subtitle(popout: bool) -> RectDip {
+    r(74.0, 79.0, if popout { 236.0 } else { 282.0 }, 16.0)
+}
+pub fn lyr_wave(popout: bool) -> RectDip {
+    r(if popout { 324.0 } else { 370.0 }, 65.0, 30.0, 22.0)
+}
+pub fn popout() -> RectDip {
+    r(368.0, 60.0, 32.0, 32.0)
+}
+/// Söz satırlarının görünen alanı (kayan katman). Figma 108–232; altına "Sözler: LRCLIB"
+/// yazısı sığsın diye 112'ye indi (kullanıcı kararı 2026-11-29).
+pub fn lines_area() -> RectDip {
+    r(20.0, 108.0, 380.0, 112.0)
+}
+/// Kaynak yazısı (SRS 8.1 #13; Figma'da yok, yeri kullanıcı kararı).
+pub fn source() -> RectDip {
+    r(20.0, 220.0, 380.0, 14.0)
+}
+/// Satır alanında etkin satırın merkezi ve satır adımı (Figma: komşu 18, etkin 20 yüksek).
+pub const LINE_ACTIVE_Y: f32 = 54.0;
+pub const LINE_STEP: f32 = 23.0;
+/// Uzak satırlar (±2) etkin satırdan bu kadar uzakta.
+pub const LINE_FAR: f32 = 45.0;
+
+pub fn status_icon() -> RectDip {
+    r(198.0, 116.0, 24.0, 24.0)
+}
+pub fn status_title() -> RectDip {
+    r(20.0, 146.0, 380.0, 18.0)
+}
+pub fn status_body() -> RectDip {
+    r(20.0, 170.0, 380.0, 16.0)
+}
+pub fn error_icon() -> RectDip {
+    r(196.0, 114.0, 28.0, 28.0)
+}
+pub fn error_title() -> RectDip {
+    r(20.0, 150.0, 380.0, 20.0)
+}
+pub fn error_body() -> RectDip {
+    r(20.0, 178.0, 380.0, 32.0)
+}
+pub fn retry() -> RectDip {
+    r(149.0, 218.0, 122.0, 28.0)
+}
+pub fn retry_icon() -> RectDip {
+    r(162.0, 224.0, 16.0, 16.0)
+}
+pub fn retry_text() -> RectDip {
+    r(182.0, 223.0, 76.0, 18.0)
+}
+
+/// Söz görünümünde isabet testi.
+pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
+    let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    if let Some(i) = (0..TAB_COUNT).find(|&i| inside(tab(i))) {
+        return Hit::Tab(i);
+    }
+    match layout {
+        LyricsLayout::Lines => {
+            if inside(popout()) {
+                return Hit::PopOut;
+            }
+            if let Some(dy) = layout.controls_dy()
+                && inside(down(progress_hit(), dy))
+            {
+                let t = track();
+                return Hit::Progress(((x - t.x) / t.w).clamp(0.0, 1.0));
+            }
+        }
+        LyricsLayout::Error => {
+            if inside(retry()) {
+                return Hit::Retry;
+            }
+        }
+        LyricsLayout::Status => {}
+    }
+    if let Some(dy) = layout.controls_dy() {
+        for (b, h) in [
+            (prev(), Hit::Prev),
+            (toggle(), Hit::Toggle),
+            (next(), Hit::Next),
+            (lyrics(), Hit::Lyrics),
+            (chip(), Hit::Chip),
+        ] {
+            if inside(down(b, dy)) {
+                return h;
+            }
+        }
+    }
+    Hit::None
+}
+
 /// İsabet testi (şeklin sol üstüne göre DIP). `media` yoksa yalnızca sekmeler; seçici
 /// açıksa satırlar da.
 pub fn hit_test(x: f32, y: f32, media: bool, selector_rows: Option<usize>) -> Hit {
@@ -326,6 +470,58 @@ mod tests {
             assert!(b.x + b.w <= 400.0 + 1e-3, "{b:?}");
         }
         assert_eq!(tab(8).x + tab(8).w, 380.0, "9 sekme 340 DIP");
+    }
+
+    #[test]
+    fn lyrics_layout_follows_figma() {
+        use LyricsLayout::*;
+        assert_eq!(Lines.height(), 336.0, "Figma 44:1286");
+        assert_eq!(Status.height(), 266.0, "Figma 44:1409");
+        assert!(Lines.height() <= OPEN_MAX_H, "pencere 368'e göre ölçülü");
+        // Figma 44:1286: ilerleme y244 (bileşen; iz +8), kontroller y276.
+        assert_eq!(down(track(), 112.0).y, 252.0);
+        assert_eq!(down(toggle(), 112.0).y, 276.0);
+        assert_eq!(down(lyrics(), 112.0).y, 282.0);
+        // Figma 44:1409: kontroller y206.
+        assert_eq!(down(toggle(), 42.0).y, 206.0);
+        assert!(down(toggle(), 42.0).bottom() <= Status.height());
+        // Satırlar, kaynak yazısı ve ilerleme üst üste binmez.
+        assert!(lines_area().bottom() <= source().y);
+        assert!(source().bottom() <= down(progress_hit(), 112.0).y + 8.0);
+        // Uzak satırlar alanın içinde.
+        let half = 9.0;
+        assert!(LINE_ACTIVE_Y - LINE_FAR - half >= 0.0);
+        assert!(LINE_ACTIVE_Y + LINE_FAR + half <= lines_area().h);
+    }
+
+    #[test]
+    fn lyrics_hits() {
+        use LyricsLayout::*;
+        let c = |b: RectDip| center(b);
+        let (x, y) = c(popout());
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::PopOut);
+        assert_eq!(hit_test_lyrics(x, y, Status), Hit::None);
+        let (x, y) = c(down(toggle(), 112.0));
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::Toggle);
+        let (x, y) = c(down(lyrics(), 42.0));
+        assert_eq!(hit_test_lyrics(x, y, Status), Hit::Lyrics);
+        assert_eq!(
+            hit_test_lyrics(x, y, Error),
+            Hit::None,
+            "hata ekranında kontrol yok"
+        );
+        let (x, y) = c(retry());
+        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Retry);
+        let t = down(track(), 112.0);
+        assert_eq!(
+            hit_test_lyrics(t.x + t.w / 2.0, t.y + 1.0, Lines),
+            Hit::Progress(0.5)
+        );
+        let (x, y) = c(tab(0));
+        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Tab(0));
+        // Satır alanı tıklanamaz.
+        let (x, y) = c(lines_area());
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::None);
     }
 
     #[test]

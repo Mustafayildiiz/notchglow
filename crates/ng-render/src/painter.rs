@@ -28,7 +28,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    IDWriteFactory,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory,
 };
 use windows::core::{GUID, Interface, w};
 use windows_numerics::{Matrix3x2, Vector2};
@@ -477,12 +477,39 @@ impl Painter<'_> {
         self.record(r);
     }
 
+    /// Satır kaydırmalı metin (ör. iki satırlık açıklama); sığmayan kısım kırpılır.
+    pub fn text_wrapped(&mut self, text: &str, rect: RectDip, style: TextStyle) {
+        if self.err.is_some() || text.is_empty() || style.color.a <= 0.0 {
+            return;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let align: DWRITE_TEXT_ALIGNMENT = match style.align {
+            Align::Start => DWRITE_TEXT_ALIGNMENT_LEADING,
+            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+            Align::End => DWRITE_TEXT_ALIGNMENT_TRAILING,
+        };
+        self.set_color(style.color);
+        let r = self.draw_text_with(&wide, rect, style, align, true);
+        self.record(r);
+    }
+
     fn draw_text(
         &self,
         wide: &[u16],
         rect: RectDip,
         style: TextStyle,
         align: DWRITE_TEXT_ALIGNMENT,
+    ) -> Result<(), RenderError> {
+        self.draw_text_with(wide, rect, style, align, false)
+    }
+
+    fn draw_text_with(
+        &self,
+        wide: &[u16],
+        rect: RectDip,
+        style: TextStyle,
+        align: DWRITE_TEXT_ALIGNMENT,
+        wrap: bool,
     ) -> Result<(), RenderError> {
         // SAFETY: Biçim ve kısaltma işareti bu çağrıda oluşturulur; metin tamponu çağrı
         // boyunca yaşar; BeginDraw/EndDraw arasında.
@@ -502,8 +529,12 @@ impl Painter<'_> {
             fmt.SetTextAlignment(align).map_err(e("dwrite_format"))?;
             fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
                 .map_err(e("dwrite_format"))?;
-            fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
-                .map_err(e("dwrite_format"))?;
+            fmt.SetWordWrapping(if wrap {
+                DWRITE_WORD_WRAPPING_WRAP
+            } else {
+                DWRITE_WORD_WRAPPING_NO_WRAP
+            })
+            .map_err(e("dwrite_format"))?;
             let sign = self
                 .dwrite
                 .CreateEllipsisTrimmingSign(&fmt)
