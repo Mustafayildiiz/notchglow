@@ -53,3 +53,23 @@ Bölge bu efektleri keser. Bölgeyi genişletmek de olmaz: o zaman notch'un çev
 - Önceki gölge geçişin başında kaybolur. Çapraz geçiş ikinci bir visual ister; gerek görülmedi.
 - Kenar çizgisi ve kenar ışığı (2026-11-28, iki kullanıcı denemesi sonrası): DComp içeriği sabit bir görüntü olduğu için şeklin kenarındaki çizgi clip animasyonunu izleyemiyordu (önce animasyonda yoktu, sonra yayın sonunda belirdi; ikisi de sırıttı). Kenar artık notch penceresinin WinRT katmanında bir `ShapeVisual` çizgisidir: cam clip'iyle aynı yaydan canlanan yuvarlak dikdörtgen geometri üzerinde kenar çizgisi + gradyan kenar ışığı. Her aşamada şekli izler, uygulama kare üretmez. Çizgi kenarda ortalanır; gövde opaksa iç yarısı içeriğin altında kaldığı için iki kat kalın çizilir. Figma'daki kenar ışığı iç gölgesi şimdilik yok (ince ayar).
 - N-05 "her monitörde" kipi ölçüldü: 2 monitör, 6 pencere; boşta CPU %0,000, Görev Yöneticisi "Bellek" 1,08 MB, commit 54,8 MB (tek monitöre göre +1,3 MB; GPU ve kompozitör paylaşılıyor).
+
+## Ek 2 (2026-11-29, görsel tur 3): içerik geçişte görünür
+**Sorun.** Kullanıcı denemesinde yay boyunca yalnızca gövde dolgusu çiziliyordu. İçerik ancak yerleşince geliyordu, panel büyürken ve küçülürken "kararıyordu".
+
+**Katman sırası** (notch penceresinin DComp ağacı):
+1. **Dolgu:** yüzey rengi + gren + metin perdesi, pencerenin tamamı boyunda bir DComp yüzeyi. Gövdenin clip'ini paylaşır. Yalnızca tema, ton ya da cam durumu değişince çizilir.
+2. **Gövde:** içerik swapchain'i, yalnızca içerik. Bir efekt grubuyla opaklığı canlanır.
+3. **Süsler:** dalga, ilerleme, söz katmanı. Gövdenin çocuğudurlar, onunla birlikte solarlar.
+
+**Geçiş.**
+1. Eski içerik compositor'da 90 ms'de söner.
+2. 100 ms sonra tek atımlık bir zamanlayıcıyla yeni içerik hedef yerleşimle çizilir ve 180 ms'de belirir (Figma 09: içerik opaklığı gecikmeli). Bu sırada clip yayla açılır ya da kapanır.
+3. Süsler yerleşince 120 ms'de belirir.
+
+Uygulama geçiş başına bir kez çizer; ara kareleri compositor üretir.
+
+**Yaylar.** Aşımsız yaylara geçildi:
+- açılış 260/30
+- kapanış 340/34
+- kısa genişleme 380/34
