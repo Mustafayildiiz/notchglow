@@ -103,3 +103,14 @@
 - `Retry`: kullanıcı "Tekrar dene"ye bastı.
 
 **Ayar:** `[lyrics] open_in = "notch" | "window" | "last"` (M-08, varsayılan `notch`).
+
+## Ek 3 (2026-11-29, görsel tur 2): seçici ikonları
+- `SessionItem.icon: Option<ImageHandle>`: oynatıcı seçicisinin satır ve çip ikonu.
+- **Uygulamalar:** ikon Shell'den gelir (`ng_platform::app_icon`):
+  - önce `shell:AppsFolder\<AUMID>`;
+  - AUMID bir exe adıysa çalışan sürecin exe dosyası.
+- **Tarayıcı oturumları:** site ikonu için siteye istek gerekirdi; bu NF-08'in ağ izin listesine aykırı ve SMTC site adresini vermiyor. Satırda oturumun kendi kapağı gösterilir; yoksa tarayıcının ikonu.
+- İkonlar medya iş parçacığında önbelleğe alınır:
+  - uygulama ikonu AUMID başına bir kez;
+  - tarayıcı kapağı şarkı adı değişince yenilenir.
+- Notch ikonları görünüm başına bir kez GPU'ya yükler; eşitlik tampon kimliğiyledir. İkon yoksa Figma'daki harf kutusu çizilir.

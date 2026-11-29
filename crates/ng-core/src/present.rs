@@ -177,13 +177,16 @@ pub struct MediaDetail {
 
 /// Oynatıcı seçicideki bir satır. `key` modülün oturuma verdiği kimliktir; uygulama
 /// kimliğinden türetilmez (aynı tarayıcının sekmeleri aynı kimliği paylaşır).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SessionItem {
     pub key: u64,
     pub app: String,
     pub title: String,
     pub playing: bool,
     pub active: bool,
+    /// Satır ikonu: uygulamanın ikonu; tarayıcı oturumlarında oturumun kendi kapağı (site
+    /// ikonu için siteye istek gerekirdi, NF-08). Yoksa harf kutusu çizilir.
+    pub icon: Option<ImageHandle>,
 }
 
 /// Notch'tan modüle giden komut (ADR 0008: komutlar da olaydır, notch modülü çağırmaz).
@@ -367,6 +370,7 @@ mod tests {
                 title: "Şarkı".into(),
                 playing: true,
                 active: true,
+                icon: None,
             }],
             ..MediaDetail::default()
         };
@@ -405,6 +409,7 @@ mod tests {
                 title: String::new(),
                 playing: true,
                 active: true,
+                icon: None,
             }],
             ..MediaDetail::default()
         };

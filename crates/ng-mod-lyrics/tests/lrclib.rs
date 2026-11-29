@@ -109,6 +109,7 @@ fn media_view(title: &str) -> ViewState {
                 title: String::new(),
                 playing: true,
                 active: true,
+                icon: None,
             }],
             ..MediaDetail::default()
         }))),

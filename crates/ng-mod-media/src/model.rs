@@ -35,6 +35,8 @@ pub struct Timeline {
 /// Bir SMTC oturumunun okunmuş hali. Metinler veridir; log'a yazılmaz.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshot {
+    /// Seçici satırının ikonu (iş parçacığı doldurur; bkz. `SessionItem::icon`).
+    pub icon: Option<ImageHandle>,
     /// Modülün verdiği kimlik (oturum nesnesinin kimliğinden; AUMID'den değil).
     pub key: u64,
     /// Oynatıcının görünen adı; bilinmiyorsa boş (notch i18n yer tutucusunu çizer).
@@ -124,6 +126,7 @@ pub fn view(
             title: x.title.clone(),
             playing: x.status == PlayStatus::Playing,
             active: i == chosen,
+            icon: x.icon.clone(),
         })
         .collect();
     ViewState {
@@ -191,6 +194,14 @@ pub fn bytes_hash(bytes: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
+}
+
+/// Tarayıcı oturumu mu (uygulama kimliğinden). Tarayıcı satırında site ikonu yerine
+/// oturumun kendi kapağı gösterilir.
+pub fn is_browser(aumid: &str) -> bool {
+    const BROWSERS: [&str; 6] = ["edge", "chrome", "firefox", "opera", "brave", "vivaldi"];
+    let a = aumid.to_ascii_lowercase();
+    BROWSERS.iter().any(|b| a.contains(b))
 }
 
 /// Geri çekme ertelemesi: SMTC oturum değişirken (oynat/duraklat, sonraki parça) bir an
@@ -394,5 +405,13 @@ mod tests {
         assert!(g.empty(t0));
         assert!(g.due(t0 + WithdrawGate::GRACE));
         assert!(!g.due(t0 + WithdrawGate::GRACE * 2), "yalnızca bir kez");
+    }
+
+    #[test]
+    fn browsers_are_recognised_from_aumid() {
+        assert!(is_browser("MSEdge"));
+        assert!(is_browser("Chrome"));
+        assert!(!is_browser("Spotify.exe"));
+        assert!(is_browser("Opera.exe"));
     }
 }

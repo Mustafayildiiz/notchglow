@@ -3,6 +3,7 @@
 //! içinde bulunur; her blokta `// SAFETY:` açıklaması zorunludur
 //! (`clippy::undocumented_unsafe_blocks`).
 //!
+//! - [`app_icon`]: uygulama ikonu (Shell; M-05 seçici)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`dpi`]: Per-Monitor V2 DPI farkındalığı (N-06, NF-07)
 //! - [`event_loop`]: `GetMessageW` döngüsü ve birleştirilmiş uyandırma (NF-04)
@@ -16,6 +17,7 @@
 //! - [`hotkey`]: global kısayol (N-04)
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
+pub mod app_icon;
 pub mod com;
 pub mod dpi;
 pub mod event_loop;

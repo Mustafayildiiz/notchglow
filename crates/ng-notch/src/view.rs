@@ -130,6 +130,8 @@ pub(crate) struct View {
     pub wave_burst: bool,
     /// GPU'ya yüklenmiş kapak; aynı tampon gelirse yeniden yüklenmez (ADR 0008).
     cover: Option<(ImageHandle, Image)>,
+    /// GPU'ya yüklenmiş seçici ikonları (uygulama ikonu ya da tarayıcı kapağı).
+    icons: Vec<(ImageHandle, Image)>,
     /// Son uygulanan süsler (`None`: henüz uygulanmadı). Aynıysa yeniden kurulmaz: dalga
     /// her yeniden çizimde (süre etiketi, hover) baştan başlamasın, ilerleme akmaya devam etsin.
     wave_applied: Option<Option<ng_render::WaveSpec>>,
@@ -230,6 +232,7 @@ impl View {
             ui: Ui::default(),
             wave_burst: false,
             cover: None,
+            icons: Vec::new(),
             wave_applied: None,
             progress_applied: None,
             layer_applied: None,
@@ -253,6 +256,7 @@ impl View {
     pub fn build_gfx(&mut self, gpu: &Rc<Gpu>) -> ng_render::Result<()> {
         self.gfx = None;
         self.cover = None;
+        self.icons.clear();
         self.wave_applied = None;
         self.progress_applied = None;
         self.layer_applied = None;
@@ -503,12 +507,25 @@ impl View {
             Some(_) => {}
             None => self.cover = None,
         }
+        // Seçici ikonları: yenileri yüklenir, artık görünmeyenler bırakılır.
+        let wanted: Vec<&ImageHandle> = content
+            .and_then(|c| c.media())
+            .map(|m| m.sessions.iter().filter_map(|s| s.icon.as_ref()).collect())
+            .unwrap_or_default();
+        self.icons.retain(|(h, _)| wanted.contains(&h));
+        for h in wanted {
+            if !self.icons.iter().any(|(k, _)| k == h) {
+                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
+                self.icons.push((h.clone(), img));
+            }
+        }
         let ctx = paint::Ctx {
             look,
             phase,
             shape,
             content,
             cover: self.cover.as_ref().map(|(_, i)| i),
+            icons: &self.icons,
             ui: self.ui,
             texts,
             now: Instant::now(),

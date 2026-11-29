@@ -120,6 +120,8 @@ pub(crate) struct Ctx<'a> {
     pub shape: ShapeDip,
     pub content: Option<&'a ViewState>,
     pub cover: Option<&'a Image>,
+    /// Seçici ikonları (bkz. `SessionItem::icon`).
+    pub icons: &'a [(ng_core::ImageHandle, Image)],
     pub ui: Ui,
     pub texts: &'a Texts,
     pub now: Instant,
@@ -141,6 +143,11 @@ impl Ctx<'_> {
     }
     fn c(&self, t: ng_theme::ByThemeTone<Color>) -> Color {
         t.at(self.look)
+    }
+    /// Oturum ikonunun GPU görseli (yüklenmişse).
+    fn icon(&self, s: &ng_core::SessionItem) -> Option<&Image> {
+        let h = s.icon.as_ref()?;
+        self.icons.iter().find(|(k, _)| k == h).map(|(_, i)| i)
     }
 }
 
@@ -375,13 +382,18 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
                     },
                 );
             }
-            let lower = s.app.to_lowercase();
-            let icon = if BROWSERS.iter().any(|b| lower.contains(b)) {
-                Icon::Dunya
-            } else {
-                Icon::Muzik
-            };
-            p.icon(icon, c.at(panel::row_icon(i)), primary);
+            match c.icon(s) {
+                Some(img) => p.image(img, rounded(c.at(panel::row_icon(i)), 5.0)),
+                None => {
+                    let lower = s.app.to_lowercase();
+                    let icon = if BROWSERS.iter().any(|b| lower.contains(b)) {
+                        Icon::Dunya
+                    } else {
+                        Icon::Muzik
+                    };
+                    p.icon(icon, c.at(panel::row_icon(i)), primary);
+                }
+            }
             let app = if s.app.is_empty() {
                 &c.texts.unknown_player
             } else {
@@ -513,22 +525,28 @@ fn controls_row(p: &mut Painter<'_>, c: &Ctx<'_>, m: &MediaDetail, dy: f32) {
         p.fill_shape(rounded(chip, 10.0), hover_layer(primary));
     }
     let tile = at(panel::chip_tile());
-    p.fill_shape(rounded(tile, 5.0), APP_TILE);
-    let letter: String = player
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().collect())
-        .unwrap_or_default();
-    p.text(
-        &letter,
-        tile,
-        style(
-            tokens::r#type::TYPE_11,
-            500,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
-            Align::Center,
-        ),
-    );
+    // Uygulama ikonu (kullanıcı isteği 2026-11-29); yoksa Figma'daki harf kutusu.
+    match m.sessions.iter().find(|s| s.active).and_then(|s| c.icon(s)) {
+        Some(img) => p.image(img, rounded(tile, 5.0)),
+        None => {
+            p.fill_shape(rounded(tile, 5.0), APP_TILE);
+            let letter: String = player
+                .chars()
+                .next()
+                .map(|ch| ch.to_uppercase().collect())
+                .unwrap_or_default();
+            p.text(
+                &letter,
+                tile,
+                style(
+                    tokens::r#type::TYPE_11,
+                    500,
+                    Color::rgba(1.0, 1.0, 1.0, 1.0),
+                    Align::Center,
+                ),
+            );
+        }
+    }
     p.icon(Icon::Asagi, at(panel::chip_arrow()), primary);
 
     let playing = m.status == PlayStatus::Playing;
@@ -964,6 +982,7 @@ mod tests {
                         title: String::new(),
                         playing: false,
                         active: i == 0,
+                        icon: None,
                     })
                     .collect(),
                 ..MediaDetail::default()

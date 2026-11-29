@@ -138,6 +138,7 @@ pub fn fake_media() -> ViewState {
         title: title.into(),
         playing,
         active: key == 1,
+        icon: None,
     };
     ViewState {
         icon: ng_mod_media::model::ICON,

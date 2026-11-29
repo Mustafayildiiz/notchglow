@@ -46,6 +46,8 @@ use crate::{ID, color};
 
 /// Kapağın uzun kenarı (piksel). Açık paneldeki 64 DIP kapak 2× ölçekte de keskin kalır.
 const COVER_SIDE: u32 = 128;
+/// Seçici satırı ikonunun kenarı (piksel; 20 DIP ikon 2× ölçekte keskin).
+const ICON_SIDE: u32 = 40;
 /// Okunacak en büyük kapak dosyası; daha büyüğü atlanır (bozuk ya da beklenmedik veri).
 const MAX_COVER_BYTES: u32 = 4 * 1024 * 1024;
 /// İlerleme bu kadar kaydıysa yeniden gönderilir; daha azı aynı sayılır (seyrek
@@ -173,6 +175,10 @@ struct Worker {
     current: Option<u64>,
     /// Geri çekme ertelemesi (bkz. [`WithdrawGate`]).
     gate: WithdrawGate,
+    /// Uygulama ikonları (AUMID → ikon; bulunamadıysa `None`, yeniden denenmez).
+    app_icons: HashMap<String, Option<ImageHandle>>,
+    /// Tarayıcı oturumlarının küçük kapağı (oturum → başlık, ikon); başlık değişince yenilenir.
+    thumbs: HashMap<u64, (String, Option<ImageHandle>)>,
 }
 
 /// Bir oturum nesnesinin kimliği: `IUnknown` göstericisi (COM kimlik kuralı). Nesneler
@@ -197,6 +203,8 @@ impl Worker {
             snaps: Vec::new(),
             current: None,
             gate: WithdrawGate::default(),
+            app_icons: HashMap::new(),
+            thumbs: HashMap::new(),
         }
     }
 
@@ -368,7 +376,48 @@ impl Worker {
             .GetCurrentSession()
             .ok()
             .and_then(|cur| self.match_current(&cur));
+        self.fill_icons();
         self.emit(true, None);
+    }
+
+    /// Seçici satırlarının ikonları: uygulama ikonu; tarayıcıda oturumun kapağı (site ikonu
+    /// için siteye istek gerekirdi, NF-08), yoksa tarayıcının ikonu.
+    fn fill_icons(&mut self) {
+        for i in 0..self.snaps.len() {
+            let key = self.snaps[i].key;
+            let Some(t) = self.tracked.iter().find(|t| t.key == key) else {
+                continue;
+            };
+            let mut icon = None;
+            if model::is_browser(&t.aumid) {
+                let title = &self.snaps[i].title;
+                icon = match self.thumbs.get(&key) {
+                    Some((cached, img)) if cached == title => img.clone(),
+                    _ => {
+                        let img = read_thumbnail(&t.session).and_then(|b| small(&b));
+                        self.thumbs.insert(key, (title.clone(), img.clone()));
+                        img
+                    }
+                };
+            }
+            if icon.is_none() {
+                let aumid = t.aumid.clone();
+                icon = self
+                    .app_icons
+                    .entry(aumid)
+                    .or_insert_with_key(|a| {
+                        ng_platform::app_icon::for_aumid(a, ICON_SIDE).map(|p| ImageHandle {
+                            width: p.width,
+                            height: p.height,
+                            pixels: Arc::from(p.pixels),
+                        })
+                    })
+                    .clone();
+            }
+            self.snaps[i].icon = icon;
+        }
+        let keys: Vec<u64> = self.tracked.iter().map(|t| t.key).collect();
+        self.thumbs.retain(|k, _| keys.contains(k));
     }
 
     /// Geçerli oturumun anahtarı: önce nesne kimliği, sonra uygulama kimliği ve başlık
@@ -575,6 +624,16 @@ fn read_timeline(s: &Session, now_100ns: i64) -> Option<Timeline> {
 }
 
 /// Kapak baytları (güvenli WinRT akışı; WIC çözme `ng_render::image::decode`'da).
+/// Küçük kapak (seçici satırı ikonu).
+fn small(bytes: &[u8]) -> Option<ImageHandle> {
+    let d = ng_render::image::decode(bytes, ICON_SIDE).ok()?;
+    Some(ImageHandle {
+        width: d.width,
+        height: d.height,
+        pixels: Arc::from(d.pixels),
+    })
+}
+
 fn read_thumbnail(s: &Session) -> Option<Vec<u8>> {
     let props = s
         .TryGetMediaPropertiesAsync()
