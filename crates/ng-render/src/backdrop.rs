@@ -85,6 +85,17 @@ fn ui_color(c: Color) -> windows::UI::Color {
 }
 
 /// Clip geometrisi (piksel): ofset, boyut, yarıçap.
+/// Geometriyi her kenardan `inset` piksel içeri alır (kenar çizgisi Figma'daki gibi
+/// "INSIDE" hizalansın).
+fn inset_geometry(g: (Vector2, Vector2, f32), inset: f32) -> (Vector2, Vector2, f32) {
+    let (o, s, r) = g;
+    (
+        v2(o.X + inset, o.Y + inset),
+        v2((s.X - 2.0 * inset).max(0.0), (s.Y - 2.0 * inset).max(0.0)),
+        (r - inset).max(0.0),
+    )
+}
+
 fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
     let r = shape.rect;
     let radii = shape.radii.clamp_to(&r);
@@ -109,8 +120,9 @@ fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
 /// - cam: HostBackdropBrush + ton, şekle kırpılmış (yalnızca cam temalarda)
 /// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`).
 ///   Geometri compositor'da şekille aynı yaydan canlanır; kenar her aşamada (büyürken,
-///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizgi şeklin kenarında
-///   ortalanır: dış yarısı DComp içeriğinin dışında kalır ve her temada görünür.
+///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Gövde saydamsa (cam) çizgi
+///   Figma'daki gibi şeklin içindedir; gövde opaksa iç yarısı içeriğin altında kalacağı
+///   için kenara ortalanır ve görünen dış yarısı aynı kalınlıkta olsun diye kalınlaşır.
 pub struct Backdrop {
     comp: Compositor,
     _target: DesktopWindowTarget,
@@ -127,6 +139,8 @@ pub struct Backdrop {
     tint: CompositionColorBrush,
     linear: CompositionEasingFunction,
     scale: f32,
+    /// Kenar geometrisinin içe alınması (piksel; opak gövdede 0).
+    edge_inset: std::cell::Cell<f32>,
 }
 
 impl Backdrop {
@@ -238,6 +252,7 @@ impl Backdrop {
             tint,
             linear,
             scale,
+            edge_inset: std::cell::Cell::new(0.0),
         })
     }
 
@@ -252,6 +267,13 @@ impl Backdrop {
         opaque: bool,
     ) -> Result<()> {
         let k = if opaque { 2.0 } else { 1.0 } * self.scale;
+        // Saydam gövdede çizgiler içeride: kalın olanın yarısı kadar içe alınır.
+        let widest = rim.map_or(hair_w, |(_, rw)| rw.max(hair_w));
+        self.edge_inset.set(if opaque {
+            0.0
+        } else {
+            widest * self.scale / 2.0
+        });
         let w = |r: windows::core::Result<()>| r.map_err(e("winrt_shape"));
         w(self.hair_brush.SetColor(ui_color(hair)))?;
         w(self.hair.SetStrokeThickness(hair_w * k))?;
@@ -329,8 +351,9 @@ impl Backdrop {
 
     /// Sabit şekil (yerleşmiş durum).
     pub fn set_shape(&self, shape: ShapeDip) -> Result<()> {
-        let (o, sz, r) = geometry(shape, self.scale);
-        for g in [&self.geom, &self.edge_geom] {
+        let full = geometry(shape, self.scale);
+        let edge = inset_geometry(full, self.edge_inset.get());
+        for (g, (o, sz, r)) in [(&self.geom, full), (&self.edge_geom, edge)] {
             for p in ["Offset", "Size", "CornerRadius"] {
                 let _ = g.StopAnimation(&HSTRING::from(p));
             }
@@ -378,13 +401,14 @@ impl Backdrop {
             Ok(a)
         };
         let sc = self.scale;
-        let offset = mk(&|s| geometry(s, sc).0)?;
-        let size = mk(&|s| geometry(s, sc).1)?;
-        let radius = mk(&|s| {
-            let r = geometry(s, sc).2;
-            v2(r, r)
-        })?;
-        for g in [&self.geom, &self.edge_geom] {
+        for (g, inset) in [(&self.geom, 0.0), (&self.edge_geom, self.edge_inset.get())] {
+            let at = |s: ShapeDip| inset_geometry(geometry(s, sc), inset);
+            let offset = mk(&|s| at(s).0)?;
+            let size = mk(&|s| at(s).1)?;
+            let radius = mk(&|s| {
+                let r = at(s).2;
+                v2(r, r)
+            })?;
             let start = |p: &str, a: &windows::UI::Composition::Vector2KeyFrameAnimation| {
                 g.StartAnimation(&HSTRING::from(p), a)
                     .map_err(e("winrt_anim"))
