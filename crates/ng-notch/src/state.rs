@@ -43,6 +43,8 @@ pub enum SpringKind {
     Open,
     Close,
     Short,
+    /// Notch'un gizliden ekrana inişi (kullanıcı isteği 2026-11-29: biraz daha yavaş).
+    Reveal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

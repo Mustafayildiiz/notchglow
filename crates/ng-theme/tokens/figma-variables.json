@@ -4072,10 +4072,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 34
+              "number": 38
             },
             "Yüzen Ada": {
-              "number": 34
+              "number": 38
             }
           }
         },
@@ -4085,10 +4085,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 14
+              "number": 16
             },
             "Yüzen Ada": {
-              "number": 17
+              "number": 19
             }
           }
         },
@@ -4101,7 +4101,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 17
+              "number": 19
             }
           }
         },
@@ -4124,10 +4124,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 38
+              "number": 42
             },
             "Yüzen Ada": {
-              "number": 38
+              "number": 42
             }
           }
         },
@@ -4137,10 +4137,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 16
+              "number": 18
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 21
             }
           }
         },
@@ -4153,7 +4153,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 21
             }
           }
         },
@@ -4385,6 +4385,26 @@
           "values": {
             "Değer": {
               "number": 1
+            }
+          }
+        },
+        {
+          "name": "spring/reveal-damping",
+          "type": "FLOAT",
+          "description": "Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş",
+          "values": {
+            "Değer": {
+              "number": 24
+            }
+          }
+        },
+        {
+          "name": "spring/reveal-stiffness",
+          "type": "FLOAT",
+          "description": "Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş",
+          "values": {
+            "Değer": {
+              "number": 200
             }
           }
         },

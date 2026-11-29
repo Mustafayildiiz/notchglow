@@ -308,7 +308,7 @@ impl View {
     /// Notch yukarıdan yayla iner (kullanıcı isteği 2026-11-28; açılış yayı). Hareketin
     /// süresini döner.
     pub fn slide_in(&self) -> ng_render::Result<std::time::Duration> {
-        self.slide(self.hidden_y(), 0.0, SpringKind::Open)
+        self.slide(self.hidden_y(), 0.0, SpringKind::Reveal)
     }
 
     /// Notch yukarı çekilir (kapanış yayı); bitince pencereler gizlenir.
@@ -607,7 +607,7 @@ mod tests {
         assert!(grows(s(420.0, 368.0), s(420.0, 224.0)));
         // Küçülürken bölge yerleşince daralır (animasyon başında değil).
         assert!(!grows(s(420.0, 224.0), s(420.0, 368.0)));
-        assert!(grows(s(420.0, 168.0), s(190.0, 34.0)));
-        assert!(!grows(s(190.0, 34.0), s(190.0, 34.0)));
+        assert!(grows(s(420.0, 168.0), s(190.0, 38.0)));
+        assert!(!grows(s(190.0, 38.0), s(190.0, 38.0)));
     }
 }

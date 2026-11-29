@@ -362,25 +362,25 @@ pub mod shape {
     use crate::{ByShape};
 
     /// `shape/closed-height` (Şekil, Şekil)
-    pub const CLOSED_HEIGHT: ByShape<f32> = ByShape([34.0, 34.0]);
+    pub const CLOSED_HEIGHT: ByShape<f32> = ByShape([38.0, 38.0]);
 
     /// `shape/closed-radius-bottom` (Şekil, Şekil)
-    pub const CLOSED_RADIUS_BOTTOM: ByShape<f32> = ByShape([14.0, 17.0]);
+    pub const CLOSED_RADIUS_BOTTOM: ByShape<f32> = ByShape([16.0, 19.0]);
 
     /// `shape/closed-radius-top` (Şekil, Şekil)
-    pub const CLOSED_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 17.0]);
+    pub const CLOSED_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 19.0]);
 
     /// `shape/closed-width` (Şekil, Şekil)
     pub const CLOSED_WIDTH: ByShape<f32> = ByShape([190.0, 190.0]);
 
     /// `shape/hover-height` (Şekil, Şekil)
-    pub const HOVER_HEIGHT: ByShape<f32> = ByShape([38.0, 38.0]);
+    pub const HOVER_HEIGHT: ByShape<f32> = ByShape([42.0, 42.0]);
 
     /// `shape/hover-radius-bottom` (Şekil, Şekil)
-    pub const HOVER_RADIUS_BOTTOM: ByShape<f32> = ByShape([16.0, 19.0]);
+    pub const HOVER_RADIUS_BOTTOM: ByShape<f32> = ByShape([18.0, 21.0]);
 
     /// `shape/hover-radius-top` (Şekil, Şekil)
-    pub const HOVER_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 19.0]);
+    pub const HOVER_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 21.0]);
 
     /// `shape/hover-width` (Şekil, Şekil)
     pub const HOVER_WIDTH: ByShape<f32> = ByShape([206.0, 206.0]);
@@ -463,6 +463,16 @@ pub mod spring {
 
     /// `spring/mass` (Hareket, sabit)
     pub const MASS: f32 = 1.0;
+
+    /// `spring/reveal-damping` (Hareket, sabit)
+    ///
+    /// Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş
+    pub const REVEAL_DAMPING: f32 = 24.0;
+
+    /// `spring/reveal-stiffness` (Hareket, sabit)
+    ///
+    /// Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş
+    pub const REVEAL_STIFFNESS: f32 = 200.0;
 
     /// `spring/short-damping` (Hareket, sabit)
     ///

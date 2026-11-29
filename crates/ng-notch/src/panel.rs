@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır:
-//! - 02 "Medya çalıyor" (`24:148`): kapalı hap 190×34
-//! - hover önizlemesi (`24:551`): 206×38
+//! - 02 "Medya çalıyor" (`24:148`): kapalı hap 190×38, kapak + şarkı adı + dalga
+//!   (kullanıcı isteği 2026-11-29: ad hep görünsün, hap biraz daha yüksek)
+//! - hover önizlemesi (`24:551`): 206×42
 //! - 04 "Medya — varsayılan" (`44:666`): 420×224
 //! - 04 "oynatıcı seçici" (`44:1138`): 420×368
 //! - 04 "ilerleme sürükleniyor" (`44:1018`)
@@ -69,22 +70,25 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
 }
 
-// ---- Kapalı (190×34) ve hover (206×38) ----
+// ---- Kapalı (190×38) ve hover (206×42) ----
 
 pub fn closed_cover() -> RectDip {
-    r(14.0, 6.0, 22.0, 22.0)
+    r(14.0, 8.0, 22.0, 22.0)
+}
+pub fn closed_title() -> RectDip {
+    r(44.0, 0.0, 96.0, 38.0)
 }
 pub fn closed_wave() -> RectDip {
-    r(146.0, 10.0, 30.0, 14.0)
+    r(146.0, 12.0, 30.0, 14.0)
 }
 pub fn hover_cover() -> RectDip {
-    r(16.0, 8.0, 22.0, 22.0)
+    r(16.0, 10.0, 22.0, 22.0)
 }
 pub fn hover_wave() -> RectDip {
-    r(160.0, 12.0, 30.0, 14.0)
+    r(160.0, 14.0, 30.0, 14.0)
 }
 pub fn hover_title() -> RectDip {
-    r(46.0, 0.0, 106.0, 38.0)
+    r(46.0, 0.0, 106.0, 42.0)
 }
 
 // ---- Açık panel ----

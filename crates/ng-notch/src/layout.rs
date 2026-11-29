@@ -48,6 +48,7 @@ pub fn spring(kind: SpringKind) -> SpringParams {
         SpringKind::Open => (STIFFNESS, DAMPING),
         SpringKind::Close => (CLOSE_STIFFNESS, CLOSE_DAMPING),
         SpringKind::Short => (SHORT_STIFFNESS, SHORT_DAMPING),
+        SpringKind::Reveal => (REVEAL_STIFFNESS, REVEAL_DAMPING),
     };
     SpringParams {
         stiffness: f64::from(k),
@@ -211,8 +212,8 @@ mod tests {
             let r = l.shape(p).rect;
             (r.w, r.h)
         };
-        assert_eq!(s(Phase::Closed), (190.0, 34.0));
-        assert_eq!(s(Phase::Hover), (206.0, 38.0));
+        assert_eq!(s(Phase::Closed), (190.0, 38.0));
+        assert_eq!(s(Phase::Hover), (206.0, 42.0));
         assert_eq!(s(Phase::Short), (260.0, 40.0));
         assert_eq!(s(Phase::Open), (420.0, 168.0));
         // Hepsi yatayda ortalı.
@@ -281,5 +282,10 @@ mod tests {
         assert_eq!((c.stiffness, c.damping), (380.0, 34.0));
         let s = spring(SpringKind::Short);
         assert_eq!((s.stiffness, s.damping), (420.0, 30.0));
+        let r = spring(SpringKind::Reveal);
+        assert_eq!((r.stiffness, r.damping), (200.0, 24.0));
+        // İniş açılıştan yavaş ama aşımsız (sönüm oranı ≥ 0,8).
+        assert!(r.stiffness < SpringParams::DEFAULT.stiffness);
+        assert!(r.damping / (2.0 * (r.stiffness * r.mass).sqrt()) >= 0.8);
     }
 }

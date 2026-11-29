@@ -184,9 +184,14 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 /// İçeriği çizer (gövde dolgusundan sonra).
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
     match (c.phase, c.media()) {
-        (Phase::Closed, Some(_)) => cover(p, c, c.at(panel::closed_cover())),
-        (Phase::Hover, Some((v, _))) => {
-            cover(p, c, c.at(panel::hover_cover()));
+        (Phase::Closed | Phase::Hover, Some((v, _))) => {
+            // Figma 02: kapak, ortada şarkı adı (Tip/12, `text-primary`), sağda dalga.
+            let (b, t) = if c.phase == Phase::Closed {
+                (panel::closed_cover(), panel::closed_title())
+            } else {
+                (panel::hover_cover(), panel::hover_title())
+            };
+            cover(p, c, c.at(b));
             let title = if v.primary.is_empty() {
                 &c.texts.unknown_title
             } else {
@@ -194,10 +199,10 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             };
             p.text(
                 title,
-                c.at(panel::hover_title()),
+                c.at(t),
                 style(
-                    tokens::r#type::TYPE_13,
-                    600,
+                    tokens::r#type::TYPE_12,
+                    400,
                     c.c(tokens::color::TEXT_PRIMARY),
                     Align::Center,
                 ),
