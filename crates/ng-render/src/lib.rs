@@ -23,6 +23,7 @@ pub mod image;
 pub mod motion;
 pub mod painter;
 pub mod surface;
+pub mod transition;
 
 pub use decor::{LayerSpec, ProgressSpec, ProgressWave, WaveSpec};
 pub use error::{RenderError, Result};
@@ -159,6 +160,59 @@ mod tests {
                 )
             })
             .expect("dolgu");
+            gpu.commit().expect("commit");
+        }
+        // Ortak öğe geçişi: taşınan, birbirine geçen, giren ve çıkan öğeler.
+        {
+            use crate::transition::{Element, Role};
+            let r = |x: f32, y: f32, w: f32| RectDip::new(x, y, w, w);
+            let els = [
+                Element {
+                    from: r(10.0, 10.0, 22.0),
+                    to: r(20.0, 56.0, 64.0),
+                    role: Role::Move,
+                },
+                Element {
+                    from: r(40.0, 10.0, 60.0),
+                    to: r(98.0, 69.0, 120.0),
+                    role: Role::Morph,
+                },
+                Element {
+                    from: r(0.0, 0.0, 10.0),
+                    to: r(40.0, 16.0, 30.0),
+                    role: Role::Enter,
+                },
+                Element {
+                    from: r(150.0, 10.0, 30.0),
+                    to: r(150.0, 10.0, 30.0),
+                    role: Role::Exit,
+                },
+            ];
+            s.begin_transition(
+                ng_anim::SpringParams::DEFAULT,
+                &els,
+                |p| {
+                    p.fill_shape(
+                        ShapeDip {
+                            rect: r(10.0, 10.0, 22.0),
+                            radii: Radii::default(),
+                        },
+                        color,
+                    )
+                },
+                |p| {
+                    p.fill_shape(
+                        ShapeDip {
+                            rect: r(20.0, 56.0, 64.0),
+                            radii: Radii::default(),
+                        },
+                        color,
+                    )
+                },
+            )
+            .expect("geçiş");
+            gpu.commit().expect("commit");
+            s.end_transition().expect("geçiş bitti");
             gpu.commit().expect("commit");
         }
         s.fade_content(1.0, 0.0, 0.0, 0.09).expect("söndür");

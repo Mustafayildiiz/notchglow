@@ -834,6 +834,224 @@ pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>) {
     }
 }
 
+/// Ortak öğe geçişinde bir sahnenin öğesi (ADR 0010 eki 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Elem {
+    /// Medya dışı içerik ya da kısa genişleme: bütün gövde.
+    Body,
+    Cover,
+    Title,
+    Subtitle,
+    Wave,
+    Tabs,
+    Progress,
+    Chip,
+    Prev,
+    Toggle,
+    Next,
+    LyricsBtn,
+    PopOut,
+    Lines,
+    Source,
+    Status,
+    Empty,
+    Selector,
+}
+
+impl Elem {
+    /// Biçimi sahneden sahneye değişen (metin) öğeler kayarken birbirine geçer; diğerleri
+    /// olduğu gibi kayar ve ölçeklenir.
+    fn morphs(self) -> bool {
+        matches!(
+            self,
+            Elem::Body
+                | Elem::Title
+                | Elem::Subtitle
+                | Elem::Lines
+                | Elem::Source
+                | Elem::Status
+                | Elem::Empty
+                | Elem::Selector
+        )
+    }
+}
+
+/// Bir görünümün sahnesi: öğeler ve pencereye göre dikdörtgenleri (`panel.rs` ölçüleri).
+pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
+    use panel::LyricsLayout as L;
+    let r = RectDip::new;
+    let Some((_, m)) = c.media() else {
+        return match (c.phase, c.content) {
+            (Phase::Open, None) => vec![
+                (Elem::Tabs, c.at(tabs_rect())),
+                (Elem::Empty, c.at(r(20.0, 56.0, 380.0, 96.0))),
+            ],
+            (Phase::Closed | Phase::Hover, None) => Vec::new(),
+            _ => vec![(Elem::Body, c.shape.rect)],
+        };
+    };
+    match c.phase {
+        Phase::Closed => vec![
+            (Elem::Cover, c.at(panel::closed_cover())),
+            (Elem::Title, c.at(panel::closed_title())),
+            (Elem::Wave, c.at(panel::closed_wave())),
+        ],
+        Phase::Hover => vec![
+            (Elem::Cover, c.at(panel::hover_cover())),
+            (Elem::Title, c.at(panel::hover_title())),
+            (Elem::Wave, c.at(panel::hover_wave())),
+        ],
+        Phase::Short => vec![(Elem::Body, c.shape.rect)],
+        Phase::Open => {
+            let mut v = vec![(Elem::Tabs, c.at(tabs_rect()))];
+            let controls = |v: &mut Vec<(Elem, RectDip)>, dy: f32| {
+                let at = |b: RectDip| c.at(panel::down(b, dy));
+                v.push((Elem::Chip, at(panel::chip())));
+                v.push((Elem::Prev, at(panel::prev())));
+                v.push((Elem::Toggle, at(panel::toggle())));
+                v.push((Elem::Next, at(panel::next())));
+                v.push((Elem::LyricsBtn, at(panel::lyrics())));
+            };
+            let progress = |dy: f32| c.at(r(20.0, 128.0 + dy, 380.0, 28.0));
+            match c.lyrics.map(|l| l.layout) {
+                None => {
+                    v.push((Elem::Cover, c.at(panel::cover())));
+                    v.push((Elem::Title, c.at(panel::title())));
+                    v.push((Elem::Subtitle, c.at(panel::subtitle())));
+                    v.push((Elem::Wave, c.at(panel::wave())));
+                    v.push((Elem::Progress, progress(0.0)));
+                    controls(&mut v, 0.0);
+                    if let Some(n) = selector_rows(c.content, c.ui) {
+                        v.push((Elem::Selector, c.at(panel::list(n))));
+                    }
+                }
+                Some(layout) => {
+                    let popout = layout == L::Lines;
+                    v.push((Elem::Cover, c.at(panel::lyr_cover())));
+                    v.push((Elem::Title, c.at(panel::lyr_title(popout))));
+                    v.push((Elem::Subtitle, c.at(panel::lyr_subtitle(popout))));
+                    match layout {
+                        L::Lines => {
+                            v.push((Elem::Wave, c.at(panel::lyr_wave(true))));
+                            v.push((Elem::PopOut, c.at(panel::popout())));
+                            v.push((Elem::Lines, c.at(panel::lines_area())));
+                            v.push((Elem::Source, c.at(panel::source())));
+                            v.push((Elem::Progress, progress(112.0)));
+                            controls(&mut v, 112.0);
+                        }
+                        L::Status => {
+                            v.push((Elem::Wave, c.at(panel::lyr_wave(false))));
+                            v.push((Elem::Status, c.at(r(20.0, 108.0, 380.0, 86.0))));
+                            controls(&mut v, 42.0);
+                        }
+                        L::Error => {
+                            v.push((Elem::Status, c.at(r(20.0, 108.0, 380.0, 142.0))));
+                        }
+                    }
+                }
+            }
+            let _ = m;
+            v
+        }
+    }
+}
+
+/// Sekme çubuğunun dikdörtgeni (dokuz sekme).
+fn tabs_rect() -> RectDip {
+    let (a, b) = (panel::tab(0), panel::tab(panel::TAB_COUNT - 1));
+    RectDip::new(a.x, a.y, b.right() - a.x, a.h)
+}
+
+/// İki sahneden geçiş öğeleri: ortak öğeler kayar (metinler birbirine geçerek), yeniler
+/// belirir, eskiler söner.
+pub(crate) fn transition(
+    old: &[(Elem, RectDip)],
+    new: &[(Elem, RectDip)],
+) -> Vec<ng_render::transition::Element> {
+    use ng_render::transition::{Element, Role};
+    let mut out = Vec::with_capacity(old.len() + new.len());
+    for &(e, to) in new {
+        match old.iter().find(|(o, _)| *o == e) {
+            Some(&(_, from)) => out.push(Element {
+                from,
+                to,
+                role: if e.morphs() { Role::Morph } else { Role::Move },
+            }),
+            None => out.push(Element {
+                from: to,
+                to,
+                role: Role::Enter,
+            }),
+        }
+    }
+    for &(e, from) in old {
+        if !new.iter().any(|(n, _)| *n == e) {
+            out.push(Element {
+                from,
+                to: from,
+                role: Role::Exit,
+            });
+        }
+    }
+    out
+}
+
+/// Süsleri (dalga, ilerleme, söz satırları) durgun olarak çizer: geçiş yüzeyinde öğeler
+/// yerleşmiş görünümle aynı görünsün.
+pub(crate) fn decor_static(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    use ng_render::decor::{WAVE_BAR_W, WAVE_BARS, WAVE_STEP};
+    let (wave, progress) = decor(c);
+    if let Some(w) = wave {
+        for (i, &k) in WAVE_BARS.iter().enumerate() {
+            let h = w.rect.h * k;
+            let b = RectDip::new(
+                w.rect.x + WAVE_STEP * i as f32,
+                w.rect.y + (w.rect.h - h) / 2.0,
+                WAVE_BAR_W,
+                h,
+            );
+            p.fill_shape(rounded(b, WAVE_BAR_W / 2.0), w.color);
+        }
+    }
+    if let Some((s, _)) = progress {
+        let t = s.track;
+        let fill = t.w * s.ratio.clamp(0.0, 1.0);
+        match s.wave {
+            Some(wv) => {
+                if let Some(rest) = s.rest {
+                    p.fill_shape(
+                        rounded(
+                            RectDip::new(t.x + fill, t.y, (t.w - fill).max(0.0), t.h),
+                            t.h / 2.0,
+                        ),
+                        rest,
+                    );
+                }
+                p.sine(
+                    t.x,
+                    t.x + fill,
+                    t.y + t.h / 2.0,
+                    wv.amplitude,
+                    wv.wavelength,
+                    0.0,
+                    s.color,
+                    wv.stroke,
+                );
+            }
+            None if fill > 0.0 => {
+                p.fill_shape(
+                    rounded(RectDip::new(t.x, t.y, fill, t.h), t.h / 2.0),
+                    s.color,
+                );
+            }
+            None => {}
+        }
+    }
+    if let Some((rect, _)) = layer(c) {
+        p.clipped(rect, |p| lyric_lines(p, c));
+    }
+}
+
 /// Compositor süsleri: ses dalgası (M-03) ve akan ilerleme dolgusu (M-04).
 /// İlerleme süsünün kimliği: başlangıç noktası ve iz. Aynıysa compositor animasyonu
 /// sürer, yeniden kurulmaz (oran her çizimde `now`'dan hesaplandığı için anahtar değildir).
@@ -1078,6 +1296,43 @@ mod tests {
             1.0,
             "koyu zeminde beyaz"
         );
+    }
+
+    #[test]
+    fn transition_moves_shared_and_fades_the_rest() {
+        use ng_render::transition::Role;
+        let r = |x: f32, y: f32| RectDip::new(x, y, 10.0, 10.0);
+        let old = vec![
+            (Elem::Cover, r(0.0, 0.0)),
+            (Elem::Title, r(20.0, 0.0)),
+            (Elem::Wave, r(50.0, 0.0)),
+        ];
+        let new = vec![
+            (Elem::Tabs, r(0.0, 0.0)),
+            (Elem::Cover, r(5.0, 40.0)),
+            (Elem::Title, r(30.0, 40.0)),
+        ];
+        let t = transition(&old, &new);
+        let role = |x: f32, y: f32| t.iter().find(|e| e.to == r(x, y)).map(|e| e.role);
+        assert_eq!(role(0.0, 0.0), Some(Role::Enter), "sekmeler belirir");
+        assert_eq!(role(5.0, 40.0), Some(Role::Move), "kapak kayar");
+        assert_eq!(
+            role(30.0, 40.0),
+            Some(Role::Morph),
+            "başlık birbirine geçer"
+        );
+        let cover = t.iter().find(|e| e.role == Role::Move).unwrap();
+        assert_eq!(
+            (cover.from, cover.to),
+            (r(0.0, 0.0), r(5.0, 40.0)),
+            "eski yerden yeniye"
+        );
+        assert!(
+            t.iter()
+                .any(|e| e.role == Role::Exit && e.from == r(50.0, 0.0)),
+            "dalga söner"
+        );
+        assert_eq!(t.len(), 4);
     }
 
     #[test]

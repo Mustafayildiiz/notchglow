@@ -164,6 +164,36 @@ impl Painter<'_> {
         self.stroke_with(s, &brush, width);
     }
 
+    /// `rect`'in sol üstünü başlangıç kabul edip `rect`'e kırparak çizer (ör. söz katmanının
+    /// içeriğini geçiş yüzeyine çizmek için).
+    pub fn clipped(&mut self, rect: RectDip, f: impl FnOnce(&mut Painter<'_>)) {
+        if self.err.is_some() {
+            return;
+        }
+        let mut old = Matrix3x2::default();
+        // SAFETY: BeginDraw/EndDraw arasında; dönüşüm ve kırpma eşlenip geri alınır.
+        unsafe {
+            self.ctx.GetTransform(&mut old);
+            self.ctx.PushAxisAlignedClip(
+                &D2D_RECT_F {
+                    left: rect.x,
+                    top: rect.y,
+                    right: rect.right(),
+                    bottom: rect.bottom(),
+                },
+                windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            );
+            self.ctx
+                .SetTransform(&(Matrix3x2::translation(rect.x, rect.y) * old));
+        }
+        f(self);
+        // SAFETY: Yukarıdakinin eşi.
+        unsafe {
+            self.ctx.SetTransform(&old);
+            self.ctx.PopAxisAlignedClip();
+        }
+    }
+
     /// Yatay sinüs çizgisi, yuvarlak uçlu (dalgalı ilerleme çubuğu, M-04). `x0..x1` arası,
     /// merkez `cy`; `phase` DIP cinsinden kayma (dalga sağa akar).
     #[allow(clippy::too_many_arguments)]

@@ -52,13 +52,21 @@ pub(crate) const EFFECT_PAD: f32 = 40.0;
 const SHADOW_FADE_START: f64 = 0.6;
 /// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
 const LINE_SLIDE: f64 = 0.24;
-/// Geçişte eski içerik bu sürede söner; yeni içerik [`CONTENT_SWAP`] sonra çizilip
-/// [`CONTENT_IN`] içinde belirir (Figma 09: içerik opaklığı gecikmeli; kullanıcı denemesi
-/// 2026-11-29: geçişte sayfa kararmasın). Süsler yerleşince [`DECOR_IN`] içinde belirir.
-pub(crate) const CONTENT_OUT: f64 = 0.09;
-pub(crate) const CONTENT_SWAP: std::time::Duration = std::time::Duration::from_millis(100);
-const CONTENT_IN: f64 = 0.18;
+/// Süsler geçişten sonra bu sürede belirir.
 const DECOR_IN: f64 = 0.12;
+
+/// Son çizilen görünüm: bir sonraki geçişin "eski sahnesi" (ortak öğe geçişi).
+#[derive(Debug, Clone)]
+struct Drawn {
+    phase: Phase,
+    content: Option<ViewState>,
+    lyrics: Option<(
+        crate::panel::LyricsLayout,
+        Option<ng_core::LyricsState>,
+        usize,
+    )>,
+    ui: Ui,
+}
 
 /// Pencere mesajının kaynağı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +155,8 @@ pub(crate) struct View {
     layer_applied: Option<Option<paint::LayerKey>>,
     /// Son kurulan gövde dolgusu (renk, gren, perde); aynıysa yeniden çizilmez.
     fill_applied: Option<(Color, f32, Color)>,
+    /// Son çizilen görünüm (bkz. [`Drawn`]).
+    drawn: Option<Drawn>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -243,6 +253,7 @@ impl View {
             progress_applied: None,
             layer_applied: None,
             fill_applied: None,
+            drawn: None,
             region: closed,
             glass_theme,
             shown: false,
@@ -384,16 +395,20 @@ impl View {
         )
     }
 
-    /// Geçişi başlatır: bölge büyüyorsa hemen genişler, eski içerik hızla söner (yeni içerik
-    /// [`CONTENT_SWAP`] sonra [`View::swap`] ile çizilir), gölge hedef şekle göre çizilip
-    /// yayın sonunda belirir, clip ve cam compositor'da oynar. Dolgu ayrı katmanda kalır:
-    /// panel geçiş boyunca dolu görünür. Döndürdüğü süre sonra [`View::settle`] çağrılmalıdır.
+    /// Geçişi başlatır: bölge büyüyorsa hemen genişler; öğeler eski yerlerinden yenilerine
+    /// clip'le aynı yayla kayar (ortak öğe geçişi, ADR 0010 eki 3); gölge hedef şekle göre
+    /// çizilip yayın sonunda belirir; clip ve cam compositor'da oynar. Dolgu ayrı katmanda
+    /// kalır. Döndürdüğü süre sonra [`View::settle`] çağrılmalıdır.
+    #[allow(clippy::too_many_arguments)]
     pub fn animate(
         &mut self,
         to: Phase,
         kind: SpringKind,
         style: Style,
         glow: Option<Color>,
+        content: Option<&ViewState>,
+        lyrics: Option<LyricsPane<'_>>,
+        texts: &Texts,
     ) -> ng_render::Result<std::time::Duration> {
         let target = self.layout.shape(to);
         let scale = self.layout.scale;
@@ -407,10 +422,67 @@ impl View {
         let settle = self.motion.settle_after();
         let look = style.look;
         self.ensure_fill(style)?;
+        self.upload_images(content)?;
+        let now = Instant::now();
+        // Yeni sahne: hedef durumun yerleşimi.
+        let new = paint::Ctx {
+            look,
+            phase: to,
+            shape: target,
+            content,
+            cover: self.cover.as_ref().map(|(_, i)| i),
+            icons: &self.icons,
+            ui: self.ui,
+            texts,
+            now,
+            wave_live: false,
+            wave_progress: style.wave_progress,
+            lyrics: lyrics.filter(|_| to == Phase::Open),
+        };
+        // Eski sahne: son çizilen görünüm.
+        let drawn = self.drawn.clone();
+        let old_pane = drawn.as_ref().and_then(|d| {
+            d.lyrics.as_ref().map(|(layout, state, scroll)| LyricsPane {
+                layout: *layout,
+                state: state.as_ref(),
+                scroll: *scroll,
+            })
+        });
+        let old = drawn.as_ref().map(|d| paint::Ctx {
+            look,
+            phase: d.phase,
+            shape: self.layout.shape(d.phase),
+            content: d.content.as_ref(),
+            cover: self.cover.as_ref().map(|(_, i)| i),
+            icons: &self.icons,
+            ui: d.ui,
+            texts,
+            now,
+            wave_live: false,
+            wave_progress: style.wave_progress,
+            lyrics: old_pane.filter(|_| d.phase == Phase::Open),
+        });
+        let elements = paint::transition(
+            &old.as_ref().map(paint::scene).unwrap_or_default(),
+            &paint::scene(&new),
+        );
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        g.surface.fade_content(1.0, 0.0, 0.0, CONTENT_OUT)?;
+        g.surface.begin_transition(
+            spring(kind),
+            &elements,
+            |p| {
+                if let Some(o) = &old {
+                    paint::content(p, o);
+                    paint::decor_static(p, o);
+                }
+            },
+            |p| {
+                paint::content(p, &new);
+                paint::decor_static(p, &new);
+            },
+        )?;
         // Süsler (dalga, ilerleme, söz satırları) yay boyunca gizli; yerleşince belirir.
         g.surface.set_decor_opacity(0.0)?;
         // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
@@ -423,21 +495,32 @@ impl View {
         Ok(settle)
     }
 
-    /// Geçiş sürerken yeni içerik: hedef durumun yerleşimiyle çizilir ve belirir; süsler
-    /// yerleşmeye kadar gizli kalır.
-    pub fn swap(
-        &mut self,
-        style: Style,
-        content: Option<&ViewState>,
-        lyrics: Option<LyricsPane<'_>>,
-        texts: &Texts,
-    ) -> ng_render::Result<()> {
-        self.redraw(style, content, lyrics, texts)?;
+    /// Kapak ve seçici ikonlarını GPU'ya yükler (tampon değiştiyse; ADR 0008).
+    fn upload_images(&mut self, content: Option<&ViewState>) -> ng_render::Result<()> {
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        g.surface.set_decor_opacity(0.0)?;
-        g.surface.fade_content(0.0, 1.0, 0.0, CONTENT_IN)
+        match content.and_then(|c| c.image.as_ref()) {
+            Some(h) if self.cover.as_ref().is_none_or(|(k, _)| k != h) => {
+                self.cover = None;
+                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
+                self.cover = Some((h.clone(), img));
+            }
+            Some(_) => {}
+            None => self.cover = None,
+        }
+        let wanted: Vec<&ImageHandle> = content
+            .and_then(|c| c.media())
+            .map(|m| m.sessions.iter().filter_map(|s| s.icon.as_ref()).collect())
+            .unwrap_or_default();
+        self.icons.retain(|(h, _)| wanted.contains(&h));
+        for h in wanted {
+            if !self.icons.iter().any(|(k, _)| k == h) {
+                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
+                self.icons.push((h.clone(), img));
+            }
+        }
+        Ok(())
     }
 
     /// Gövde dolgusu (yüzey rengi + gren + metin perdesi) ayrı katmanda; yalnızca tema, ton
@@ -497,7 +580,8 @@ impl View {
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        g.surface.set_content_opacity(1.0)?;
+        // Geçiş katmanı bırakılır; gövde içeriği aynı commit'te görünür.
+        g.surface.end_transition()?;
         if was_animating {
             // Süsler geçişten sonra ani değil, yumuşak belirir.
             g.surface.fade_decor_in(DECOR_IN)?;
@@ -529,31 +613,16 @@ impl View {
         let shape = self.layout.shape(phase);
         let look = style.look;
         self.ensure_fill(style)?;
+        self.upload_images(content)?;
+        self.drawn = Some(Drawn {
+            phase,
+            content: content.cloned(),
+            lyrics: lyrics.map(|l| (l.layout, l.state.cloned(), l.scroll)),
+            ui: self.ui,
+        });
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
-        // Kapak: tampon değiştiyse yüklenir (UI iş parçacığı yalnızca yükler; ADR 0008).
-        match content.and_then(|c| c.image.as_ref()) {
-            Some(h) if self.cover.as_ref().is_none_or(|(k, _)| k != h) => {
-                self.cover = None;
-                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
-                self.cover = Some((h.clone(), img));
-            }
-            Some(_) => {}
-            None => self.cover = None,
-        }
-        // Seçici ikonları: yenileri yüklenir, artık görünmeyenler bırakılır.
-        let wanted: Vec<&ImageHandle> = content
-            .and_then(|c| c.media())
-            .map(|m| m.sessions.iter().filter_map(|s| s.icon.as_ref()).collect())
-            .unwrap_or_default();
-        self.icons.retain(|(h, _)| wanted.contains(&h));
-        for h in wanted {
-            if !self.icons.iter().any(|(k, _)| k == h) {
-                let img = g.surface.upload_pixels(h.width, h.height, &h.pixels)?;
-                self.icons.push((h.clone(), img));
-            }
-        }
         let ctx = paint::Ctx {
             look,
             phase,

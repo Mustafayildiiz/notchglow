@@ -56,6 +56,8 @@ pub struct Surface {
     /// Gövde dolgusu (yüzey rengi, gren, metin perdesi): içeriğin altında, aynı clip'le.
     /// İçerik geçişte solup belirirken panel dolu görünsün (kullanıcı denemesi 2026-11-29).
     fill: Option<IDCompositionVisual>,
+    /// Ortak öğe geçişinin katmanı (geçiş sürerken; bkz. `transition`).
+    transition: Option<IDCompositionVisual>,
     /// Kök visual'ın opaklığı (gölge akışı, gizlenirken solma; ADR 0010 eki).
     fx: IDCompositionEffectGroup,
     clip: IDCompositionRectangleClip,
@@ -123,6 +125,7 @@ impl Surface {
                 body,
                 content_fx,
                 fill: None,
+                transition: None,
                 fx,
                 clip,
                 swap,
@@ -342,7 +345,7 @@ impl Surface {
             Some((p, w)) => {
                 let h = w.surface_height();
                 Some(
-                    self.paint_surface(p.track.w + w.wavelength, h, 0.0, |painter| {
+                    self.paint_surface(p.track.w + w.wavelength, h, (0.0, 0.0), |painter| {
                         painter.sine(
                             0.0,
                             p.track.w + w.wavelength,
@@ -380,7 +383,7 @@ impl Surface {
         };
         let s = self.scale();
         let over = l.overscan.max(0.0);
-        let surf = self.paint_surface(l.rect.w, l.rect.h + over, over, f)?;
+        let surf = self.paint_surface(l.rect.w, l.rect.h + over, (0.0, over), f)?;
         // SAFETY: Visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
         // kapsayıcısına bağlanır; yalnızca sayısal değerler yazılır.
         unsafe {
@@ -427,7 +430,7 @@ impl Surface {
         &mut self,
         w: f32,
         h: f32,
-        origin_y: f32,
+        origin: (f32, f32),
         f: impl FnOnce(&mut Painter<'_>),
     ) -> Result<windows::Win32::Graphics::DirectComposition::IDCompositionSurface> {
         self.gpu.check()?;
@@ -485,7 +488,10 @@ impl Surface {
                 self.ctx
                     .Clear(Some(&d2d_color(ng_theme::Color::rgba(0.0, 0.0, 0.0, 0.0))));
                 self.ctx
-                    .SetTransform(&windows_numerics::Matrix3x2::translation(ox, oy + origin_y));
+                    .SetTransform(&windows_numerics::Matrix3x2::translation(
+                        ox + origin.0,
+                        oy + origin.1,
+                    ));
                 let mut p = Painter {
                     ctx: &self.ctx,
                     factory: &self.gpu.d2d_factory,
@@ -513,13 +519,54 @@ impl Surface {
         }
     }
 
+    /// Ortak öğe geçişini başlatır: `old` ve `new` içerikleri pencere boyunda iki yüzeye
+    /// çizilir, öğeler `elements`'e göre `params` yayıyla kayar, ölçeklenir, belirir ya da
+    /// söner (ADR 0010 eki 3). Gövde içeriği geçiş boyunca gizlidir. Clip animasyonuyla aynı
+    /// commit'te başlar; `Gpu::commit` çağrılmalıdır. Bitince [`Surface::end_transition`].
+    pub fn begin_transition(
+        &mut self,
+        params: SpringParams,
+        elements: &[crate::transition::Element],
+        old: impl FnOnce(&mut Painter<'_>),
+        new: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<()> {
+        self.end_transition()?;
+        let s = self.scale();
+        let (w, h) = (self.size_px.0 as f32 / s, self.size_px.1 as f32 / s);
+        let old = self.paint_surface(w, h, (0.0, 0.0), old)?;
+        let new = self.paint_surface(w, h, (0.0, 0.0), new)?;
+        // SAFETY: Visual'lar bu cihazdan oluşturulur ve bu yüzeyin köküne bağlanır; clip
+        // gövdeninkiyle aynıdır.
+        unsafe {
+            let c = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            c.SetClip(&self.clip).map_err(e("dcomp_clip"))?;
+            c.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            crate::transition::build(&self.gpu.dcomp, &c, &old, &new, elements, params, s)?;
+            self.root
+                .AddVisual(&c, true, &self.body)
+                .map_err(e("dcomp_add"))?;
+            self.transition = Some(c);
+        }
+        self.set_content_opacity(0.0)
+    }
+
+    /// Geçiş katmanını bırakır ve gövde içeriğini gösterir.
+    pub fn end_transition(&mut self) -> Result<()> {
+        if let Some(c) = self.transition.take() {
+            // SAFETY: Visual bu yüzeyin kökündedir.
+            unsafe { self.root.RemoveVisual(&c) }.map_err(e("dcomp_remove"))?;
+        }
+        self.set_content_opacity(1.0)
+    }
+
     /// Gövde dolgusunu kurar: `f` pencerenin tamamı boyunda (DIP) bir DComp yüzeyine çizer;
     /// görünen kısmı gövdenin clip'i seçer. Tema, ton ya da cam durumu değişince çağrılır.
     /// Uygulanması için `Gpu::commit`.
     pub fn set_fill(&mut self, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
         let s = self.scale();
         let (w, h) = (self.size_px.0 as f32 / s, self.size_px.1 as f32 / s);
-        let surf = self.paint_surface(w, h, 0.0, f)?;
+        let surf = self.paint_surface(w, h, (0.0, 0.0), f)?;
         // SAFETY: Visual bu cihazdan oluşturulur; clip bu yüzeyindir; eski dolgu çıkarılır.
         unsafe {
             let v = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
