@@ -24,7 +24,7 @@ pub mod motion;
 pub mod painter;
 pub mod surface;
 
-pub use decor::{LayerSpec, ProgressSpec, WaveSpec};
+pub use decor::{LayerSpec, ProgressSpec, ProgressWave, WaveSpec};
 pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
@@ -101,13 +101,21 @@ mod tests {
             .expect("dalga");
             gpu.commit().expect("commit");
         }
-        for (per_sec, knob) in [(0.004, None), (0.0, Some(12.0)), (0.01, Some(12.0))] {
+        for (per_sec, knob, wave) in [
+            (0.004, None, false),
+            (0.0, Some(12.0), false),
+            (0.01, Some(12.0), false),
+            (0.004, None, true),
+            (0.0, None, true),
+        ] {
             s.set_progress(Some(ProgressSpec {
                 track: RectDip::new(51.0, 140.0, 314.0, 4.0),
                 color: Color::rgba(1.0, 1.0, 1.0, 1.0),
                 ratio: 0.6,
                 per_sec,
                 knob: knob.map(|d| (d, Color::rgba(1.0, 1.0, 1.0, 1.0))),
+                wave: wave.then_some(ProgressWave::DEFAULT),
+                rest: wave.then_some(Color::rgba(1.0, 1.0, 1.0, 0.2)),
             }))
             .expect("ilerleme");
             gpu.commit().expect("commit");

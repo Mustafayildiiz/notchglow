@@ -140,6 +140,8 @@ pub struct Notch {
     cfg: config::Notch,
     /// X-01 parıltısı (`[media] glow`).
     glow_on: bool,
+    /// Dalgalı ilerleme (`[media] progress_style`).
+    wave_progress: bool,
     texts: Texts,
     /// Son medya sunumu çalıyor muydu ve hangi parçaydı (ses dalgasının kısa oynaması).
     last_live: bool,
@@ -217,6 +219,7 @@ impl Notch {
         let mut n = Self {
             cfg: cfg.clone(),
             glow_on: media.glow,
+            wave_progress: media.progress_style == config::ProgressStyle::Wave,
             texts,
             last_live: false,
             last_track: None,
@@ -274,6 +277,7 @@ impl Notch {
             look: self.look,
             glass_on: self.glass_on,
             glow: self.glow_on,
+            wave_progress: self.wave_progress,
         }
     }
 

@@ -328,8 +328,32 @@ impl Surface {
     /// doğrusal ilerler (M-04). Uygulanması için `Gpu::commit`.
     pub fn set_progress(&mut self, spec: Option<crate::decor::ProgressSpec>) -> Result<()> {
         let s = self.scale();
-        // SAFETY: Cihaz, bağlam ve kapsayıcı bu yüzeye aittir.
-        unsafe { self.decor.set_progress(&self.gpu.dcomp, &self.ctx, s, spec) }
+        // Dalgalı biçim: bir dalga boyu fazla genişlikte sinüs yüzeyi; faz compositor'da akar.
+        let wave = match spec.and_then(|p| p.wave.map(|w| (p, w))) {
+            Some((p, w)) => {
+                let h = w.surface_height();
+                Some(
+                    self.paint_surface(p.track.w + w.wavelength, h, 0.0, |painter| {
+                        painter.sine(
+                            0.0,
+                            p.track.w + w.wavelength,
+                            h / 2.0,
+                            w.amplitude,
+                            w.wavelength,
+                            0.0,
+                            p.color,
+                            w.stroke,
+                        );
+                    })?,
+                )
+            }
+            None => None,
+        };
+        // SAFETY: Cihaz, bağlam, yüzey ve kapsayıcı bu yüzeye aittir.
+        unsafe {
+            self.decor
+                .set_progress(&self.gpu.dcomp, &self.ctx, s, spec, wave.as_ref())
+        }
     }
 
     /// Kayan içerik katmanını kurar (`None` kaldırır) ve `f` ile içine çizer (M-06 söz
@@ -345,17 +369,67 @@ impl Surface {
             // SAFETY: Kapsayıcı bu yüzeye aittir.
             return unsafe { self.decor.replace_layer(None) };
         };
-        self.gpu.check()?;
         let s = self.scale();
         let over = l.overscan.max(0.0);
+        let surf = self.paint_surface(l.rect.w, l.rect.h + over, over, f)?;
+        // SAFETY: Visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
+        // kapsayıcısına bağlanır; yalnızca sayısal değerler yazılır.
+        unsafe {
+            // Kap: görünen alanı kırpar (taşma ve kayma dışarı sızmaz).
+            let holder = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            holder.SetOffsetX2(l.rect.x * s).map_err(e("offset"))?;
+            holder.SetOffsetY2(l.rect.y * s).map_err(e("offset"))?;
+            let clip = self
+                .gpu
+                .dcomp
+                .CreateRectangleClip()
+                .map_err(e("dcomp_clip"))?;
+            clip.SetLeft2(0.0).map_err(e("clip"))?;
+            clip.SetTop2(0.0).map_err(e("clip"))?;
+            clip.SetRight2(l.rect.w * s).map_err(e("clip"))?;
+            clip.SetBottom2(l.rect.h * s).map_err(e("clip"))?;
+            holder.SetClip(&clip).map_err(e("clip"))?;
+            holder
+                .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            let content = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            content.SetContent(&surf).map_err(e("dcomp_content"))?;
+            let rest = -over * s;
+            if l.slide_from == 0.0 {
+                content.SetOffsetY2(rest).map_err(e("offset"))?;
+            } else {
+                let c = crate::decor::ease_out(rest + l.slide_from * s, rest, l.duration);
+                let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+                a.AddCubic(0.0, c.c[0], c.c[1], c.c[2], c.c[3])
+                    .map_err(e("dcomp_anim"))?;
+                a.End(l.duration.max(1e-3), rest).map_err(e("dcomp_anim"))?;
+                content.SetOffsetY(&a).map_err(e("offset"))?;
+            }
+            holder
+                .AddVisual(&content, false, None)
+                .map_err(e("dcomp_add"))?;
+            self.decor.replace_layer(Some(holder))
+        }
+    }
+
+    /// `w × h` DIP'lik bir DComp yüzeyi oluşturup `f` ile içine çizer (söz katmanı, dalgalı
+    /// ilerleme). Çizim koordinatlarında `(0, origin_y)` yüzeyin sol üstüdür.
+    fn paint_surface(
+        &mut self,
+        w: f32,
+        h: f32,
+        origin_y: f32,
+        f: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<windows::Win32::Graphics::DirectComposition::IDCompositionSurface> {
+        self.gpu.check()?;
+        let s = self.scale();
         let (w_px, h_px) = (
-            (l.rect.w * s).ceil().max(1.0) as u32,
-            ((l.rect.h + over) * s).ceil().max(1.0) as u32,
+            (w * s).ceil().max(1.0) as u32,
+            (h * s).ceil().max(1.0) as u32,
         );
         let dpi = self.dpi as f32;
-        // SAFETY: Yüzey, visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
-        // kapsayıcısına bağlanır. BeginDraw/EndDraw eşlenir; çizimden sonra bağlamın hedefi
-        // ve dönüşümü gövdeye geri döner.
+        // SAFETY: Yüzey bu cihazdan oluşturulur. BeginDraw/EndDraw eşlenir; çizimden sonra
+        // bağlamın hedefi ve dönüşümü gövdeye geri döner.
         unsafe {
             let surf = self
                 .gpu
@@ -402,7 +476,7 @@ impl Surface {
                 self.ctx
                     .Clear(Some(&d2d_color(ng_theme::Color::rgba(0.0, 0.0, 0.0, 0.0))));
                 self.ctx
-                    .SetTransform(&windows_numerics::Matrix3x2::translation(ox, oy + over));
+                    .SetTransform(&windows_numerics::Matrix3x2::translation(ox, oy + origin_y));
                 let mut p = Painter {
                     ctx: &self.ctx,
                     factory: &self.gpu.d2d_factory,
@@ -426,41 +500,7 @@ impl Surface {
             let ended = surf.EndDraw().map_err(e("dcomp_surface_draw"));
             drawn?;
             ended?;
-
-            // Kap: görünen alanı kırpar (taşma ve kayma dışarı sızmaz).
-            let holder = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
-            holder.SetOffsetX2(l.rect.x * s).map_err(e("offset"))?;
-            holder.SetOffsetY2(l.rect.y * s).map_err(e("offset"))?;
-            let clip = self
-                .gpu
-                .dcomp
-                .CreateRectangleClip()
-                .map_err(e("dcomp_clip"))?;
-            clip.SetLeft2(0.0).map_err(e("clip"))?;
-            clip.SetTop2(0.0).map_err(e("clip"))?;
-            clip.SetRight2(l.rect.w * s).map_err(e("clip"))?;
-            clip.SetBottom2(l.rect.h * s).map_err(e("clip"))?;
-            holder.SetClip(&clip).map_err(e("clip"))?;
-            holder
-                .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
-                .map_err(e("dcomp_border"))?;
-            let content = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
-            content.SetContent(&surf).map_err(e("dcomp_content"))?;
-            let rest = -over * s;
-            if l.slide_from == 0.0 {
-                content.SetOffsetY2(rest).map_err(e("offset"))?;
-            } else {
-                let c = crate::decor::ease_out(rest + l.slide_from * s, rest, l.duration);
-                let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
-                a.AddCubic(0.0, c.c[0], c.c[1], c.c[2], c.c[3])
-                    .map_err(e("dcomp_anim"))?;
-                a.End(l.duration.max(1e-3), rest).map_err(e("dcomp_anim"))?;
-                content.SetOffsetY(&a).map_err(e("offset"))?;
-            }
-            holder
-                .AddVisual(&content, false, None)
-                .map_err(e("dcomp_add"))?;
-            self.decor.replace_layer(Some(holder))
+            Ok(surf)
         }
     }
 

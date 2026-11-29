@@ -128,6 +128,8 @@ pub(crate) struct Ctx<'a> {
     pub wave_live: bool,
     /// Açık panel söz görünümünde (M-06).
     pub lyrics: Option<LyricsPane<'a>>,
+    /// İlerleme çubuğu dalgalı biçimde (kullanıcı isteği 2026-11-29).
+    pub wave_progress: bool,
 }
 
 impl Ctx<'_> {
@@ -437,13 +439,35 @@ fn progress_row(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail
         let active = c.ui.drag.is_some() || matches!(c.ui.hover, Hit::Progress(_));
         if active && m.can_seek {
             let t = at(panel::track_active());
-            p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
             let fill_w = t.w * ratio;
-            if fill_w > 0.0 {
+            if c.wave_progress {
+                // Durgun dalga: çalınan kısım sinüs, kalan kısım düz iz.
                 p.fill_shape(
-                    rounded(RectDip::new(t.x, t.y, fill_w, t.h), t.h / 2.0),
-                    primary,
+                    rounded(
+                        RectDip::new(t.x + fill_w, t.y, (t.w - fill_w).max(0.0), t.h),
+                        t.h / 2.0,
+                    ),
+                    c.c(tokens::color::TRACK),
                 );
+                let w = ng_render::ProgressWave::DEFAULT;
+                p.sine(
+                    t.x,
+                    t.x + fill_w,
+                    t.y + t.h / 2.0,
+                    w.amplitude,
+                    w.wavelength,
+                    0.0,
+                    primary,
+                    w.stroke,
+                );
+            } else {
+                p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
+                if fill_w > 0.0 {
+                    p.fill_shape(
+                        rounded(RectDip::new(t.x, t.y, fill_w, t.h), t.h / 2.0),
+                        primary,
+                    );
+                }
             }
             let (kw, kh) = panel::KNOB;
             let cx = t.x + fill_w;
@@ -470,9 +494,12 @@ fn progress_row(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail
             return;
         }
     }
-    // Dinlenmede iz çizilir; dolgu compositor süsüdür (`decor`).
-    let t = at(panel::track());
-    p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
+    // Dinlenmede düz biçimde iz çizilir, dolgu compositor süsüdür (`decor`). Dalgalı
+    // biçimde iz de süstür: sol kenarı dolgunun ucunu izler. İlerleme yoksa iz burada.
+    if !c.wave_progress || v.progress.is_none() {
+        let t = at(panel::track());
+        p.fill_shape(rounded(t, t.h / 2.0), c.c(tokens::color::TRACK));
+    }
 }
 
 /// Oynatıcı çipi (M-05) ve kontroller (M-02); `dy` söz görünümündeki kayma.
@@ -832,6 +859,8 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
                         0.0
                     },
                     knob: None,
+                    wave: c.wave_progress.then_some(ng_render::ProgressWave::DEFAULT),
+                    rest: c.wave_progress.then(|| c.c(tokens::color::TRACK)),
                 };
                 (spec, (pr, track))
             });

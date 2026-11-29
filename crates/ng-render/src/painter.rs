@@ -164,6 +164,65 @@ impl Painter<'_> {
         self.stroke_with(s, &brush, width);
     }
 
+    /// Yatay sinüs çizgisi, yuvarlak uçlu (dalgalı ilerleme çubuğu, M-04). `x0..x1` arası,
+    /// merkez `cy`; `phase` DIP cinsinden kayma (dalga sağa akar).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sine(
+        &mut self,
+        x0: f32,
+        x1: f32,
+        cy: f32,
+        amplitude: f32,
+        wavelength: f32,
+        phase: f32,
+        c: Color,
+        width: f32,
+    ) {
+        if self.err.is_some() || c.a <= 0.0 || x1 <= x0 || wavelength <= 0.0 {
+            return;
+        }
+        self.set_color(c);
+        let k = std::f32::consts::TAU / wavelength;
+        let y = |x: f32| cy - amplitude * ((x - phase) * k).sin();
+        // SAFETY: Geometri, sink ve çizgi biçimi bu fabrikadan oluşturulur; sink kapatılır;
+        // çizim BeginDraw/EndDraw arasında.
+        let r = unsafe {
+            (|| -> Result<(), RenderError> {
+                let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
+                let sink = g.Open().map_err(e("d2d_path_open"))?;
+                sink.BeginFigure(
+                    Vector2 { X: x0, Y: y(x0) },
+                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW,
+                );
+                let mut x = x0;
+                while x < x1 {
+                    x = (x + 0.75).min(x1);
+                    sink.AddLine(Vector2 { X: x, Y: y(x) });
+                }
+                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
+                sink.Close().map_err(e("d2d_path_close"))?;
+                let round = windows::Win32::Graphics::Direct2D::D2D1_CAP_STYLE_ROUND;
+                let style = self
+                    .factory
+                    .CreateStrokeStyle(
+                        &windows::Win32::Graphics::Direct2D::D2D1_STROKE_STYLE_PROPERTIES1 {
+                            startCap: round,
+                            endCap: round,
+                            dashCap: round,
+                            lineJoin: windows::Win32::Graphics::Direct2D::D2D1_LINE_JOIN_ROUND,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .map_err(e("d2d_stroke_style"))?;
+                let brush: ID2D1Brush = self.brush.clone().into();
+                self.ctx.DrawGeometry(&g, &brush, width, &style);
+                Ok(())
+            })()
+        };
+        self.record(r);
+    }
+
     /// Dikey doğrusal gradyanla kenar (Figma "Kenar ışığı": üst parlak, alt sönük).
     /// `stops`: (0 = üst, 1 = alt; renk).
     pub fn stroke_gradient(&mut self, s: ShapeDip, stops: &[(f32, Color)], width: f32) {

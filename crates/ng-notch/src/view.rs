@@ -74,6 +74,8 @@ pub(crate) struct Style {
     pub glass_on: bool,
     /// X-01 parıltısı açık (`[media] glow`).
     pub glow: bool,
+    /// İlerleme çubuğu dalgalı (`[media] progress_style = "wave"`).
+    pub wave_progress: bool,
 }
 
 impl Style {
@@ -491,6 +493,7 @@ impl View {
             texts,
             now: Instant::now(),
             wave_live: self.wave_burst || phase == Phase::Open,
+            wave_progress: style.wave_progress,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         g.surface.draw(|p| {

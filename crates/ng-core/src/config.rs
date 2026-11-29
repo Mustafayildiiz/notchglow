@@ -56,11 +56,27 @@ pub struct Lyrics {
 pub struct Media {
     /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
     pub glow: bool,
+    /// İlerleme çubuğunun biçimi (kullanıcı isteği 2026-11-29; ileride başka biçimler).
+    pub progress_style: ProgressStyle,
+}
+
+/// İlerleme çubuğu biçimi (M-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProgressStyle {
+    /// Çalınan kısım akan sinüs çizgisi (varsayılan).
+    #[default]
+    Wave,
+    /// Düz çizgi.
+    Line,
 }
 
 impl Default for Media {
     fn default() -> Self {
-        Self { glow: true }
+        Self {
+            glow: true,
+            progress_style: ProgressStyle::default(),
+        }
     }
 }
 
@@ -73,6 +89,11 @@ impl<'de> Deserialize<'de> for Media {
                 .get("glow")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(def.glow),
+            progress_style: v
+                .get("progress_style")
+                .cloned()
+                .and_then(|x| ProgressStyle::deserialize(x).ok())
+                .unwrap_or(def.progress_style),
         })
     }
 }
@@ -546,6 +567,17 @@ mod tests {
         cfg.media.glow = false;
         save(&p, &cfg).unwrap();
         assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+    }
+
+    #[test]
+    fn progress_style_defaults_to_wave_and_survives_bad_value() {
+        assert_eq!(Media::default().progress_style, ProgressStyle::Wave);
+        let d = temp_dir("progress");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[media]\nprogress_style = \"zigzag\"\n").unwrap();
+        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Wave);
+        fs::write(&p, "[media]\nprogress_style = \"line\"\n").unwrap();
+        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Line);
     }
 
     #[test]

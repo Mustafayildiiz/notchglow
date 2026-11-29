@@ -71,6 +71,7 @@ pub struct WaveSpec {
 
 /// İlerleme dolgusu: iz dikdörtgeni (DIP), dolgu rengi, şimdiki oran ve saniyedeki oran
 /// artışı (0 = duraklatılmış). `knob`: düğme çapı (DIP); `None` ise düğme yok.
+/// `wave`: dalgalı biçim (çalınan kısım sinüs çizgisi, kalan kısım `rest` renginde düz iz).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProgressSpec {
     pub track: RectDip,
@@ -78,6 +79,33 @@ pub struct ProgressSpec {
     pub ratio: f32,
     pub per_sec: f32,
     pub knob: Option<(f32, Color)>,
+    pub wave: Option<ProgressWave>,
+    /// Kalan kısmın rengi (dalgalı biçimde iz süstür, içerik yüzeyine çizilmez).
+    pub rest: Option<Color>,
+}
+
+/// Dalgalı ilerleme (kullanıcı isteği 2026-11-29; Figma "Bileşen/İlerleme" Biçim=Dalga).
+/// Çalarken dalga `period` saniyede bir dalga boyu sağa akar (compositor, `AddRepeat`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProgressWave {
+    pub amplitude: f32,
+    pub wavelength: f32,
+    pub stroke: f32,
+    pub period: f64,
+}
+
+impl ProgressWave {
+    pub const DEFAULT: Self = Self {
+        amplitude: 2.5,
+        wavelength: 16.0,
+        stroke: 3.0,
+        period: 1.2,
+    };
+
+    /// Sinüs yüzeyinin yüksekliği (DIP): iki genlik + çizgi + kenar payı.
+    pub fn surface_height(&self) -> f32 {
+        2.0 * self.amplitude + self.stroke + 2.0
+    }
 }
 
 /// Kübik parça: `begin` anından itibaren `c0 + c1·t + c2·t² + c3·t³` (t saniye).
@@ -255,6 +283,7 @@ impl Decor {
         ctx: &ID2D1DeviceContext,
         scale: f32,
         spec: Option<ProgressSpec>,
+        wave: Option<&IDCompositionSurface>,
     ) -> Result<()> {
         // SAFETY: Çağıranın sözleşmesi.
         unsafe {
@@ -285,6 +314,82 @@ impl Decor {
                 a.End(remain, at + w).map_err(e("dcomp_anim"))?;
                 Ok(Some(a))
             };
+
+            // Dalgalı biçim: kalan kısım (sol kenarı dolgunun ucunu izler) ve akan sinüs.
+            if let (Some(wv), Some(surf)) = (p.wave, wave) {
+                if let Some(rest) = p.rest {
+                    let solid = solid_surface(
+                        dcomp,
+                        ctx,
+                        w.ceil().max(1.0) as u32,
+                        h.ceil().max(1.0) as u32,
+                        rest,
+                    )?;
+                    let rv = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                    rv.SetContent(&solid).map_err(e("dcomp_content"))?;
+                    rv.SetOffsetX2(x0).map_err(e("offset"))?;
+                    rv.SetOffsetY2(y).map_err(e("offset"))?;
+                    let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;
+                    clip.SetTop2(0.0).map_err(e("clip"))?;
+                    clip.SetBottom2(h).map_err(e("clip"))?;
+                    clip.SetRight2(w).map_err(e("clip"))?;
+                    round(&clip, h / 2.0)?;
+                    match edge(0.0)? {
+                        Some(a) => clip.SetLeft(&a).map_err(e("clip"))?,
+                        None => clip.SetLeft2(ratio * w).map_err(e("clip"))?,
+                    }
+                    rv.SetClip(&clip).map_err(e("clip"))?;
+                    rv.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                        .map_err(e("dcomp_border"))?;
+                    group.AddVisual(&rv, false, None).map_err(e("dcomp_add"))?;
+                }
+                let wh = wv.surface_height() * scale;
+                let wl = wv.wavelength * scale;
+                let holder = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                holder.SetOffsetX2(x0).map_err(e("offset"))?;
+                holder
+                    .SetOffsetY2(y + h / 2.0 - wh / 2.0)
+                    .map_err(e("offset"))?;
+                let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;
+                clip.SetLeft2(0.0).map_err(e("clip"))?;
+                clip.SetTop2(0.0).map_err(e("clip"))?;
+                clip.SetBottom2(wh).map_err(e("clip"))?;
+                match edge(0.0)? {
+                    Some(a) => clip.SetRight(&a).map_err(e("clip"))?,
+                    None => clip.SetRight2(ratio * w).map_err(e("clip"))?,
+                }
+                holder.SetClip(&clip).map_err(e("clip"))?;
+                holder
+                    .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                    .map_err(e("dcomp_border"))?;
+                let content = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                content.SetContent(surf).map_err(e("dcomp_content"))?;
+                if p.per_sec > 0.0 {
+                    // Faz akışı: −dalga boyu → 0, sonsuz (çalarken; DWM kare üretir).
+                    let a = anim(
+                        dcomp,
+                        &[Cubic {
+                            begin: 0.0,
+                            c: [-wl, wl / wv.period as f32, 0.0, 0.0],
+                        }],
+                        wv.period,
+                    )?;
+                    content.SetOffsetX(&a).map_err(e("offset"))?;
+                } else {
+                    content.SetOffsetX2(-wl / 2.0).map_err(e("offset"))?;
+                }
+                holder
+                    .AddVisual(&content, false, None)
+                    .map_err(e("dcomp_add"))?;
+                group
+                    .AddVisual(&holder, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.root
+                    .AddVisual(&group, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.progress = Some(group);
+                return Ok(());
+            }
 
             // Dolgu: iz genişliğinde düz yüzey; sağ clip kenarı ilerler.
             let solid = solid_surface(
