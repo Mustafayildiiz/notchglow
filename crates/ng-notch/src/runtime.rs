@@ -40,6 +40,10 @@ pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 /// Açık panelde süre etiketi bu aralıkla yenilenir (yalnızca açıkken ve çalarken; NF-04).
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
+/// Ses dalgası kapalı ve hover'da bu kadar oynar, sonra durgun kalır. Sürekli animasyon
+/// DWM'e tek çekirdeğin ~%17'si kadar yük getiriyordu (ölçüm ve kullanıcı kararı
+/// 2026-11-29; `docs/olcumler.md` "DWM yükü"). Açık panelde sürekli oynar.
+pub const WAVE_BURST: Duration = Duration::from_secs(5);
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -56,10 +60,12 @@ enum ViewTimer {
     Hide,
     /// Açık paneldeki süre etiketi (M-04).
     Clock,
+    /// Ses dalgasının kısa oynama süresi bitti.
+    Wave,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 7] = [
+    const ALL: [ViewTimer; 8] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -67,6 +73,7 @@ impl ViewTimer {
         ViewTimer::Peek,
         ViewTimer::Hide,
         ViewTimer::Clock,
+        ViewTimer::Wave,
     ];
 
     const fn code(self) -> u32 {
@@ -78,6 +85,7 @@ impl ViewTimer {
             ViewTimer::Peek => 4,
             ViewTimer::Hide => 5,
             ViewTimer::Clock => 6,
+            ViewTimer::Wave => 7,
         }
     }
 
@@ -116,6 +124,9 @@ pub struct Notch {
     /// X-01 parıltısı (`[media] glow`).
     glow_on: bool,
     texts: Texts,
+    /// Son medya sunumu çalıyor muydu ve hangi parçaydı (ses dalgasının kısa oynaması).
+    last_live: bool,
+    last_track: Option<(String, String)>,
     /// Notch'tan modüllere komutlar (ADR 0008).
     events: EventSender,
     look: Look,
@@ -182,6 +193,8 @@ impl Notch {
             cfg: cfg.clone(),
             glow_on: media.glow,
             texts,
+            last_live: false,
+            last_track: None,
             events,
             look,
             triggers: Triggers::from(&cfg.triggers),
@@ -496,6 +509,15 @@ impl Notch {
         }
     }
 
+    /// Ses dalgasını kısa süre oynatır (fare geldi). Yay sürüyorsa yerleşme uygular.
+    fn wave_burst(&mut self, i: usize) {
+        self.timers.start(ViewTimer::Wave.id(i), WAVE_BURST);
+        if !self.views[i].wave_burst {
+            self.views[i].wave_burst = true;
+            self.redraw(i);
+        }
+    }
+
     /// Panel kapanınca etkileşim durumu sıfırlanır; sürükleme sürüyorsa yakalama bırakılır.
     fn reset_ui(&mut self, i: usize) {
         if self.views[i].ui.drag.is_some() {
@@ -770,6 +792,7 @@ impl Notch {
                         self.views[i].pointer_in = true;
                         self.views[i].peeking = false;
                         self.step(i, Input::PointerEnter);
+                        self.wave_burst(i);
                     }
                     self.panel_move(i, x, y);
                 }
@@ -871,6 +894,10 @@ impl Notch {
                 self.redraw(i);
                 self.update_clock(i);
             }
+            ViewTimer::Wave => {
+                self.views[i].wave_burst = false;
+                self.redraw(i);
+            }
             ViewTimer::Hide => {
                 if self.views[i].hiding {
                     self.views[i].hiding = false;
@@ -950,7 +977,23 @@ impl Notch {
                 class,
                 view,
             } => {
+                // Çalma başladı ya da şarkı değişti: ses dalgası kısa süre oynar.
+                let track = view
+                    .media()
+                    .map(|_| (view.primary.clone(), view.secondary.clone()));
+                let burst =
+                    view.live && track.is_some() && (!self.last_live || track != self.last_track);
+                if track.is_some() {
+                    self.last_live = view.live;
+                    self.last_track = track;
+                }
                 self.selector.present(module, *class, (**view).clone());
+                if burst {
+                    for i in 0..self.views.len() {
+                        self.views[i].wave_burst = true;
+                        self.timers.start(ViewTimer::Wave.id(i), WAVE_BURST);
+                    }
+                }
                 self.repaint_settled();
             }
             Event::Withdraw { module } => {
@@ -1059,7 +1102,12 @@ mod tests {
             }
         }
         assert_eq!(ViewTimer::parse(TRIM_TIMER), None);
-        assert_eq!(ViewTimer::parse(VIEW_TIMER_BASE + 7), None);
+        // Sekiz tür: her görünüm 8'lik bir aralık kullanır, kodlar çakışmaz.
+        assert_eq!(ViewTimer::ALL.len(), 8);
+        assert_eq!(
+            ViewTimer::parse(VIEW_TIMER_BASE + 8),
+            Some((1, ViewTimer::ALL[0]))
+        );
         // Kayıt zamanlayıcıları (TimerRegistry, 1'den yukarı) uygulama aralığına girmez.
         const { assert!(TRIM_TIMER >= APP_TIMER_BASE && VIEW_TIMER_BASE > TRIM_TIMER) };
     }

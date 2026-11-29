@@ -75,6 +75,9 @@ pub(crate) struct Ctx<'a> {
     pub ui: Ui,
     pub texts: &'a Texts,
     pub now: Instant,
+    /// Ses dalgası şu an oynayabilir mi (kısa oynama süresi ya da açık panel; kullanıcı
+    /// kararı 2026-11-29). Medya çalmıyorsa yine durgundur.
+    pub wave_live: bool,
 }
 
 impl Ctx<'_> {
@@ -494,7 +497,7 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     let wave = |b: RectDip| WaveSpec {
         rect: c.at(b),
         color: accent,
-        live: v.live,
+        live: v.live && c.wave_live,
     };
     match c.phase {
         Phase::Closed => (Some(wave(panel::closed_wave())), None),

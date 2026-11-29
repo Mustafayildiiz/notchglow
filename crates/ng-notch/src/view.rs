@@ -120,6 +120,8 @@ pub(crate) struct View {
     pub pulse: Option<(ModuleId, ViewState)>,
     /// Açık paneldeki etkileşim (hover öğesi, seçici, sürükleme).
     pub ui: Ui,
+    /// Ses dalgasının kısa oynama süresi sürüyor (çalma başladı, şarkı değişti, fare geldi).
+    pub wave_burst: bool,
     /// GPU'ya yüklenmiş kapak; aynı tampon gelirse yeniden yüklenmez (ADR 0008).
     cover: Option<(ImageHandle, Image)>,
     /// Son uygulanan süsler (`None`: henüz uygulanmadı). Aynıysa yeniden kurulmaz: dalga
@@ -215,6 +217,7 @@ impl View {
             pulses: VecDeque::new(),
             pulse: None,
             ui: Ui::default(),
+            wave_burst: false,
             cover: None,
             wave_applied: None,
             progress_applied: None,
@@ -479,6 +482,7 @@ impl View {
             ui: self.ui,
             texts,
             now: Instant::now(),
+            wave_live: self.wave_burst || phase == Phase::Open,
         };
         g.surface.draw(|p| {
             p.fill_shape(shape, fill);
