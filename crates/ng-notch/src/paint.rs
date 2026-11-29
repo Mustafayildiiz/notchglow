@@ -479,16 +479,14 @@ fn progress_row(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail
             if c.ui.drag.is_some() {
                 let (bw, bh) = panel::BUBBLE;
                 let b = RectDip::new(cx - bw / 2.0, t.y - 27.0, bw, bh);
-                p.fill_shape(rounded(b, 10.0), c.c(tokens::color::ACCENT));
+                // Baloncuk ses dalgasıyla aynı renkte (albüm rengi; kullanıcı isteği
+                // 2026-11-29), yazı arka plana göre siyah ya da beyaz.
+                let bg = wave_color(c.look, v);
+                p.fill_shape(rounded(b, 10.0), bg);
                 p.text(
                     &panel::clock(pos),
                     b,
-                    style(
-                        tokens::r#type::TYPE_11,
-                        500,
-                        c.c(tokens::color::ON_ACCENT),
-                        Align::Center,
-                    ),
+                    style(tokens::r#type::TYPE_11, 500, on_color(bg), Align::Center),
                 );
             }
             return;
@@ -885,6 +883,23 @@ pub(crate) fn wave_color(look: Look, v: &ViewState) -> Color {
     }
 }
 
+/// Düz renkli bir yüzeyin üstündeki yazı rengi: göreli parlaklığa göre siyah ya da beyaz.
+pub(crate) fn on_color(bg: Color) -> Color {
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let l = 0.2126 * lin(bg.r) + 0.7152 * lin(bg.g) + 0.0722 * lin(bg.b);
+    if l > 0.4 {
+        Color::rgba(0.0, 0.0, 0.0, 0.87)
+    } else {
+        Color::rgba(1.0, 1.0, 1.0, 1.0)
+    }
+}
+
 /// Dalga renginin en düşük açıklığı (HSL L): koyu kapaklarda da çubuklar seçilsin.
 pub(crate) const WAVE_MIN_LIGHTNESS: f32 = 0.6;
 
@@ -1014,6 +1029,20 @@ mod tests {
             let (r2, g2, b2) = rgb(h, s, l);
             assert!((r - r2).abs() < 1e-3 && (g - g2).abs() < 1e-3 && (b - b2).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn text_on_color_is_readable() {
+        assert_eq!(
+            on_color(Color::rgba(1.0, 1.0, 0.6, 1.0)).r,
+            0.0,
+            "açık zeminde siyah"
+        );
+        assert_eq!(
+            on_color(Color::rgba(0.3, 0.1, 0.6, 1.0)).r,
+            1.0,
+            "koyu zeminde beyaz"
+        );
     }
 
     #[test]
