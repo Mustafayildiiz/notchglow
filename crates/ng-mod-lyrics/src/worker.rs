@@ -38,6 +38,8 @@ const LOG: &str = "lyrics";
 const MAX_BODY: usize = 1024 * 1024;
 /// Bellekteki sonuç sayısı; aşılınca temizlenir (disk önbelleği kalır).
 const MEMORY_LIMIT: usize = 64;
+/// "Tekrar dene"ye arka arkaya basılınca istekler bu aralıktan sık gitmez.
+const MIN_MANUAL_RETRY: Duration = Duration::from_secs(2);
 
 /// İş parçacığının ayarları. Ürün değerleri [`Settings::product`].
 #[derive(Debug, Clone)]
@@ -101,6 +103,7 @@ fn run(rx: &Receiver<Msg>, events: &EventSender, settings: Settings) {
         next_try: None,
         gave_up: false,
         emitted: None,
+        last_retry: None,
     };
     loop {
         let first = match w.deadline() {
@@ -140,6 +143,7 @@ struct Worker {
     next_try: Option<Instant>,
     gave_up: bool,
     emitted: Option<(TrackKey, LyricsState)>,
+    last_retry: Option<Instant>,
 }
 
 impl Worker {
@@ -171,6 +175,13 @@ impl Worker {
     }
 
     fn retry(&mut self) {
+        if self
+            .last_retry
+            .is_some_and(|t| t.elapsed() < MIN_MANUAL_RETRY)
+        {
+            return;
+        }
+        self.last_retry = Some(Instant::now());
         self.attempts = 0;
         self.next_try = None;
         self.gave_up = false;

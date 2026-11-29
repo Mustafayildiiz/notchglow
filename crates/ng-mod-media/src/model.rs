@@ -193,6 +193,49 @@ pub fn bytes_hash(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Geri çekme ertelemesi: SMTC oturum değişirken (oynat/duraklat, sonraki parça) bir an
+/// "uygun oturum yok" verebiliyor. Hemen `Withdraw` gönderilirse açık panel "çalan bir
+/// şey yok" boyuna küçülüp geri büyüyor (kullanıcı denemesi 2026-11-29). Boşluk `GRACE`
+/// boyunca sürerse geri çekilir; arada oturum dönerse hiçbir şey gönderilmez.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawGate {
+    at: Option<Instant>,
+}
+
+impl WithdrawGate {
+    pub const GRACE: Duration = Duration::from_millis(1500);
+
+    /// Sunulacak oturum kalmadı. Ertelemenin yeni başladığını döner (log için).
+    pub fn empty(&mut self, now: Instant) -> bool {
+        if self.at.is_some() {
+            return false;
+        }
+        self.at = Some(now + Self::GRACE);
+        true
+    }
+
+    /// Oturum yeniden sunulabilir: erteleme iptal.
+    pub fn present(&mut self) {
+        self.at = None;
+    }
+
+    /// Bekleme sonu (iş parçacığı `recv_timeout` ile bu ana kadar bekler).
+    pub fn deadline(&self) -> Option<Instant> {
+        self.at
+    }
+
+    /// Süre doldu mu; dolduysa erteleme biter, çağıran `Withdraw` gönderir.
+    pub fn due(&mut self, now: Instant) -> bool {
+        match self.at {
+            Some(at) if now >= at => {
+                self.at = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +376,23 @@ mod tests {
         assert_ne!(a.meta_key(), b.meta_key());
         assert_eq!(bytes_hash(b"x"), bytes_hash(b"x"));
         assert_ne!(bytes_hash(b"x"), bytes_hash(b"y"));
+    }
+
+    #[test]
+    fn withdraw_waits_for_grace_and_cancels_on_return() {
+        let t0 = Instant::now();
+        let mut g = WithdrawGate::default();
+        assert!(g.empty(t0), "erteleme başladı");
+        assert!(!g.empty(t0 + Duration::from_millis(100)), "zaten bekliyor");
+        assert_eq!(g.deadline(), Some(t0 + WithdrawGate::GRACE));
+        assert!(!g.due(t0 + Duration::from_millis(1000)));
+        // Geçici boşluk: oturum döndü, geri çekme yok.
+        g.present();
+        assert_eq!(g.deadline(), None);
+        assert!(!g.due(t0 + Duration::from_secs(5)));
+        // Kalıcı boşluk: süre dolunca bir kez.
+        assert!(g.empty(t0));
+        assert!(g.due(t0 + WithdrawGate::GRACE));
+        assert!(!g.due(t0 + WithdrawGate::GRACE * 2), "yalnızca bir kez");
     }
 }

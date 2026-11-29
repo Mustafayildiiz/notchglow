@@ -41,7 +41,7 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
 use windows::core::{HSTRING, IUnknown, Interface};
 
-use crate::model::{self, Caps, Snapshot, Timeline};
+use crate::model::{self, Caps, Snapshot, Timeline, WithdrawGate};
 use crate::{ID, color};
 
 /// Kapağın uzun kenarı (piksel). Açık paneldeki 64 DIP kapak 2× ölçekte de keskin kalır.
@@ -89,7 +89,23 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
     }
     w.resync();
     w.publish();
-    while let Ok(first) = rx.recv() {
+    loop {
+        // Ertelenmiş geri çekme varsa en geç o ana kadar beklenir (polling değil).
+        let first = match w.gate.deadline() {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(m) => Some(m),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => break,
+            },
+        };
+        let Some(first) = first else {
+            w.withdraw_if_due();
+            continue;
+        };
         let (mut resync, mut full, mut stop) = (false, false, false);
         let mut timelines: Vec<u64> = Vec::new();
         for m in std::iter::once(first).chain(rx.try_iter()) {
@@ -155,6 +171,8 @@ struct Worker {
     /// Son tam okumanın anlık görüntüleri ve geçerli oturum (ucuz yol bunları günceller).
     snaps: Vec<Snapshot>,
     current: Option<u64>,
+    /// Geri çekme ertelemesi (bkz. [`WithdrawGate`]).
+    gate: WithdrawGate,
 }
 
 /// Bir oturum nesnesinin kimliği: `IUnknown` göstericisi (COM kimlik kuralı). Nesneler
@@ -178,6 +196,7 @@ impl Worker {
             last: None,
             snaps: Vec::new(),
             current: None,
+            gate: WithdrawGate::default(),
         }
     }
 
@@ -404,6 +423,15 @@ impl Worker {
 
     /// Seçer, (tam okumada) kapağı yeniler, görünümü kurar ve değiştiyse gönderir.
     /// `only`: yalnızca bu oturumlardan biri gösteriliyorsa görünüm yeniden kurulur.
+    /// Ertelenen geri çekmenin süresi dolduysa gönderir.
+    fn withdraw_if_due(&mut self) {
+        if self.gate.due(Instant::now()) && self.last.take().is_some() {
+            logging::info(ID, "media_withdraw_sent");
+            let _ = self.events.send(Event::Withdraw { module: ID });
+            self.cover = Cover::default();
+        }
+    }
+
     fn emit(&mut self, read_cover: bool, only: Option<&[u64]>) {
         let now = Instant::now();
         if self
@@ -413,12 +441,16 @@ impl Worker {
             self.pick = None;
         }
         let Some(chosen) = model::choose(&self.snaps, self.current, self.pick) else {
-            if self.last.take().is_some() {
-                let _ = self.events.send(Event::Withdraw { module: ID });
+            if self.last.is_some() {
+                if self.gate.empty(now) {
+                    logging::info(ID, "media_withdraw_deferred");
+                }
+            } else {
+                self.cover = Cover::default();
             }
-            self.cover = Cover::default();
             return;
         };
+        self.gate.present();
         if only.is_some_and(|keys| !keys.contains(&self.snaps[chosen].key)) {
             return;
         }
