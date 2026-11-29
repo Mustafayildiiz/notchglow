@@ -712,7 +712,12 @@ impl Notch {
 
     /// Ön plan penceresi notch alanını örtüyor mu, monitörü tamamen kaplıyor mu (ADR 0011).
     fn refresh_cover(&mut self) {
-        let fg = shell::foreground().filter(|f| !f.ignorable);
+        let fg = shell::foreground();
+        // Alt+Tab, Başlat gibi geçici kabuk pencereleri örtme kararını değiştirmez.
+        if fg.as_ref().is_some_and(|f| f.transient) {
+            return;
+        }
+        let fg = fg.filter(|f| !f.ignorable);
         for v in &mut self.views {
             v.covered = fg.is_some_and(|f| f.rect.intersects(&v.closed_screen_rect()));
             // Tam ekran: pencere monitörün tamamını kaplar. Görev çubuğu olan monitörde

@@ -59,6 +59,8 @@ pub(crate) struct Ui {
 const APP_TILE: Color = Color::rgba(0.95, 0.45, 0.30, 1.0);
 /// Düğmenin hover katmanı (Figma "Durum katmanı" `color/text-primary`; görünür opaklık).
 const HOVER_ALPHA: f32 = 0.08;
+/// Figma 04: etkin olmayan sekme ikonunun çizgi opaklığı.
+const TAB_IDLE_ALPHA: f32 = 0.74;
 /// Seçicide en fazla satır.
 const ROWS: usize = panel::MAX_ROWS;
 /// Tarayıcı oturumlarının satır ikonu küre olur (Figma 44:1138).
@@ -217,7 +219,12 @@ fn tabs(p: &mut Painter<'_>, c: &Ctx<'_>) {
             );
             c.c(tokens::color::TEXT_PRIMARY)
         } else {
-            c.c(tokens::color::TEXT_DISABLED)
+            // Figma 04: etkin olmayan sekme `color/text-secondary` %74.
+            let s = c.c(tokens::color::TEXT_SECONDARY);
+            Color {
+                a: s.a * TAB_IDLE_ALPHA,
+                ..s
+            }
         };
         p.icon(*icon, c.at(panel::tab_icon(i)), color);
     }
@@ -391,8 +398,8 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
             Hit::Toggle,
         ),
         (panel::next(), Icon::Sonraki, m.can_next, Hit::Next),
-        // Sözler adım 5'te (M-06); şimdilik etkisiz.
-        (panel::lyrics(), Icon::Soz, false, Hit::Lyrics),
+        // Sözler adım 5'te (M-06); şimdilik tıklama bir şey yapmaz, görünüm Figma'daki gibi.
+        (panel::lyrics(), Icon::Soz, true, Hit::Lyrics),
     ] {
         let b = c.at(b);
         let circle = rounded(b, b.w / 2.0);
