@@ -316,6 +316,12 @@ pub fn app_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join(APP_DIR))
 }
 
+/// `%LOCALAPPDATA%\NotchGlow`: makineye özgü, dolaşmayan veriler (ör. söz önbelleği,
+/// ADR 0013). LOCALAPPDATA tanımsızsa `None`.
+pub fn local_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join(APP_DIR))
+}
+
 pub fn load(path: &Path) -> (Config, LoadOutcome) {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,

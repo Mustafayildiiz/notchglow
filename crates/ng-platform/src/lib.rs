@@ -7,6 +7,7 @@
 //! - [`dpi`]: Per-Monitor V2 DPI farkındalığı (N-06, NF-07)
 //! - [`event_loop`]: `GetMessageW` döngüsü ve birleştirilmiş uyandırma (NF-04)
 //! - [`guard`]: WndProc için panik yalıtımı (NF-06)
+//! - [`http`]: WinHTTP ile bloklayan GET (ADR 0013, NF-08)
 //! - [`single_instance`]: tek örnek kilidi
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
@@ -21,6 +22,7 @@ pub mod event_loop;
 pub mod geom;
 pub mod guard;
 pub mod hotkey;
+pub mod http;
 pub mod monitor;
 pub mod process;
 pub mod shell;
