@@ -1285,6 +1285,12 @@ impl Notch {
         if let Some(g) = &self.gpu {
             g.commit()?;
         }
+        // Süre etiketi ve söz satırı zamanlayıcıları yeniden kurulur.
+        for i in 0..self.views.len() {
+            self.update_clock(i);
+            self.update_lyric_timer(i);
+        }
+        self.sync_want();
         logging::info("notch", "gpu_rebuilt");
         Ok(())
     }

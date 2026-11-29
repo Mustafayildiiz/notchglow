@@ -3,6 +3,8 @@
 //! (yol haritası: "LRCLIB istemcisi (sahte sunucu)"). Söz metinleri özgündür (Figma
 //! örnek satırları); gerçek şarkı sözü yoktur.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -117,6 +119,8 @@ fn media_view(title: &str) -> ViewState {
 struct Harness {
     bus: EventBus,
     module: LyricsModule,
+    /// Bir boşaltmada birden çok sonuç gelebilir (yavaş CI); hiçbiri atılmaz.
+    pending: RefCell<VecDeque<(TrackKey, LyricsState)>>,
 }
 
 impl Harness {
@@ -125,7 +129,11 @@ impl Harness {
         let mut module = LyricsModule::with_settings(settings);
         let sender = bus.sender();
         module.start(&mut Ctx { events: &sender }).unwrap();
-        Self { bus, module }
+        Self {
+            bus,
+            module,
+            pending: RefCell::new(VecDeque::new()),
+        }
     }
 
     fn send(&mut self, ev: Event) {
@@ -154,22 +162,22 @@ impl Harness {
     /// `Loading` dışındaki ilk söz sonucunu bekler (test içi bekleme; ürün kodu değil).
     fn next_result(&self, within: Duration) -> Option<(TrackKey, LyricsState)> {
         let end = Instant::now() + within;
-        while Instant::now() < end {
-            let mut got = None;
+        loop {
             self.bus.drain(|ev| {
-                if got.is_none()
-                    && let Event::Lyrics { track, state } = ev
+                if let Event::Lyrics { track, state } = ev
                     && *state != LyricsState::Loading
                 {
-                    got = Some((track, *state));
+                    self.pending.borrow_mut().push_back((track, *state));
                 }
             });
-            if got.is_some() {
-                return got;
+            if let Some(r) = self.pending.borrow_mut().pop_front() {
+                return Some(r);
+            }
+            if Instant::now() >= end {
+                return None;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        None
     }
 }
 
@@ -315,7 +323,10 @@ fn hidden_lyrics_do_not_retry() {
         reply("500 Internal Server Error", "", ""),
         json(SYNCED),
     ]);
-    let mut h = Harness::new(settings(&server, None));
+    let mut h = Harness::new(Settings {
+        auto_retry: Duration::from_secs(2),
+        ..settings(&server, None)
+    });
     h.present("Gece Treni");
     h.command(LyricsCommand::Want(true));
     assert!(matches!(
@@ -323,7 +334,7 @@ fn hidden_lyrics_do_not_retry() {
         Some((_, LyricsState::Failed { .. }))
     ));
     h.command(LyricsCommand::Want(false));
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(2500));
     assert_eq!(server.count(), 1, "sözler gizliyken yeniden deneme yok");
 }
 
