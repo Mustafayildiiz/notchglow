@@ -249,6 +249,21 @@ pub struct LyricLine {
     pub text: String,
 }
 
+impl LyricLine {
+    /// `pos` anında etkin satırın sırası; ilk satırdan önceyse `None`. `lines` zamana
+    /// göre sıralı olmalı.
+    pub fn active(lines: &[LyricLine], pos: Duration) -> Option<usize> {
+        lines.partition_point(|l| l.at <= pos).checked_sub(1)
+    }
+
+    /// `pos`'tan sonraki ilk satır değişiminin zamanı (satır zamanlayıcısı, NF-04).
+    pub fn next_change(lines: &[LyricLine], pos: Duration) -> Option<Duration> {
+        lines
+            .get(lines.partition_point(|l| l.at <= pos))
+            .map(|l| l.at)
+    }
+}
+
 /// Bir şarkının söz durumu (M-06; Figma 04 "Medya + şarkı sözleri", "söz bulunamadı",
 /// 08 "Söz servisi yanıt vermedi"). Metinler veridir, log'a yazılmaz.
 #[derive(Debug, Clone, PartialEq)]
@@ -405,6 +420,30 @@ mod tests {
         };
         assert_eq!(TrackKey::of_view(&untitled), None);
         assert_eq!(TrackKey::of_view(&ViewState::default()), None);
+    }
+
+    #[test]
+    fn lyric_line_lookup() {
+        let s = Duration::from_secs;
+        let lines: Vec<LyricLine> = [2, 5, 5, 9]
+            .iter()
+            .map(|&t| LyricLine {
+                at: s(t),
+                text: String::new(),
+            })
+            .collect();
+        assert_eq!(LyricLine::active(&lines, s(1)), None);
+        assert_eq!(LyricLine::next_change(&lines, s(1)), Some(s(2)));
+        assert_eq!(LyricLine::active(&lines, s(2)), Some(0));
+        assert_eq!(
+            LyricLine::active(&lines, s(5)),
+            Some(2),
+            "aynı anda iki satır: sonuncusu"
+        );
+        assert_eq!(LyricLine::next_change(&lines, s(5)), Some(s(9)));
+        assert_eq!(LyricLine::active(&lines, s(60)), Some(3));
+        assert_eq!(LyricLine::next_change(&lines, s(60)), None);
+        assert_eq!(LyricLine::active(&[], s(1)), None);
     }
 
     #[test]

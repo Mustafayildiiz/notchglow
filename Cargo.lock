@@ -124,6 +124,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-lyrics"
+version = "0.0.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+ "windows",
+]
+
+[[package]]
 name = "ng-mod-media"
 version = "0.0.1"
 dependencies = [
@@ -185,6 +194,7 @@ name = "notchglow"
 version = "0.0.1"
 dependencies = [
  "ng-core",
+ "ng-mod-lyrics",
  "ng-mod-media",
  "ng-notch",
  "ng-platform",

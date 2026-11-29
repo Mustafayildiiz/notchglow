@@ -86,6 +86,9 @@ fn main() {
         host.borrow_mut()
             .register(Box::new(ng_mod_media::MediaModule::new()));
     }
+    // Sözler (M-06, ADR 0013): istek yalnızca notch sözleri gösterirken gider.
+    host.borrow_mut()
+        .register(Box::new(ng_mod_lyrics::LyricsModule::new()));
     host.borrow_mut().start_all();
 
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
