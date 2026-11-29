@@ -16,7 +16,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
 | M-01 | Z | 1 | yapıldı (kullanıcı denemesi bekliyor) | `ng-mod-media`: SMTC iş parçacığı (MTA, olay güdümlü, polling yok), yeni oturumlara yeniden abone olma, kapak arka planda `image::decode`; duman testi `cargo test -p ng-mod-media -- --ignored` |
 | M-02 | Z | 1 | yapıldı (kullanıcı denemesi bekliyor) | `Event::Command` → `MediaCommand` (ADR 0008 eki); açık panelde önceki / oynat-duraklat / sonraki (`panel::hit_test`) |
-| M-03 | O | 1 | yapıldı | kapalı ve hover'da kapak + ses dalgası; dalga compositor süsü (`ng_render::decor`, `AddRepeat`), uygulama kare üretmez; `docs/gorsel/faz1/medya-*.png` |
+| M-03 | O | 1 | yapıldı | kapalı ve hover'da kapak + ses dalgası; dalga compositor süsü (`ng_render::decor`, `AddRepeat`), uygulama kare üretmez. Kapalıda/hover'da 5 s oynar (çalma başladı, şarkı değişti, fare geldi), açık panelde sürekli: sürekli dalga DWM'e ~%17 tek çekirdek yük getiriyordu (kullanıcı kararı 2026-11-29). `docs/gorsel/faz1/medya-*.png` |
 | M-04 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | ilerleme dolgusu tek doğrusal compositor parçası; sürükleyerek sarma (`SetCapture`, `WM_CAPTURECHANGED` ile iptal); süre etiketi yalnızca panel açık ve çalarken 1 s |
 | M-05 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | oynatıcı seçici (Figma 44:1138); oturum anahtarı nesne kimliğinden (tarayıcı sekmeleri aynı AUMID) |
 | M-06 | Ol | 1 | planlandı |  |

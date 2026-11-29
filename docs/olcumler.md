@@ -75,3 +75,11 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 - **Canlı ses dalgası (M-03):** sürekli bir compositor animasyonudur; DWM'e tek çekirdeğin ~%17'si kadar yük getirir.
 - **Cam bulanıklığı (HostBackdropBrush, ADR 0006):** notch görünürken, içerik durgun olsa da DWM'e %6–15 yük getirir. Bu adım 2'den beri vardır; daha önce ölçülmemişti.
 
+**Kullanıcı kararları (2026-11-29):**
+- **Ses dalgası kısa oynar:** çalma başlayınca, şarkı değişince ve fare notch'a gelince 5 s (`WAVE_BURST`); açık panelde sürekli.
+- **Cam şimdilik kalır:** görsel ince ayar turunda yeniden ölçülecek.
+
+**Doğrulama:**
+- **Dalga durgunken:** kısa oynama sonrası kapalı notch'ta dalga durgun kalır. Durgun dalgada DWM %0,28'dir (yukarıdaki dokunulmadan ölçüm).
+- **Uygulama sonrası tekrar ölçüm:** sonuç net değil. Arka planda tarayıcı videosu oynarken DWM taban çizgisi notch yokken bile %19–25'ti.
+
