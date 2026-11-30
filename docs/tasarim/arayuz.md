@@ -47,7 +47,7 @@ Arayüzün görünümü ve davranışı için tek geçerli kaynak bu dosyadır. 
 - **Az kutu ve çerçeve:**
   - Medya düğmelerinin arka planı yok; yalnızca ikon.
   - İlerleme çubuğu 4 px.
-  - Sekmeler küçük ikonlardır: etkin olan beyaz, diğerleri %38.
+  - Sekmeler küçük ikonlardır: seçili olan birincil yazı renginde, diğerleri `text-secondary`in %74'ü (Figma: ikon opaklığı 0,6).
 
 ### Temalar (karar 2026-11-30)
 
@@ -64,25 +64,19 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Albüm tonu** (`color/album-tint`): her tema ve tonun kendi değeri var. Kodda albüm renginden hesaplanır: koyu tonda açıklık 0,13, açık tonda 0,93.
   - Bu ton, temanın yüzey rengine `fx/album-tint-strength` oranında karışır: Liquid Glass %85, Material You %55, Buzlu Cam %50, Düz %35, Yüksek Kontrast %0 (ton yok). Böylece temalar müzik çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
 
-## 3. Medya durumları (v2 düğümleri)
+## 3. Medya durumları
 
-- **Kapalı:** solda dalga 18×14 (x14), ortada saat (Semi Bold 13), sağda kapak 22 (köşe 5, sağdan 14).
-- **Hover:** ortada şarkı adı; kapak 24.
-- **Açık medya** (400×196):
-  - sekme ikonları y14
-  - kapak 56 (köşe 12) x20 y44; şarkı adı Semi Bold 15 x90 y51; sanatçı Regular 13 %60 x90 y72; dalga sağ üstte
-  - süreler Medium 11 %50 y116; iz x60 y122, 280×4
-  - kontroller y147–150: önceki 24, oynat/duraklat 30, sonraki 24, ortalı
-  - solda söz düğmesi, sağda oynatıcı adı (11, %40)
-- **Sözler** (400×236):
-  - küçük kapak 36 ve başlık
-  - satırlar: etkin Semi Bold 18 beyaz, komşular Medium 14 %32, uzak satır %16
-  - ilerleme y198, "LRCLIB" 9 %25
+- **Kapalı** (v2 ana tasarım, kodda böyle): solda dalga 18×14 (x14), ortada saat (Semi Bold 13), sağda kapak 22 (köşe ~5, sağdan 14). Hover 236×40: ortada şarkı adı, kapak 24.
+- **Açık medya, sözler, söz bulunamadı, servis hatası:** düzen Figma 04 ekranlarıdır (`44:666`, `44:1286`, `44:1409`, `70:811`), 400 genişliğe uyarlanmış ve v2 biçiminde. Bunların v2 sayfasındaki notch'a bağlı kopyaları "04 · Açık paneller (v2)" bölümünde. Kod bu düzeni izler (`crates/ng-notch/src/panel.rs`); 2026-11-30 karşılaştırmasında 5 tema × 2 tonda fark yok.
+  - Açık medya 400×224: dokuz sekme ikonu (seçili birincil renk, hapsız), kapak 64, başlık ve "sanatçı · oynatıcı", dalga sağda, düz ilerleme ve süreler, oynatıcı seçici (harf kutusu + ok), ortada önceki / oynat-duraklat / sonraki (arka plansız), sağda söz düğmesi.
+  - Sözler 400×336: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
+- **v2 ana tasarımdaki açık medya/sözler** (`232:53`, `232:107`; kapak 56, sağda oynatıcı adı, seçicisiz) yalnızca biçim referansıdır; düzen olarak uygulanmadı. Düzen değişikliği istenirse önce Figma 04 güncellenir.
 
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
+- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda henüz kısa genişleme üreten modül yok.
 
 | Olay | Görünüm (v2) |
 |---|---|
@@ -90,7 +84,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 | Ekran bağlandı | yalnızca ekran ikonu, kapalı boyutta. Ekran bilgisi yok. |
 | Kablosuz kulaklık bağlandı | kulaklık ikonu + cihaz adı. "Bağlandı" yazısı yok. |
 | Kulaklık bağlantısı kesildi | yalnızca kırmızı, üstü çizili kulaklık ikonu. |
-| Metin mesajı | 340×58: uygulama simgesi; uygulama adı (12, %55) ve altında mesaj (13). "Sohbet/Posta" değil, uygulamanın adı. |
+| Metin mesajı | uygulama simgesi; uygulama adı ve altında mesaj, arada boşluk (Figma 03 "Bildirim", 380×70). "Sohbet/Posta" değil, uygulamanın adı. |
 | Mobil etkin nokta | yalnızca biri bağlandığında: mavi ikon + bağlanan cihazın adı. Etkin nokta adı yok. |
 | Ekran görüntüsü alındı | ikon + küçük önizleme. Görüntü boyutu yok. |
 

@@ -95,3 +95,23 @@ Sahne `ng_notch::paint::scene` ile üretilir; ölçüler `panel.rs`'tendir.
 - Uygulama geçiş başına iki kez çizer; ara kareleri compositor üretir.
 
 **Bilinen sınır.** Yay sürerken yeni bir geçiş başlarsa öğeler son yerleşmiş sahneden başlar; küçük bir sıçrama olabilir. Gerekirse öğe başına hareket durumu tutulur.
+
+## Ek 4 (2026-11-30): kesintisiz açılış
+
+**Sorun.** Kullanıcı: "notch genişletilirken yazılar gidiyor, arka plan kalıyor, sonra geri geliyor"; sözlerde de aynısı. Kare kaydı (nötr zeminde, ~14 ms aralıkla) nedenleri gösterdi:
+- Giren öğeler (sekmeler, kontroller, ilerleme, söz satırları) yayın ilk 350 ms'inde gizliydi.
+- Metinlerde eski hal yenisi gelmeden sönüyor, ayrıca yeni boyuta ölçeklenip bulanık bir kopya bırakıyordu.
+- Süsler (dalga, ilerleme, söz katmanı) yerleşince sönüp 120 ms'de yeniden beliriyordu.
+- Hedef şeklin gölgesi ilk karede panelin son boyunda soluk bir zemin olarak görünüyordu.
+- Hover tetikleyicisinde hap önce Hover'a büyüyor, sonra açığa yeniden hedefleniyordu; sözlerde panel önce "yükleniyor" boyunda açılıp satırlar gelince ikinci kez büyüyordu.
+
+**Karar.**
+- Giren öğeler yayın başında 120 ms'de belirir; büyüyen clip onları zaten kademeli açar.
+- Metinler ölçeklenmez, yalnızca kayar; yeni hal 100 ms'de belirirken eski hal 20 ms sonra 80 ms'de söner.
+- Merkezi 80 DIP'ten çok yer değiştiren ortak öğe uçmaz: eski yerinde söner, yeni yerinde belirir (v2'de kapak kapalıda sağda, açıkta solda).
+- Süsler yerleşince olduğu gibi görünür kalır.
+- Gölge (ve notch kulakları) yay boyunca gizli; yerleşince yeni şekle göre çizilip 140 ms'de belirir.
+- Hover tetikleyicisinde ara büyüme yok: bekleme ya da tıklamayla kapalıdan açığa tek yay (`state::Machine`). Açık panel tıklamayla kapanmaz.
+- Sözler yüklenirken satır yerleşimi kullanılır; bulunamazsa bir kez küçülür.
+
+**Bilinen sınır** (Ek 3'teki) sürüyor: yay sürerken hedef değişirse öğeler son yerleşmiş sahneden başlar.

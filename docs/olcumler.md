@@ -84,3 +84,5 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 - **Dalga durgunken:** kısa oynama sonrası kapalı notch'ta dalga durgun kalır. Durgun dalgada DWM %0,28'dir (yukarıdaki dokunulmadan ölçüm).
 - **Uygulama sonrası tekrar ölçüm:** sonuç net değil. Arka planda tarayıcı videosu oynarken DWM taban çizgisi notch yokken bile %19–25'ti.
 
+## Not: arayüz v2 sonrası (2026-11-30)
+Yukarıdaki DWM ölçümleri v2'den öncedir. v2'de Liquid Glass'ın kenar ışığı ve dış parıltısı kapandı, notch kulakları ve albüm tonu geldi, yazı tipi Inter oldu (exe ~400 KB gömülü yazı tipi). Boşta CPU, Private WS ve DWM yükü sözler dalının kapı ölçümünde (dilim 8) yeniden ölçülecek.

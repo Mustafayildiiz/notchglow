@@ -5,10 +5,10 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
-| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); crates/ng-notch (`Notch`, `view.rs`; topmost ön plan değişiminde yeniden uygulanır) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`) |
+| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); crates/ng-notch (`Notch`, `view.rs`; topmost ön plan değişiminde yeniden uygulanır); tasarım v2 (2026-11-30): üste yapışık notch'un iç bükey kulakları (`Painter::notch_ears`), kapalıda saat (`ng_platform::clock`, dakika başında) |
+| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`); kesintisiz açılış: içerik geçişte kaybolmaz (ADR 0010 eki 4), kare kaydıyla doğrulandı (2026-11-30) |
 | N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md); adım 3: geçişe göre yay, gölge compositor'da belirir (ADR 0010 eki) |
-| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (büyü-sonra-aç 250 ms, kapanma 300 ms, kısa genişleme 2 s / kuyruk 1,5 s; 16 test) |
+| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (v2: hover tetikleyicisinde ara büyüme yok, 250 ms bekleme ya da tıklamayla tek yayla açılır; açık panel tıklamayla kapanmaz; kapanma 300 ms; kısa genişleme 2 s / kuyruk 1,5 s). SRS N-04 önerisi TODO'da |
 | N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` Aktif (varsayılan) / Sabit (`monitor_device`, boşsa ana) / Her ekran; ng-notch `placement::monitors_for`. SRS önerisi: "yalnızca ana monitör" → "seçilen monitör (varsayılan ana)" |
 | N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
 | N-07 | O | 1 | yapılıyor | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok); ng-platform `shell::fullscreen_hint` + `AppBar` (ADR 0011: BUSY yalnızca monitörü kaplayan ön planla) |
@@ -36,7 +36,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
 | S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
-| V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); kabuk 5 tema çiziliyor, Figma karşılaştırması docs/gorsel/faz1/karsilastirma-koyu-kapali.png; tema seçimi ayarlardan Faz 2 |
+| V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema seçimi şimdilik `config.toml`, ayarlar penceresi Faz 2 |
 | V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1) |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
@@ -75,14 +75,14 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-10 | Z | 3 | planlandı |  |
 | E-11 | Z | 3 | yapılıyor | spike 06: on_key süzgeci |
 | E-12 | O | 3 | planlandı |  |
-| B-01 | Z | 3 | planlandı |  |
+| B-01 | Z | 3 | yapılıyor | v2'de kapalı hapta saat (dakika başında, yalnızca görünürken); tarih/pil/boş hap seçimi kaldı |
 | B-02 | O | 3 | planlandı |  |
 | A-05 | O | 3 | planlandı |  |
 | U-01 | O | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-03 | O | 4 | planlandı | ADR 0007 |
 | U-04 | Z | 4 | yapılıyor | spike 05 (içerik okunmadı) |
-| X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`), efekt penceresinde 22 px parıltı, opaklık `fx/glow-strength`, yalnızca çalarken; `[media] glow` ile kapatılır |
+| X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`); v2 (2026-11-30): gövde albüm tonunda, ton temanın yüzey rengine `fx/album-tint-strength` oranında karışır (`paint::album_tint`); dış parıltı Liquid Glass'ta kapalı (`fx/glow-strength` 0), diğer temalarda duruyor; `[media] glow` ile kapatılır |
 | X-02 | O | 4 | planlandı |  |
 | X-03 | D | 2 | planlandı |  |
 | X-04 | O | 3 | planlandı |  |
@@ -93,7 +93,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
 | N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi) |
 | N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
-| M-07 | O | 1 | planlandı |  |
+| M-07 | O | 1 | planlandı | dilim 7; önce Figma 89:29795 v2'ye uyarlanacak |
 | M-08 | O | 1 | planlandı |  |
 | T-08 | Z | 5 | planlandı |  |
 | T-09 | O | 5 | planlandı |  |
