@@ -104,6 +104,8 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 ## 6. Kararlar
 
+- **Açık panel tıklamayla kapanmaz** (2026-11-30, kullanıcı: yanlışlıkla çok kapanıyordu). Panel fare çıkınca 300 ms sonra, kısayolla (Win + Alt + N) ya da tam ekranda gizlenince kapanır. Figma 09'daki "açıkta tıklama → kapalı" akışı geçersiz.
+
 - **Kapalı ada içeriği** ayardan seçilir: saat, tarih ya da pil; varsayılan saat. Medya çalarken solda dalga, sağda kapak eklenir.
 - **Tab çubuğu:** dokuz modülün ikonu çizilir. Henüz olmayan modüller soluk ve tıklanamaz.
 - **Süzülen söz penceresi** v2 biçimiyle yazılacak (sözler dalı, dilim 7).

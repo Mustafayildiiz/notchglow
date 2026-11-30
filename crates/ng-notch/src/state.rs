@@ -13,8 +13,9 @@
 //!   tıklama açar.
 //! - Fare çıkınca [`CLOSE_DELAY`] sonra kapanır (histerezis); süre dolmadan geri gelirse
 //!   kapanma iptal olur.
-//! - Açıkken tıklama kapatır (hover tetikleyicisi kapalıysa ve fare üstündeyse Hover'a
-//!   döner). Bekleme yeniden kurulmaz (aksi halde hemen yeniden açılırdı); fare çıkıp
+//! - Açıkken tıklama kapatmaz (kullanıcı kararı 2026-11-30); panel fare çıkınca
+//!   [`CLOSE_DELAY`] sonra ya da kısayolla kapanır. Kısayolla kapatıldığında fare
+//!   üstündeyse bekleme yeniden kurulmaz (aksi halde hemen yeniden açılırdı); fare çıkıp
 //!   girince kurulur.
 //! - Kısayol aç/kapa yapar. Kısayolla açılan panel fare girip çıkana kadar açık kalır.
 //! - Olay gelince ([`Input::Pulse`], tetikleyici açıksa) kapalı notch kısa genişler,
@@ -172,8 +173,10 @@ impl Machine {
                     Phase::Closed => {}
                 }
             }
+            // Açıkken tıklama kapatmaz (kullanıcı kararı 2026-11-30: yanlışlıkla çok
+            // kapanıyordu). Panel fare çıkınca, kısayolla ya da gizlenince kapanır.
             Input::Click if self.triggers.click => match self.phase {
-                Phase::Open => self.close(&mut fx),
+                Phase::Open => {}
                 Phase::Closed | Phase::Hover | Phase::Short => self.open(&mut fx),
             },
             Input::Hotkey if self.triggers.hotkey => {
@@ -416,11 +419,14 @@ mod tests {
     }
 
     #[test]
-    fn click_toggles_and_does_not_reopen_while_inside() {
+    fn click_opens_but_never_closes() {
         let mut m = Machine::new(Triggers::ALL);
         m.step(Input::PointerEnter);
         assert_eq!(animates(&m.step(Input::Click)), [Phase::Open]);
-        assert_eq!(animates(&m.step(Input::Click)), [Phase::Closed]);
+        assert!(m.step(Input::Click).is_empty(), "açıkken tıklama kapatmaz");
+        assert_eq!(m.phase(), Phase::Open);
+        // Kısayolla kapanır; fare içeride kalsa da yeniden açılmaz.
+        assert_eq!(animates(&m.step(Input::Hotkey)), [Phase::Closed]);
         // Bekleme kurulu değil: fare içeride kalsa da yeniden açılmaz.
         assert!(animates(&m.step(Input::Elapsed(Timer::Dwell))).is_empty());
         // Çıkıp girince yeniden kurulur.
