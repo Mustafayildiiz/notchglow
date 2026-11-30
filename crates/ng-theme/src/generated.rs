@@ -291,6 +291,11 @@ pub mod effect {
 pub mod fx {
     use crate::{ByTheme};
 
+    /// `fx/album-tint-strength` (Tema, Tema)
+    ///
+    /// Tasarım v2: albüm tonunun temanın yüzey rengine karışma oranı (%).
+    pub const ALBUM_TINT_STRENGTH: ByTheme<f32> = ByTheme([85.0, 55.0, 50.0, 35.0, 0.0]);
+
     /// `fx/glass` (Tema, Tema)
     pub const GLASS: ByTheme<bool> = ByTheme([true, false, false, false, false]);
 

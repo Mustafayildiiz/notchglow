@@ -1274,7 +1274,17 @@ pub(crate) fn album_tint(look: Look, v: Option<&ViewState>, enabled: bool) -> Op
         TINT_LIGHTNESS
     };
     let (r, g, b) = rgb(h, s.min(TINT_MAX_SATURATION), l);
-    Some(Color::rgba(r, g, b, tokens::color::ALBUM_TINT.at(look).a))
+    // Albüm tonu temanın yüzey rengine karışır (`fx/album-tint-strength`): temalar müzik
+    // çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
+    let k = (tokens::fx::ALBUM_TINT_STRENGTH.at(look) / 100.0).clamp(0.0, 1.0);
+    let base = tokens::color::SURFACE.at(look);
+    let mix = |surface: f32, album: f32| surface * (1.0 - k) + album * k;
+    Some(Color::rgba(
+        mix(base.r, r),
+        mix(base.g, g),
+        mix(base.b, b),
+        tokens::color::ALBUM_TINT.at(look).a,
+    ))
 }
 
 const TINT_MAX_SATURATION: f32 = 0.6;
@@ -1475,8 +1485,21 @@ mod tests {
     fn album_tint_is_dark_and_optional() {
         let look = Look::default();
         let t = album_tint(look, Some(&media(false, 1)), true).expect("renk");
-        let (_, s, l) = hsl(t.r, t.g, t.b);
-        assert!((l - TINT_LIGHTNESS).abs() < 1e-3 && s <= TINT_MAX_SATURATION + 1e-3);
+        let (_, _, l) = hsl(t.r, t.g, t.b);
+        assert!(l <= TINT_LIGHTNESS + 1e-3, "koyu tonda koyu: {t:?}");
+        // Temalar müzik çalarken de ayrışır.
+        let my = Look {
+            theme: ng_theme::Theme::MaterialYou,
+            ..look
+        };
+        let duz = Look {
+            theme: ng_theme::Theme::Duz,
+            ..look
+        };
+        let a = album_tint(my, Some(&media(false, 1)), true).expect("renk");
+        let b = album_tint(duz, Some(&media(false, 1)), true).expect("renk");
+        assert!((a.r - t.r).abs() + (a.g - t.g).abs() + (a.b - t.b).abs() > 0.02);
+        assert!((b.r - t.r).abs() + (b.g - t.g).abs() + (b.b - t.b).abs() > 0.02);
         assert!(
             album_tint(look, Some(&media(true, 1)), false).is_none(),
             "ayar kapalı"
@@ -1493,6 +1516,6 @@ mod tests {
             ..look
         };
         let t = album_tint(light, Some(&media(false, 1)), true).expect("renk");
-        assert!((hsl(t.r, t.g, t.b).2 - TINT_LIGHTNESS_LIGHT).abs() < 1e-3);
+        assert!(hsl(t.r, t.g, t.b).2 > 0.8, "açık tonda pastel: {t:?}");
     }
 }

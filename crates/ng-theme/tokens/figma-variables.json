@@ -983,6 +983,28 @@
           }
         },
         {
+          "name": "fx/album-tint-strength",
+          "type": "FLOAT",
+          "description": "Tasarım v2: albüm tonunun temanın yüzey rengine karışma oranı (%).",
+          "values": {
+            "Liquid Glass": {
+              "number": 85
+            },
+            "Material You": {
+              "number": 55
+            },
+            "Buzlu Cam": {
+              "number": 50
+            },
+            "Düz": {
+              "number": 35
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
           "name": "fx/glass",
           "type": "BOOLEAN",
           "description": "",
