@@ -42,12 +42,16 @@ pub struct Element {
     pub role: Role,
 }
 
-/// Zamanlama (saniye).
-const EXIT: f64 = 0.12;
-const MORPH_IN_DELAY: f64 = 0.04;
-const MORPH_IN: f64 = 0.18;
-const ENTER_START: f64 = 0.35;
-const ENTER: f64 = 0.18;
+/// Zamanlama (saniye). Kullanıcı şartı 2026-11-30 (kesintisiz açılış, arayuz.md §5): içerik
+/// geçiş boyunca hiç kaybolmaz. Giren öğeler yayın başında hemen belirir (büyüyen clip
+/// onları zaten kademeli açar); metinlerde yeni hal eskisi sönmeden gelir, böylece
+/// görünürlük hiçbir anda düşmez. Eski zamanlama girenleri 350 ms gizli tutuyordu:
+/// açılırken önce yalnızca zemin görünüyor, içerik sonra geliyordu.
+const EXIT: f64 = 0.10;
+const MORPH_IN: f64 = 0.10;
+const MORPH_OUT_DELAY: f64 = 0.02;
+const MORPH_OUT: f64 = 0.08;
+const ENTER: f64 = 0.12;
 
 /// Yay animasyonu `from` → `to` (piksel); compositor yürütür.
 ///
@@ -212,16 +216,20 @@ pub(crate) unsafe fn build(
                     piece(dcomp, container, new, el.to, el.from, el.to, scale, params)?;
                 }
                 Role::Morph => {
-                    let fx = piece(
-                        dcomp, container, old, el.from, el.from, el.to, scale, params,
-                    )?;
-                    opacity(dcomp, &fx, 1.0, 0.0, 0.0, EXIT)?;
-                    let fx = piece(dcomp, container, new, el.to, el.from, el.to, scale, params)?;
-                    opacity(dcomp, &fx, 0.0, 1.0, MORPH_IN_DELAY, MORPH_IN)?;
+                    // Metin ölçeklenmez, yalnızca kayar: eski hal kendi boyunda yeni yere
+                    // doğru kayarken söner, yeni hal kendi boyunda eski yerden gelir.
+                    // Ölçeklenen metin bulanık, iki boyutta üst üste görünüyordu.
+                    let (f, t) = (el.from, el.to);
+                    let old_end = RectDip::new(t.x, t.y, f.w, f.h);
+                    let fx = piece(dcomp, container, old, f, f, old_end, scale, params)?;
+                    opacity(dcomp, &fx, 1.0, 0.0, MORPH_OUT_DELAY, MORPH_OUT)?;
+                    let new_start = RectDip::new(f.x, f.y, t.w, t.h);
+                    let fx = piece(dcomp, container, new, t, new_start, t, scale, params)?;
+                    opacity(dcomp, &fx, 0.0, 1.0, 0.0, MORPH_IN)?;
                 }
                 Role::Enter => {
                     let fx = piece(dcomp, container, new, el.to, el.to, el.to, scale, params)?;
-                    opacity(dcomp, &fx, 0.0, 1.0, ENTER_START, ENTER)?;
+                    opacity(dcomp, &fx, 0.0, 1.0, 0.0, ENTER)?;
                 }
                 Role::Exit => {
                     let fx = piece(

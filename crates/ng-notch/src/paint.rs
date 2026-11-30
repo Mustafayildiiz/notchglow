@@ -94,8 +94,11 @@ pub(crate) struct LyricsPane<'a> {
 
 impl LyricsPane<'_> {
     /// Söz durumundan yerleşim.
+    /// Yükleniyor da satır yerleşimindedir: sözler gelince panel ikinci kez büyümesin
+    /// (kullanıcı şartı 2026-11-30, kesintisiz açılış). Bulunamazsa bir kez küçülür.
     pub fn layout_of(state: Option<&LyricsState>) -> panel::LyricsLayout {
         match state {
+            None | Some(LyricsState::Loading) => panel::LyricsLayout::Lines,
             Some(LyricsState::Synced(_) | LyricsState::Plain(_)) => panel::LyricsLayout::Lines,
             Some(LyricsState::Failed { .. }) => panel::LyricsLayout::Error,
             _ => panel::LyricsLayout::Status,
@@ -284,13 +287,9 @@ fn tabs(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Icon::Agent,
         Icon::Zil,
     ];
-    let radius = tokens::radius::CONTROL.at(c.look);
+    // Tasarım v2: seçili sekmenin arkasında hap yok; seçili ikon birincil renkte.
     for (i, icon) in ICONS.iter().enumerate() {
         let color = if i == 0 {
-            p.fill_shape(
-                rounded(c.at(panel::tab(i)), radius),
-                c.c(tokens::color::SURFACE_PRESSED),
-            );
             c.c(tokens::color::TEXT_PRIMARY)
         } else {
             // Figma 04: etkin olmayan sekme `color/text-secondary` %74.
@@ -567,9 +566,7 @@ fn controls_row(p: &mut Painter<'_>, c: &Ctx<'_>, m: &MediaDetail, dy: f32) {
     ] {
         let b = at(b);
         let circle = rounded(b, b.w / 2.0);
-        if hit == Hit::Toggle {
-            p.fill_shape(circle, raised);
-        }
+        // Tasarım v2: oynat/duraklat düğmesinin arkasında daire yok (yalnızca hover katmanı).
         if enabled && c.ui.hover == hit {
             p.fill_shape(circle, hover_layer(primary));
         }
@@ -834,6 +831,10 @@ pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 }
             }
         }
+        // Yükleniyor: satır alanının ortasında soluk yazı.
+        None | Some(LyricsState::Loading) => {
+            row(p, &c.texts.lyrics_loading, 0, false, disabled);
+        }
         _ => {}
     }
 }
@@ -986,15 +987,31 @@ fn tabs_rect() -> RectDip {
 
 /// İki sahneden geçiş öğeleri: ortak öğeler kayar (metinler birbirine geçerek), yeniler
 /// belirir, eskiler söner.
+/// Ortak öğenin kayarak geçebileceği en büyük yatay mesafe (DIP, merkezler arası).
+const MAX_SLIDE_X: f32 = 80.0;
+
 pub(crate) fn transition(
     old: &[(Elem, RectDip)],
     new: &[(Elem, RectDip)],
 ) -> Vec<ng_render::transition::Element> {
     use ng_render::transition::{Element, Role};
     let mut out = Vec::with_capacity(old.len() + new.len());
+    // Yatayda çok yer değiştiren öğe uçmaz (v2: kapak kapalıda sağda, açıkta solda; dalga
+    // tersi): eski yerinde söner, yeni yerinde belirir. Uçarken başlığın üstünden geçip
+    // birbirine giriyordu (kare kaydı 2026-11-30).
+    let jumps = |from: RectDip, to: RectDip| {
+        let (a, b) = (from.x + from.w / 2.0, to.x + to.w / 2.0);
+        (a - b).abs() > MAX_SLIDE_X
+    };
+    let shared = |e: Elem| -> Option<RectDip> {
+        old.iter()
+            .find(|(o, _)| *o == e)
+            .map(|&(_, r)| r)
+            .filter(|&from| new.iter().any(|&(n, to)| n == e && !jumps(from, to)))
+    };
     for &(e, to) in new {
-        match old.iter().find(|(o, _)| *o == e) {
-            Some(&(_, from)) => out.push(Element {
+        match shared(e) {
+            Some(from) => out.push(Element {
                 from,
                 to,
                 role: if e.morphs() { Role::Morph } else { Role::Move },
@@ -1007,7 +1024,7 @@ pub(crate) fn transition(
         }
     }
     for &(e, from) in old {
-        if !new.iter().any(|(n, _)| *n == e) {
+        if shared(e).is_none() {
             out.push(Element {
                 from,
                 to: from,

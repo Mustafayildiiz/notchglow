@@ -48,12 +48,10 @@ const SHADOW_RADIUS: f32 = 24.0;
 const SHADOW_OFFSET_Y: f32 = 8.0;
 /// Efekt penceresinin notch penceresine göre payı (DIP; ADR 0010).
 pub(crate) const EFFECT_PAD: f32 = 40.0;
-/// Gölge yayın son bölümünde belirir (yerleşme süresinin oranı; ADR 0010 eki).
-const SHADOW_FADE_START: f64 = 0.6;
+/// Gölge yerleşince bu sürede belirir.
+const SHADOW_IN: f64 = 0.14;
 /// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
 const LINE_SLIDE: f64 = 0.24;
-/// Süsler geçişten sonra bu sürede belirir.
-const DECOR_IN: f64 = 0.12;
 
 /// Son çizilen görünüm: bir sonraki geçişin "eski sahnesi" (ortak öğe geçişi).
 #[derive(Debug, Clone)]
@@ -486,10 +484,11 @@ impl View {
         // Süsler (dalga, ilerleme, söz satırları) yay boyunca gizli; yerleşince belirir.
         g.surface.set_decor_opacity(0.0)?;
         // Kenar çizgisi ve kenar ışığı WinRT katmanında şekli izler (animate_backdrop).
-        paint_effects(&mut g.effects, look, target, glow)?;
-        let s = settle.as_secs_f64();
-        let (delay, dur) = (s * SHADOW_FADE_START, s * (1.0 - SHADOW_FADE_START));
-        g.effects.fade_in(delay, dur)?;
+        // Gölge yay boyunca gizli; yerleşince yeni şekle göre çizilip belirir. Hedef
+        // şeklin gölgesi baştan çizildiğinde ilk karede panelin son boyunda soluk bir
+        // zemin görünüyordu (kare kaydı 2026-11-30).
+        let _ = glow; // parıltı da gölgeyle birlikte yerleşince çizilir
+        g.effects.set_opacity(0.0)?;
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
         Ok(settle)
@@ -574,7 +573,7 @@ impl View {
         lyrics: Option<LyricsPane<'_>>,
         texts: &Texts,
     ) -> ng_render::Result<()> {
-        let was_animating = std::mem::replace(&mut self.animating, false);
+        self.animating = false;
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
@@ -584,15 +583,15 @@ impl View {
         };
         // Geçiş katmanı bırakılır; gövde içeriği aynı commit'te görünür.
         g.surface.end_transition()?;
-        if was_animating {
-            // Süsler geçişten sonra ani değil, yumuşak belirir.
-            g.surface.fade_decor_in(DECOR_IN)?;
-        }
+        // Süsler (dalga, ilerleme, söz satırları) geçiş boyunca durgun kopyalarıyla
+        // görünüyordu; yerleşince canlıları aynı yerde hemen gösterilir. Sönüp yeniden
+        // belirmez (kullanıcı şartı 2026-11-30, kesintisiz açılış).
+        g.surface.set_decor_opacity(1.0)?;
         g.surface.set_clip(shape)?;
         g.surface.set_opacity(1.0)?;
-        g.effects.set_opacity(1.0)?;
         let glow = paint::glow(look, content, style.glow);
         paint_effects(&mut g.effects, look, shape, glow)?;
+        g.effects.fade_in(0.0, SHADOW_IN)?;
         if let Some(b) = &self.backdrop {
             b.set_shape(shape)?;
         }
