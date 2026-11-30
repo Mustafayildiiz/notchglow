@@ -36,6 +36,15 @@ use crate::painter::d2d_color;
 pub const WAVE_BARS: [f32; 7] = [0.4, 0.9, 0.6, 1.0, 0.5, 0.8, 0.35];
 pub const WAVE_BAR_W: f32 = 2.5;
 pub const WAVE_STEP: f32 = 4.5;
+/// Bileşenin doğal genişliği (7 çubuk). Daha geniş kutuda çubuk ve adım aynı oranda büyür
+/// (yeni tasarım ×1,6: 48 genişlikte 4 / 7,2).
+pub const WAVE_NATIVE_W: f32 = WAVE_STEP * 6.0 + WAVE_BAR_W;
+
+/// Kutu genişliğine göre çubuk genişliği ve adımı (DIP).
+pub fn wave_metrics(box_w: f32) -> (f32, f32) {
+    let k = (box_w / WAVE_NATIVE_W).max(1.0);
+    (WAVE_BAR_W * k, WAVE_STEP * k)
+}
 
 /// Kayan içerik katmanı (M-06 söz satırları): `rect` görünen alan (DIP, gövdeye göre).
 /// Katman yüzeyi `overscan` kadar yukarı taşar; çizim koordinatlarında görünen alan
@@ -231,7 +240,8 @@ impl Decor {
                 return Ok(());
             };
             let group = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
-            let bar_w = (WAVE_BAR_W * scale).max(1.0);
+            let (bar_dip, step) = wave_metrics(w.rect.w);
+            let bar_w = (bar_dip * scale).max(1.0);
             let h = w.rect.h * scale;
             let solid = solid_surface(
                 dcomp,
@@ -244,7 +254,7 @@ impl Decor {
             for (i, &base) in WAVE_BARS.iter().enumerate() {
                 let v = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
                 v.SetContent(&solid).map_err(e("dcomp_content"))?;
-                v.SetOffsetX2((w.rect.x + WAVE_STEP * i as f32) * scale)
+                v.SetOffsetX2((w.rect.x + step * i as f32) * scale)
                     .map_err(e("offset"))?;
                 v.SetOffsetY2(w.rect.y * scale).map_err(e("offset"))?;
                 let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;

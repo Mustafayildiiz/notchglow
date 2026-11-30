@@ -70,25 +70,59 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
 }
 
-// ---- Kapalı (190×38) ve hover (206×42) ----
+// ---- Kapalı ve hover (yeni tasarım `216:2` ×1,6, docs/tasarim/arayuz.md) ----
+//
+// Figma `218:5339`: 140×26 hapta kapak 19 (x8), ortada şarkı adı, dalga 30×14 (x102).
+// ×1,6: kapak 30 (sol 13), dalga 48×22 (sağdan 13). Öğeler şeklin genişliğine ve
+// yüksekliğine göre yerleşir: Yüzen Ada 224, Notch 237 genişlikte aynı görünür.
 
-pub fn closed_cover() -> RectDip {
-    r(14.0, 8.0, 22.0, 22.0)
+/// Kapak kenarı ve kenar boşluğu (DIP).
+const PILL_COVER: f32 = 30.0;
+const PILL_INSET: f32 = 13.0;
+/// Dalga kutusu (DIP).
+const PILL_WAVE: (f32, f32) = (48.0, 22.0);
+
+fn pill_cover(h: f32) -> RectDip {
+    r(PILL_INSET, (h - PILL_COVER) / 2.0, PILL_COVER, PILL_COVER)
 }
-pub fn closed_title() -> RectDip {
-    r(44.0, 0.0, 96.0, 38.0)
+fn pill_wave(w: f32, h: f32) -> RectDip {
+    let (ww, wh) = PILL_WAVE;
+    r(w - PILL_INSET - ww, (h - wh) / 2.0, ww, wh)
 }
-pub fn closed_wave() -> RectDip {
-    r(146.0, 12.0, 30.0, 14.0)
+/// Başlık: hapın ortasına göre simetrik, dalgaya değmeyen genişlikte.
+fn pill_title(w: f32, h: f32) -> RectDip {
+    let half = (w / 2.0 - (PILL_INSET + PILL_WAVE.0 + 4.0)).max(0.0);
+    r(w / 2.0 - half, 0.0, 2.0 * half, h)
 }
-pub fn hover_cover() -> RectDip {
-    r(16.0, 10.0, 22.0, 22.0)
+
+/// Kapağın altındaki bulanık gölge kopyası (Figma: 21'lik, %25, blur 2 → ×1,6).
+pub fn cover_shadow(cover: RectDip) -> RectDip {
+    let g = 2.0;
+    r(
+        cover.x - g,
+        cover.y - g + 1.0,
+        cover.w + 2.0 * g,
+        cover.h + 2.0 * g,
+    )
 }
-pub fn hover_wave() -> RectDip {
-    r(160.0, 14.0, 30.0, 14.0)
+
+pub fn closed_cover(h: f32) -> RectDip {
+    pill_cover(h)
 }
-pub fn hover_title() -> RectDip {
-    r(46.0, 0.0, 106.0, 42.0)
+pub fn closed_title(w: f32, h: f32) -> RectDip {
+    pill_title(w, h)
+}
+pub fn closed_wave(w: f32, h: f32) -> RectDip {
+    pill_wave(w, h)
+}
+pub fn hover_cover(h: f32) -> RectDip {
+    pill_cover(h)
+}
+pub fn hover_wave(w: f32, h: f32) -> RectDip {
+    pill_wave(w, h)
+}
+pub fn hover_title(w: f32, h: f32) -> RectDip {
+    pill_title(w, h)
 }
 
 // ---- Açık panel ----

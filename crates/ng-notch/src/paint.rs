@@ -173,9 +173,15 @@ fn rounded(r: RectDip, radius: f32) -> ShapeDip {
     }
 }
 
+/// Kapağın köşe oranı (yeni tasarım: 19'luk kapakta 5, 38'likte 10).
+const COVER_RADIUS: f32 = 0.26;
+/// Kapalı haptaki kapağın bulanık kopyası (Figma `218:5489`: %25, blur 2 → ×1,6).
+const COVER_SHADOW_ALPHA: f32 = 0.25;
+const COVER_SHADOW_BLUR: f32 = 3.2;
+
 /// Kapak; yoksa Figma yer tutucusu (yükseltilmiş yüzey + müzik notası).
 fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
-    let s = rounded(b, 10.0 * b.w / 64.0);
+    let s = rounded(b, b.w * COVER_RADIUS);
     match c.cover {
         Some(img) => p.image(img, s),
         None => {
@@ -194,12 +200,22 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
     match (c.phase, c.media()) {
         (Phase::Closed | Phase::Hover, Some((v, _))) => {
-            // Figma 02: kapak, ortada şarkı adı (Tip/12, `text-primary`), sağda dalga.
+            // Yeni tasarım `218:5339` (×1,6): kapak ve altında bulanık kopyası, ortada
+            // şarkı adı (ExtraBold 16, `text-primary`), sağda dalga.
+            let (w, h) = (c.shape.rect.w, c.shape.rect.h);
             let (b, t) = if c.phase == Phase::Closed {
-                (panel::closed_cover(), panel::closed_title())
+                (panel::closed_cover(h), panel::closed_title(w, h))
             } else {
-                (panel::hover_cover(), panel::hover_title())
+                (panel::hover_cover(h), panel::hover_title(w, h))
             };
+            if c.cover.is_some() && v.accent.is_some() {
+                let g = wave_color(c.look, v);
+                p.glow(
+                    rounded(c.at(panel::cover_shadow(b)), b.w * COVER_RADIUS),
+                    Color::rgba(g.r, g.g, g.b, COVER_SHADOW_ALPHA),
+                    COVER_SHADOW_BLUR,
+                );
+            }
             cover(p, c, c.at(b));
             let title = if v.primary.is_empty() {
                 &c.texts.unknown_title
@@ -210,8 +226,8 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 title,
                 c.at(t),
                 style(
-                    tokens::r#type::TYPE_12,
-                    400,
+                    tokens::r#type::TYPE_16,
+                    800,
                     c.c(tokens::color::TEXT_PRIMARY),
                     Align::Center,
                 ),
@@ -892,14 +908,26 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
     };
     match c.phase {
         Phase::Closed => vec![
-            (Elem::Cover, c.at(panel::closed_cover())),
-            (Elem::Title, c.at(panel::closed_title())),
-            (Elem::Wave, c.at(panel::closed_wave())),
+            (Elem::Cover, c.at(panel::closed_cover(c.shape.rect.h))),
+            (
+                Elem::Title,
+                c.at(panel::closed_title(c.shape.rect.w, c.shape.rect.h)),
+            ),
+            (
+                Elem::Wave,
+                c.at(panel::closed_wave(c.shape.rect.w, c.shape.rect.h)),
+            ),
         ],
         Phase::Hover => vec![
-            (Elem::Cover, c.at(panel::hover_cover())),
-            (Elem::Title, c.at(panel::hover_title())),
-            (Elem::Wave, c.at(panel::hover_wave())),
+            (Elem::Cover, c.at(panel::hover_cover(c.shape.rect.h))),
+            (
+                Elem::Title,
+                c.at(panel::hover_title(c.shape.rect.w, c.shape.rect.h)),
+            ),
+            (
+                Elem::Wave,
+                c.at(panel::hover_wave(c.shape.rect.w, c.shape.rect.h)),
+            ),
         ],
         Phase::Short => vec![(Elem::Body, c.shape.rect)],
         Phase::Open => {
@@ -999,18 +1027,19 @@ pub(crate) fn transition(
 /// Süsleri (dalga, ilerleme, söz satırları) durgun olarak çizer: geçiş yüzeyinde öğeler
 /// yerleşmiş görünümle aynı görünsün.
 pub(crate) fn decor_static(p: &mut Painter<'_>, c: &Ctx<'_>) {
-    use ng_render::decor::{WAVE_BAR_W, WAVE_BARS, WAVE_STEP};
+    use ng_render::decor::{WAVE_BARS, wave_metrics};
     let (wave, progress) = decor(c);
     if let Some(w) = wave {
+        let (bar_w, step) = wave_metrics(w.rect.w);
         for (i, &k) in WAVE_BARS.iter().enumerate() {
             let h = w.rect.h * k;
             let b = RectDip::new(
-                w.rect.x + WAVE_STEP * i as f32,
+                w.rect.x + step * i as f32,
                 w.rect.y + (w.rect.h - h) / 2.0,
-                WAVE_BAR_W,
+                bar_w,
                 h,
             );
-            p.fill_shape(rounded(b, WAVE_BAR_W / 2.0), w.color);
+            p.fill_shape(rounded(b, bar_w / 2.0), w.color);
         }
     }
     if let Some((s, _)) = progress {
@@ -1067,9 +1096,17 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
         color: accent,
         live: v.live && c.wave_live,
     };
+    // Yeni tasarım: hapta dalga %30, açık panelde %50 opak (Figma `218:5497`, `218:6185`).
+    let soft = |a: f32| {
+        move |b: RectDip| WaveSpec {
+            color: Color::rgba(accent.r, accent.g, accent.b, accent.a * a),
+            ..wave(b)
+        }
+    };
+    let (w, h) = (c.shape.rect.w, c.shape.rect.h);
     match c.phase {
-        Phase::Closed => (Some(wave(panel::closed_wave())), None),
-        Phase::Hover => (Some(wave(panel::hover_wave())), None),
+        Phase::Closed => (Some(soft(0.3)(panel::closed_wave(w, h))), None),
+        Phase::Hover => (Some(soft(0.3)(panel::hover_wave(w, h))), None),
         Phase::Open => {
             use panel::LyricsLayout as L;
             let (wave_rect, dy) = match c.lyrics.map(|l| l.layout) {

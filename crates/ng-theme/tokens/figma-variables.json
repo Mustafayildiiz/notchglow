@@ -3194,10 +3194,10 @@
           "values": {
             "Koyu": {
               "color": [
-                1,
-                1,
-                1,
-                0.12
+                0.0706,
+                0.0784,
+                0.102,
+                0.55
               ]
             },
             "Açık": {
@@ -3240,10 +3240,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.0392,
-                0.0392,
-                0.0471,
-                0.55
+                0.0235,
+                0.0157,
+                0.0627,
+                0.6
               ]
             },
             "Açık": {
@@ -4072,10 +4072,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 38
+              "number": 42
             },
             "Yüzen Ada": {
-              "number": 38
+              "number": 42
             }
           }
         },
@@ -4085,10 +4085,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 16
+              "number": 11
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 11
             }
           }
         },
@@ -4101,7 +4101,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 11
             }
           }
         },
@@ -4111,10 +4111,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 190
+              "number": 237
             },
             "Yüzen Ada": {
-              "number": 190
+              "number": 224
             }
           }
         },
@@ -4124,10 +4124,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 42
+              "number": 45
             },
             "Yüzen Ada": {
-              "number": 42
+              "number": 45
             }
           }
         },
@@ -4137,10 +4137,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 18
+              "number": 12
             },
             "Yüzen Ada": {
-              "number": 21
+              "number": 12
             }
           }
         },
@@ -4153,7 +4153,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 21
+              "number": 12
             }
           }
         },
@@ -4163,10 +4163,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 206
+              "number": 250
             },
             "Yüzen Ada": {
-              "number": 206
+              "number": 237
             }
           }
         },
@@ -4179,7 +4179,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 14
+              "number": 16
             }
           }
         },
@@ -4773,6 +4773,26 @@
           "values": {
             "Değer": {
               "number": 15
+            }
+          }
+        },
+        {
+          "name": "type/16",
+          "type": "FLOAT",
+          "description": "Yeni tasarım (216:2) ×1,6: şarkı adı 10→16",
+          "values": {
+            "Değer": {
+              "number": 16
+            }
+          }
+        },
+        {
+          "name": "type/18",
+          "type": "FLOAT",
+          "description": "Yeni tasarım (216:2) ×1,6: süre 11→18",
+          "values": {
+            "Değer": {
+              "number": 18
             }
           }
         },

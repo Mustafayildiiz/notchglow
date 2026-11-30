@@ -10,7 +10,7 @@
 //! let look = Look { theme: Theme::LiquidGlass, tone: Tone::Koyu, shape: Shape::YuzenAda };
 //! let surface = tokens::color::SURFACE.at(look);
 //! let width = tokens::shape::CLOSED_WIDTH.at(look);
-//! assert_eq!(width, 190.0);
+//! assert_eq!(width, 224.0);
 //! assert!(surface.a < 1.0);
 //! ```
 #![forbid(unsafe_code)]

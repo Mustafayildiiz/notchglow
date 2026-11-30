@@ -145,7 +145,7 @@ pub mod color {
 
     /// `color/stroke` (Tema, Tema × Ton)
     pub const STROKE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(1.0, 1.0, 1.0, 0.12), Color::rgba(1.0, 1.0, 1.0, 0.85)], // Liquid Glass
+        [Color::rgba(0.0706, 0.0784, 0.102, 0.55), Color::rgba(1.0, 1.0, 1.0, 0.85)], // Liquid Glass
         [Color::rgba(0.2902, 0.2667, 0.3451, 1.0), Color::rgba(0.7922, 0.7686, 0.8157, 1.0)], // Material You
         [Color::rgba(1.0, 1.0, 1.0, 0.12), Color::rgba(0.0, 0.0, 0.0, 0.08)], // Buzlu Cam
         [Color::rgba(1.0, 1.0, 1.0, 0.08), Color::rgba(0.0, 0.0, 0.0, 0.1)], // Düz
@@ -163,7 +163,7 @@ pub mod color {
 
     /// `color/surface` (Tema, Tema × Ton)
     pub const SURFACE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.0392, 0.0392, 0.0471, 0.55), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
+        [Color::rgba(0.0235, 0.0157, 0.0627, 0.6), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
         [Color::rgba(0.1294, 0.1216, 0.149, 1.0), Color::rgba(0.9529, 0.9294, 0.9686, 1.0)], // Material You
         [Color::rgba(0.0392, 0.0392, 0.0471, 0.85), Color::rgba(0.95, 0.95, 0.95, 0.78)], // Buzlu Cam
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz
@@ -329,6 +329,16 @@ pub mod r#type {
     /// `type/15` (Ölçü, sabit)
     pub const TYPE_15: f32 = 15.0;
 
+    /// `type/16` (Ölçü, sabit)
+    ///
+    /// Yeni tasarım (216:2) ×1,6: şarkı adı 10→16
+    pub const TYPE_16: f32 = 16.0;
+
+    /// `type/18` (Ölçü, sabit)
+    ///
+    /// Yeni tasarım (216:2) ×1,6: süre 11→18
+    pub const TYPE_18: f32 = 18.0;
+
     /// `type/20` (Ölçü, sabit)
     pub const TYPE_20: f32 = 20.0;
 
@@ -362,31 +372,31 @@ pub mod shape {
     use crate::{ByShape};
 
     /// `shape/closed-height` (Şekil, Şekil)
-    pub const CLOSED_HEIGHT: ByShape<f32> = ByShape([38.0, 38.0]);
+    pub const CLOSED_HEIGHT: ByShape<f32> = ByShape([42.0, 42.0]);
 
     /// `shape/closed-radius-bottom` (Şekil, Şekil)
-    pub const CLOSED_RADIUS_BOTTOM: ByShape<f32> = ByShape([16.0, 19.0]);
+    pub const CLOSED_RADIUS_BOTTOM: ByShape<f32> = ByShape([11.0, 11.0]);
 
     /// `shape/closed-radius-top` (Şekil, Şekil)
-    pub const CLOSED_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 19.0]);
+    pub const CLOSED_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 11.0]);
 
     /// `shape/closed-width` (Şekil, Şekil)
-    pub const CLOSED_WIDTH: ByShape<f32> = ByShape([190.0, 190.0]);
+    pub const CLOSED_WIDTH: ByShape<f32> = ByShape([237.0, 224.0]);
 
     /// `shape/hover-height` (Şekil, Şekil)
-    pub const HOVER_HEIGHT: ByShape<f32> = ByShape([42.0, 42.0]);
+    pub const HOVER_HEIGHT: ByShape<f32> = ByShape([45.0, 45.0]);
 
     /// `shape/hover-radius-bottom` (Şekil, Şekil)
-    pub const HOVER_RADIUS_BOTTOM: ByShape<f32> = ByShape([18.0, 21.0]);
+    pub const HOVER_RADIUS_BOTTOM: ByShape<f32> = ByShape([12.0, 12.0]);
 
     /// `shape/hover-radius-top` (Şekil, Şekil)
-    pub const HOVER_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 21.0]);
+    pub const HOVER_RADIUS_TOP: ByShape<f32> = ByShape([0.0, 12.0]);
 
     /// `shape/hover-width` (Şekil, Şekil)
-    pub const HOVER_WIDTH: ByShape<f32> = ByShape([206.0, 206.0]);
+    pub const HOVER_WIDTH: ByShape<f32> = ByShape([250.0, 237.0]);
 
     /// `shape/margin-top` (Şekil, Şekil)
-    pub const MARGIN_TOP: ByShape<f32> = ByShape([0.0, 14.0]);
+    pub const MARGIN_TOP: ByShape<f32> = ByShape([0.0, 16.0]);
 
     /// `shape/open-height` (Şekil, Şekil)
     pub const OPEN_HEIGHT: ByShape<f32> = ByShape([168.0, 168.0]);

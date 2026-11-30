@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Gömülü yazı tipi: M PLUS Rounded 1c (Regular, Medium, Bold; Latin + Türkçe alt kümesi,
+//! Gömülü yazı tipi: M PLUS Rounded 1c (Regular, Medium, Bold, ExtraBold; Latin + Türkçe alt kümesi,
 //! OFL 1.1; ADR 0014). DirectWrite'ın bellekteki yazı tipi yükleyicisiyle bir koleksiyon
 //! kurulur; sistem yazı tiplerine yüklenmez. Kurulamazsa çizim Segoe UI Variable'a düşer.
 
@@ -13,10 +13,11 @@ pub(crate) const FAMILY: PCWSTR = w!("Rounded Mplus 1c");
 /// Yedek: sistemin arayüz yazı tipi.
 pub(crate) const FALLBACK: PCWSTR = w!("Segoe UI Variable");
 
-const FILES: [&[u8]; 3] = [
+const FILES: [&[u8]; 4] = [
     include_bytes!("../fonts/MPLUSRounded1c-Regular.ttf"),
     include_bytes!("../fonts/MPLUSRounded1c-Medium.ttf"),
     include_bytes!("../fonts/MPLUSRounded1c-Bold.ttf"),
+    include_bytes!("../fonts/MPLUSRounded1c-ExtraBold.ttf"),
 ];
 
 /// Gömülü yazı tipi koleksiyonu. Bırakılınca yükleyicinin kaydı silinir.
@@ -81,7 +82,7 @@ mod tests {
     };
 
     #[test]
-    fn embedded_family_has_three_weights_and_turkish_glyphs() {
+    fn embedded_family_has_four_weights_and_turkish_glyphs() {
         // SAFETY: Paylaşılan fabrika; çıkışlar yerel.
         let dwrite: IDWriteFactory =
             unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.unwrap();
@@ -96,9 +97,9 @@ mod tests {
                 .unwrap();
             assert!(exists.as_bool(), "aile adı bulunmalı");
             let family = fonts.collection.GetFontFamily(index).unwrap();
-            // Eğik benzetimler de sayılabilir; en az üç gerçek ağırlık.
-            assert!(family.GetFontCount() >= 3);
-            for (want, got) in [(400, 400), (500, 500), (600, 700), (700, 700)] {
+            // Eğik benzetimler de sayılabilir; en az dört gerçek ağırlık.
+            assert!(family.GetFontCount() >= 4);
+            for (want, got) in [(400, 400), (500, 500), (600, 700), (700, 700), (800, 800)] {
                 let f = family
                     .GetFirstMatchingFont(
                         DWRITE_FONT_WEIGHT(want),
