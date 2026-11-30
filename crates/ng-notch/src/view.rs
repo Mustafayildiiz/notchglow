@@ -421,7 +421,7 @@ impl View {
             .retarget_with(spring(kind), target, Instant::now());
         let settle = self.motion.settle_after();
         let look = style.look;
-        self.ensure_fill(style)?;
+        self.ensure_fill(style, content)?;
         self.upload_images(content)?;
         let now = Instant::now();
         // Yeni sahne: hedef durumun yerleşimi.
@@ -526,10 +526,12 @@ impl View {
     /// Gövde dolgusu (yüzey rengi + gren + metin perdesi) ayrı katmanda; yalnızca tema, ton
     /// ya da cam durumu değişince yeniden çizilir. Pencerenin tamamını kaplar, görünen
     /// kısmı clip seçer.
-    fn ensure_fill(&mut self, style: Style) -> ng_render::Result<()> {
+    fn ensure_fill(&mut self, style: Style, content: Option<&ViewState>) -> ng_render::Result<()> {
         let has_backdrop = self.glass_theme;
+        // Tasarım v2: medya çalarken gövde albüm renginin koyu tonunda (X-01).
+        let tint = paint::album_tint(style.look, content, style.glow);
         let key = (
-            style.body_fill(has_backdrop),
+            tint.unwrap_or_else(|| style.body_fill(has_backdrop)),
             style.grain(has_backdrop),
             tokens::color::TEXT_SCRIM.at(style.look),
         );
@@ -612,7 +614,7 @@ impl View {
         let phase = self.machine.phase();
         let shape = self.layout.shape(phase);
         let look = style.look;
-        self.ensure_fill(style)?;
+        self.ensure_fill(style, content)?;
         self.upload_images(content)?;
         self.drawn = Some(Drawn {
             phase,

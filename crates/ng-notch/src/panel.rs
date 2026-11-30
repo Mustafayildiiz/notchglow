@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır:
-//! - 02 "Medya çalıyor" (`24:148`): kapalı hap 190×38, kapak + şarkı adı + dalga
-//!   (kullanıcı isteği 2026-11-29: ad hep görünsün, hap biraz daha yüksek)
-//! - hover önizlemesi (`24:551`): 206×42
-//! - 04 "Medya — varsayılan" (`44:666`): 420×224
+//! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır.
+//!
+//! Tasarım v2 (2026-11-30, docs/tasarim/arayuz.md): kapalı 220×36, hover 236×40, açık
+//! panel 400 genişlik; açık panel düzenleri eski 420'lik ekranlardan 20 dar.
+//! - 02 "Medya çalıyor" (`24:148`): solda dalga, ortada yazı, sağda kapak
+//! - hover önizlemesi (`24:551`)
+//! - 04 "Medya — varsayılan" (`44:666`): 400×224
 //! - 04 "oynatıcı seçici" (`44:1138`): 420×368
 //! - 04 "ilerleme sürükleniyor" (`44:1018`)
 //! - 08 "Medya yok": 420×168
@@ -24,9 +26,9 @@ pub const MAX_ROWS: usize = 3;
 /// Seçici açıkken en büyük panel yüksekliği (pencere buna göre ölçülür).
 pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + 16.0;
 
-/// Modül sekmeleri: x 40'tan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri").
+/// Modül sekmeleri: x 30'dan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri"; v2: 400 genişlik).
 pub const TAB_COUNT: usize = 9;
-const TAB_X: f32 = 40.0;
+const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
 const TAB_H: f32 = 28.0;
@@ -70,56 +72,50 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
 }
 
-// ---- Kapalı ve hover (yeni tasarım `216:2` ×1,6, docs/tasarim/arayuz.md) ----
+// ---- Kapalı ve hover (tasarım v2, Figma `231:2`; docs/tasarim/arayuz.md) ----
 //
-// Figma `218:5339`: 140×26 hapta kapak 19 (x8), ortada şarkı adı, dalga 30×14 (x102).
-// ×1,6: kapak 30 (sol 13), dalga 48×22 (sağdan 13). Öğeler şeklin genişliğine ve
-// yüksekliğine göre yerleşir: Yüzen Ada 224, Notch 237 genişlikte aynı görünür.
+// Kapalı 220×36: solda dalga 18×14 (x14), ortada yazı, sağda kapak 22 (sağdan 14).
+// Hover 236×40: kapak 24 (sağdan 16), dalga x16. Öğeler şeklin genişliğine ve
+// yüksekliğine göre yerleşir.
 
-/// Kapak kenarı ve kenar boşluğu (DIP).
-const PILL_COVER: f32 = 30.0;
-const PILL_INSET: f32 = 13.0;
-/// Dalga kutusu (DIP).
-const PILL_WAVE: (f32, f32) = (48.0, 22.0);
+/// Dalga kutusu (DIP; v2 "Dalga" bileşeni).
+const PILL_WAVE: (f32, f32) = (18.0, 14.0);
 
-fn pill_cover(h: f32) -> RectDip {
-    r(PILL_INSET, (h - PILL_COVER) / 2.0, PILL_COVER, PILL_COVER)
+fn pill_inset(h: f32) -> f32 {
+    if h > 38.0 { 16.0 } else { 14.0 }
 }
-fn pill_wave(w: f32, h: f32) -> RectDip {
+fn pill_cover_side(h: f32) -> f32 {
+    if h > 38.0 { 24.0 } else { 22.0 }
+}
+fn pill_cover(w: f32, h: f32) -> RectDip {
+    let (c, i) = (pill_cover_side(h), pill_inset(h));
+    r(w - i - c, (h - c) / 2.0, c, c)
+}
+fn pill_wave(h: f32) -> RectDip {
     let (ww, wh) = PILL_WAVE;
-    r(w - PILL_INSET - ww, (h - wh) / 2.0, ww, wh)
+    r(pill_inset(h), (h - wh) / 2.0, ww, wh)
 }
-/// Başlık: hapın ortasına göre simetrik, dalgaya değmeyen genişlikte.
+/// Orta yazı: hapın ortasına göre simetrik, kapağa ve dalgaya değmeyen genişlikte.
 fn pill_title(w: f32, h: f32) -> RectDip {
-    let half = (w / 2.0 - (PILL_INSET + PILL_WAVE.0 + 4.0)).max(0.0);
+    let side = pill_inset(h) + pill_cover_side(h) + 8.0;
+    let half = (w / 2.0 - side).max(0.0);
     r(w / 2.0 - half, 0.0, 2.0 * half, h)
 }
 
-/// Kapağın altındaki bulanık gölge kopyası (Figma: 21'lik, %25, blur 2 → ×1,6).
-pub fn cover_shadow(cover: RectDip) -> RectDip {
-    let g = 2.0;
-    r(
-        cover.x - g,
-        cover.y - g + 1.0,
-        cover.w + 2.0 * g,
-        cover.h + 2.0 * g,
-    )
-}
-
-pub fn closed_cover(h: f32) -> RectDip {
-    pill_cover(h)
+pub fn closed_cover(w: f32, h: f32) -> RectDip {
+    pill_cover(w, h)
 }
 pub fn closed_title(w: f32, h: f32) -> RectDip {
     pill_title(w, h)
 }
-pub fn closed_wave(w: f32, h: f32) -> RectDip {
-    pill_wave(w, h)
+pub fn closed_wave(_w: f32, h: f32) -> RectDip {
+    pill_wave(h)
 }
-pub fn hover_cover(h: f32) -> RectDip {
-    pill_cover(h)
+pub fn hover_cover(w: f32, h: f32) -> RectDip {
+    pill_cover(w, h)
 }
-pub fn hover_wave(w: f32, h: f32) -> RectDip {
-    pill_wave(w, h)
+pub fn hover_wave(_w: f32, h: f32) -> RectDip {
+    pill_wave(h)
 }
 pub fn hover_title(w: f32, h: f32) -> RectDip {
     pill_title(w, h)
@@ -138,31 +134,31 @@ pub fn cover() -> RectDip {
     r(20.0, 56.0, 64.0, 64.0)
 }
 pub fn title() -> RectDip {
-    r(98.0, 69.0, 258.0, 20.0)
+    r(98.0, 69.0, 238.0, 20.0)
 }
 pub fn subtitle() -> RectDip {
-    r(98.0, 91.0, 258.0, 16.0)
+    r(98.0, 91.0, 238.0, 16.0)
 }
 pub fn wave() -> RectDip {
-    r(370.0, 77.0, 30.0, 22.0)
+    r(350.0, 77.0, 30.0, 22.0)
 }
 pub fn time_left() -> RectDip {
     r(20.0, 135.0, 30.0, 14.0)
 }
 pub fn time_right() -> RectDip {
-    r(360.0, 135.0, 40.0, 14.0)
+    r(340.0, 135.0, 40.0, 14.0)
 }
 /// İlerleme izi (dinlenme: 4 yüksek).
 pub fn track() -> RectDip {
-    r(51.0, 140.0, 314.0, 4.0)
+    r(51.0, 140.0, 294.0, 4.0)
 }
 /// İlerleme izi (hover/sürükleme: 6 yüksek, Figma `44:1018`).
 pub fn track_active() -> RectDip {
-    r(55.0, 139.0, 310.0, 6.0)
+    r(55.0, 139.0, 290.0, 6.0)
 }
 /// İlerleme isabet alanı: izin çevresindeki satır.
 fn progress_hit() -> RectDip {
-    r(45.0, 128.0, 326.0, 28.0)
+    r(45.0, 128.0, 306.0, 28.0)
 }
 /// Sürükleme düğmesi (24,8×16) ve zaman balonu (37×18, düğmenin üstünde).
 pub const KNOB: (f32, f32) = (24.8, 16.0);
@@ -178,18 +174,18 @@ pub fn chip_tile() -> RectDip {
 pub fn chip_arrow() -> RectDip {
     r(54.0, 179.0, 14.0, 14.0)
 }
-/// Kontroller panelin ortasında (merkez x210; kullanıcı isteği 2026-11-29).
+/// Kontroller panelin ortasında (merkez x200; kullanıcı isteği 2026-11-29, v2 genişliği).
 pub fn prev() -> RectDip {
-    r(150.0, 170.0, 32.0, 32.0)
+    r(140.0, 170.0, 32.0, 32.0)
 }
 pub fn toggle() -> RectDip {
-    r(188.0, 164.0, 44.0, 44.0)
+    r(178.0, 164.0, 44.0, 44.0)
 }
 pub fn next() -> RectDip {
-    r(238.0, 170.0, 32.0, 32.0)
+    r(228.0, 170.0, 32.0, 32.0)
 }
 pub fn lyrics() -> RectDip {
-    r(368.0, 170.0, 32.0, 32.0)
+    r(348.0, 170.0, 32.0, 32.0)
 }
 /// Düğmenin içindeki ikon (32'lik düğmede 20, 44'lükte 24; ortalı).
 pub fn icon_in(b: RectDip) -> RectDip {
@@ -203,12 +199,12 @@ pub fn list(rows: usize) -> RectDip {
     r(
         20.0,
         LIST_Y,
-        380.0,
+        360.0,
         6.0 + ROW_STEP * rows.min(MAX_ROWS) as f32,
     )
 }
 pub fn row(i: usize) -> RectDip {
-    r(24.0, LIST_Y + 4.0 + ROW_STEP * i as f32, 372.0, 40.0)
+    r(24.0, LIST_Y + 4.0 + ROW_STEP * i as f32, 352.0, 40.0)
 }
 pub fn row_icon(i: usize) -> RectDip {
     let b = row(i);
@@ -216,15 +212,15 @@ pub fn row_icon(i: usize) -> RectDip {
 }
 pub fn row_title(i: usize) -> RectDip {
     let b = row(i);
-    r(68.0, b.y + 3.0, 275.0, 18.0)
+    r(68.0, b.y + 3.0, 255.0, 18.0)
 }
 pub fn row_sub(i: usize) -> RectDip {
     let b = row(i);
-    r(68.0, b.y + 21.0, 275.0, 16.0)
+    r(68.0, b.y + 21.0, 255.0, 16.0)
 }
 pub fn row_right(i: usize) -> RectDip {
     let b = row(i);
-    r(343.0, b.y + 12.0, 41.0, 16.0)
+    r(323.0, b.y + 12.0, 41.0, 16.0)
 }
 
 /// Açık panelin yüksekliği: medya yoksa boş durum, seçici açıksa satır sayısına göre.
@@ -242,13 +238,13 @@ pub fn open_height(has_media: bool, selector_rows: Option<usize>) -> f32 {
 // ---- Boş durum (Figma 08) ----
 
 pub fn empty_icon() -> RectDip {
-    r(196.0, 62.0, 28.0, 28.0)
+    r(186.0, 62.0, 28.0, 28.0)
 }
 pub fn empty_title() -> RectDip {
-    r(20.0, 98.0, 380.0, 20.0)
+    r(20.0, 98.0, 360.0, 20.0)
 }
 pub fn empty_body() -> RectDip {
-    r(20.0, 126.0, 380.0, 16.0)
+    r(20.0, 126.0, 360.0, 16.0)
 }
 
 // ---- Söz görünümü (M-06) ----
@@ -293,25 +289,25 @@ pub fn lyr_cover() -> RectDip {
 }
 /// Başlık: "Pencereye al" düğmesi varsa dar (Figma 236), yoksa geniş (282).
 pub fn lyr_title(popout: bool) -> RectDip {
-    r(74.0, 57.0, if popout { 236.0 } else { 282.0 }, 20.0)
+    r(74.0, 57.0, if popout { 216.0 } else { 262.0 }, 20.0)
 }
 pub fn lyr_subtitle(popout: bool) -> RectDip {
-    r(74.0, 79.0, if popout { 236.0 } else { 282.0 }, 16.0)
+    r(74.0, 79.0, if popout { 216.0 } else { 262.0 }, 16.0)
 }
 pub fn lyr_wave(popout: bool) -> RectDip {
-    r(if popout { 324.0 } else { 370.0 }, 65.0, 30.0, 22.0)
+    r(if popout { 304.0 } else { 350.0 }, 65.0, 30.0, 22.0)
 }
 pub fn popout() -> RectDip {
-    r(368.0, 60.0, 32.0, 32.0)
+    r(348.0, 60.0, 32.0, 32.0)
 }
 /// Söz satırlarının görünen alanı (kayan katman). Figma 108–232; altına "Sözler: LRCLIB"
 /// yazısı sığsın diye 112'ye indi (kullanıcı kararı 2026-11-29).
 pub fn lines_area() -> RectDip {
-    r(20.0, 108.0, 380.0, 112.0)
+    r(20.0, 108.0, 360.0, 112.0)
 }
 /// Kaynak yazısı (SRS 8.1 #13; Figma'da yok, yeri kullanıcı kararı).
 pub fn source() -> RectDip {
-    r(20.0, 220.0, 380.0, 14.0)
+    r(20.0, 220.0, 360.0, 14.0)
 }
 /// Satır alanında etkin satırın merkezi ve satır adımı (Figma: komşu 18, etkin 20 yüksek).
 pub const LINE_ACTIVE_Y: f32 = 54.0;
@@ -320,31 +316,31 @@ pub const LINE_STEP: f32 = 23.0;
 pub const LINE_FAR: f32 = 45.0;
 
 pub fn status_icon() -> RectDip {
-    r(198.0, 116.0, 24.0, 24.0)
+    r(188.0, 116.0, 24.0, 24.0)
 }
 pub fn status_title() -> RectDip {
-    r(20.0, 146.0, 380.0, 18.0)
+    r(20.0, 146.0, 360.0, 18.0)
 }
 pub fn status_body() -> RectDip {
-    r(20.0, 170.0, 380.0, 16.0)
+    r(20.0, 170.0, 360.0, 16.0)
 }
 pub fn error_icon() -> RectDip {
-    r(196.0, 114.0, 28.0, 28.0)
+    r(186.0, 114.0, 28.0, 28.0)
 }
 pub fn error_title() -> RectDip {
-    r(20.0, 150.0, 380.0, 20.0)
+    r(20.0, 150.0, 360.0, 20.0)
 }
 pub fn error_body() -> RectDip {
-    r(20.0, 178.0, 380.0, 32.0)
+    r(20.0, 178.0, 360.0, 32.0)
 }
 pub fn retry() -> RectDip {
-    r(149.0, 218.0, 122.0, 28.0)
+    r(139.0, 218.0, 122.0, 28.0)
 }
 pub fn retry_icon() -> RectDip {
-    r(162.0, 224.0, 16.0, 16.0)
+    r(152.0, 224.0, 16.0, 16.0)
 }
 pub fn retry_text() -> RectDip {
-    r(182.0, 223.0, 76.0, 18.0)
+    r(172.0, 223.0, 76.0, 18.0)
 }
 
 /// Söz görünümünde isabet testi.
@@ -504,9 +500,9 @@ mod tests {
     #[test]
     fn controls_are_centered() {
         let (p, n) = (prev(), next());
-        assert_eq!((p.x + n.x + n.w) / 2.0, 210.0, "grup panelin ortasında");
+        assert_eq!((p.x + n.x + n.w) / 2.0, 200.0, "grup panelin ortasında");
         let t = toggle();
-        assert_eq!(t.x + t.w / 2.0, 210.0);
+        assert_eq!(t.x + t.w / 2.0, 200.0);
         assert!(chip().x + chip().w < p.x, "seçici kontrollerle çakışmaz");
     }
 
@@ -515,7 +511,7 @@ mod tests {
         for b in [lyrics(), wave(), time_right(), tab(TAB_COUNT - 1), track()] {
             assert!(b.x + b.w <= 400.0 + 1e-3, "{b:?}");
         }
-        assert_eq!(tab(8).x + tab(8).w, 380.0, "9 sekme 340 DIP");
+        assert_eq!(tab(8).x + tab(8).w, 370.0, "9 sekme 340 DIP, ortalı");
     }
 
     #[test]

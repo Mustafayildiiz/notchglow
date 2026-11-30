@@ -64,10 +64,10 @@ pub struct Media {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProgressStyle {
-    /// Çalınan kısım akan sinüs çizgisi (varsayılan).
-    #[default]
+    /// Çalınan kısım akan sinüs çizgisi.
     Wave,
-    /// Düz çizgi.
+    /// Düz çizgi (varsayılan; tasarım v2, 2026-11-30).
+    #[default]
     Line,
 }
 
@@ -570,14 +570,14 @@ mod tests {
     }
 
     #[test]
-    fn progress_style_defaults_to_wave_and_survives_bad_value() {
-        assert_eq!(Media::default().progress_style, ProgressStyle::Wave);
+    fn progress_style_defaults_to_line_and_survives_bad_value() {
+        assert_eq!(Media::default().progress_style, ProgressStyle::Line);
         let d = temp_dir("progress");
         let p = d.join(FILE_NAME);
         fs::write(&p, "[media]\nprogress_style = \"zigzag\"\n").unwrap();
-        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Wave);
-        fs::write(&p, "[media]\nprogress_style = \"line\"\n").unwrap();
         assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Line);
+        fs::write(&p, "[media]\nprogress_style = \"wave\"\n").unwrap();
+        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Wave);
     }
 
     #[test]

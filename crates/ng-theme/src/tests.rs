@@ -64,27 +64,13 @@ fn close_and_short_springs() {
 #[test]
 fn shape_sizes() {
     use tokens::shape::*;
-    // Yeni tasarım `216:2` ×1,6 (docs/tasarim/arayuz.md): yüzen ada 224×42, notch
-    // (yarım ada) 237×42. Açık panel sonraki adımda.
-    assert_eq!(
-        (
-            CLOSED_WIDTH.get(Shape::YuzenAda),
-            CLOSED_HEIGHT.get(Shape::YuzenAda)
-        ),
-        (224.0, 42.0)
-    );
-    assert_eq!(
-        (
-            CLOSED_WIDTH.get(Shape::Notch),
-            CLOSED_HEIGHT.get(Shape::Notch)
-        ),
-        (237.0, 42.0)
-    );
+    // Tasarım v2 (`231:2`, docs/tasarim/arayuz.md).
     for s in Shape::ALL {
-        assert_eq!((OPEN_WIDTH.get(s), OPEN_HEIGHT.get(s)), (420.0, 168.0));
+        assert_eq!((CLOSED_WIDTH.get(s), CLOSED_HEIGHT.get(s)), (220.0, 36.0));
+        assert_eq!((OPEN_WIDTH.get(s), OPEN_HEIGHT.get(s)), (400.0, 168.0));
     }
     assert_eq!(MARGIN_TOP.get(Shape::Notch), 0.0);
-    assert_eq!(MARGIN_TOP.get(Shape::YuzenAda), 16.0);
+    assert_eq!(MARGIN_TOP.get(Shape::YuzenAda), 8.0);
     // Notch üst kenara yapışık: üst köşeler düz.
     assert_eq!(CLOSED_RADIUS_TOP.get(Shape::Notch), 0.0);
     assert!(CLOSED_RADIUS_TOP.get(Shape::YuzenAda) > 0.0);
@@ -101,8 +87,8 @@ fn alias_chains_resolve() {
     // Tema → Ton ilkeli.
     assert_eq!(
         SURFACE.at(lg(Tone::Koyu)),
-        // Yeni tasarım `218:5340`: #060410 %60 (kullanıcı kararı 2026-11-30).
-        Color::rgba(0.0235, 0.0157, 0.0627, 0.6)
+        // Tasarım v2: neredeyse opak siyah (kullanıcı kararı 2026-11-30).
+        Color::rgba(0.0, 0.0, 0.0, 0.92)
     );
     // Tema → Ton → Ton (`lg/focus-ring` → `lg/accent`).
     assert_eq!(FOCUS_RING.at(lg(Tone::Koyu)), ACCENT.at(lg(Tone::Koyu)));

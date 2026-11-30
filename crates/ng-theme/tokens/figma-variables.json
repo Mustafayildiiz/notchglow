@@ -273,6 +273,43 @@
           }
         },
         {
+          "name": "color/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2 (X-01): medya çalarken gövde.",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/album-tint"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/album-tint"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/album-tint"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/album-tint"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/album-tint"
+              }
+            }
+          }
+        },
+        {
           "name": "color/danger",
           "type": "COLOR",
           "description": "",
@@ -973,7 +1010,7 @@
           "description": "Parıltı katman opaklığı (yüzde, 0–100).",
           "values": {
             "Liquid Glass": {
-              "number": 35
+              "number": 0
             },
             "Material You": {
               "number": 25
@@ -1039,7 +1076,7 @@
           "description": "",
           "values": {
             "Liquid Glass": {
-              "bool": true
+              "bool": false
             },
             "Material You": {
               "bool": false
@@ -1171,6 +1208,29 @@
                 0.2275,
                 0.2353,
                 1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2275,
+                0.1098,
+                0.1804,
+                0.74
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9569,
+                0.8863,
+                0.9255,
+                0.8
               ]
             }
           }
@@ -1362,10 +1422,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.0392,
-                0.0392,
-                0.0471,
-                0.85
+                0.1176,
+                0.1176,
+                0.1412,
+                0.72
               ]
             },
             "Açık": {
@@ -2230,6 +2290,29 @@
           }
         },
         {
+          "name": "duz/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1647,
+                0.0392,
+                0.1176,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9843,
+                0.9176,
+                0.9529,
+                1
+              ]
+            }
+          }
+        },
+        {
           "name": "duz/danger",
           "type": "COLOR",
           "description": "",
@@ -2634,6 +2717,29 @@
                 0.22,
                 0,
                 0.43,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.0,
+                0.0,
+                0.0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1.0,
+                1.0,
+                1.0,
                 1
               ]
             }
@@ -3054,6 +3160,29 @@
           }
         },
         {
+          "name": "lg/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2078,
+                0.051,
+                0.149,
+                0.94
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9686,
+                0.8941,
+                0.9373,
+                0.8
+              ]
+            }
+          }
+        },
+        {
           "name": "lg/danger",
           "type": "COLOR",
           "description": "",
@@ -3086,7 +3215,7 @@
                 1,
                 1,
                 1,
-                0.12
+                0.08
               ]
             },
             "Açık": {
@@ -3194,10 +3323,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.0706,
-                0.0784,
-                0.102,
-                0.55
+                1,
+                1,
+                1,
+                0.06
               ]
             },
             "Açık": {
@@ -3240,10 +3369,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.0235,
-                0.0157,
-                0.0627,
-                0.6
+                0,
+                0,
+                0,
+                0.92
               ]
             },
             "Açık": {
@@ -3289,7 +3418,7 @@
                 1,
                 1,
                 1,
-                0.1
+                0.08
               ]
             },
             "Açık": {
@@ -3312,7 +3441,7 @@
                 1,
                 1,
                 1,
-                0.38
+                0.35
               ]
             },
             "Açık": {
@@ -3358,7 +3487,7 @@
                 0,
                 0,
                 0,
-                0.22
+                0
               ]
             },
             "Açık": {
@@ -3381,7 +3510,7 @@
                 1,
                 1,
                 1,
-                0.74
+                0.6
               ]
             },
             "Açık": {
@@ -3404,7 +3533,7 @@
                 1,
                 1,
                 1,
-                0.22
+                0.2
               ]
             },
             "Açık": {
@@ -3458,6 +3587,29 @@
                 0.4039,
                 0.3137,
                 0.6431,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2314,
+                0.1373,
+                0.251,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9608,
+                0.8667,
+                0.9373,
                 1
               ]
             }
@@ -4072,10 +4224,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 42
+              "number": 36
             },
             "Yüzen Ada": {
-              "number": 42
+              "number": 36
             }
           }
         },
@@ -4085,10 +4237,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 11
+              "number": 14
             },
             "Yüzen Ada": {
-              "number": 11
+              "number": 18
             }
           }
         },
@@ -4101,7 +4253,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 11
+              "number": 18
             }
           }
         },
@@ -4111,10 +4263,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 237
+              "number": 220
             },
             "Yüzen Ada": {
-              "number": 224
+              "number": 220
             }
           }
         },
@@ -4124,10 +4276,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 45
+              "number": 40
             },
             "Yüzen Ada": {
-              "number": 45
+              "number": 40
             }
           }
         },
@@ -4137,10 +4289,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 12
+              "number": 16
             },
             "Yüzen Ada": {
-              "number": 12
+              "number": 20
             }
           }
         },
@@ -4153,7 +4305,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 12
+              "number": 20
             }
           }
         },
@@ -4163,10 +4315,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 250
+              "number": 236
             },
             "Yüzen Ada": {
-              "number": 237
+              "number": 236
             }
           }
         },
@@ -4179,7 +4331,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 16
+              "number": 8
             }
           }
         },
@@ -4205,7 +4357,7 @@
               "number": 28
             },
             "Yüzen Ada": {
-              "number": 32
+              "number": 28
             }
           }
         },
@@ -4218,7 +4370,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 32
+              "number": 28
             }
           }
         },
@@ -4228,10 +4380,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 420
+              "number": 400
             },
             "Yüzen Ada": {
-              "number": 420
+              "number": 400
             }
           }
         },
@@ -4241,10 +4393,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 14
+              "number": 16
             },
             "Yüzen Ada": {
-              "number": 14
+              "number": 16
             }
           }
         },
@@ -4267,10 +4419,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 260
+              "number": 240
             },
             "Yüzen Ada": {
-              "number": 260
+              "number": 240
             }
           }
         },
@@ -4280,7 +4432,7 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 18
+              "number": 16
             },
             "Yüzen Ada": {
               "number": 20

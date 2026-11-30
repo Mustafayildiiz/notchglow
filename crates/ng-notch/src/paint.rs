@@ -173,11 +173,8 @@ fn rounded(r: RectDip, radius: f32) -> ShapeDip {
     }
 }
 
-/// Kapağın köşe oranı (yeni tasarım: 19'luk kapakta 5, 38'likte 10).
-const COVER_RADIUS: f32 = 0.26;
-/// Kapalı haptaki kapağın bulanık kopyası (Figma `218:5489`: %25, blur 2 → ×1,6).
-const COVER_SHADOW_ALPHA: f32 = 0.25;
-const COVER_SHADOW_BLUR: f32 = 3.2;
+/// Kapağın köşe oranı (v2: 22'lik kapakta 5, 56'lıkta 12).
+const COVER_RADIUS: f32 = 0.22;
 
 /// Kapak; yoksa Figma yer tutucusu (yükseltilmiş yüzey + müzik notası).
 fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
@@ -200,22 +197,13 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
     match (c.phase, c.media()) {
         (Phase::Closed | Phase::Hover, Some((v, _))) => {
-            // Yeni tasarım `218:5339` (×1,6): kapak ve altında bulanık kopyası, ortada
-            // şarkı adı (ExtraBold 16, `text-primary`), sağda dalga.
+            // Tasarım v2 (`231:2`): solda dalga, ortada yazı (Semi Bold 13), sağda kapak.
             let (w, h) = (c.shape.rect.w, c.shape.rect.h);
             let (b, t) = if c.phase == Phase::Closed {
-                (panel::closed_cover(h), panel::closed_title(w, h))
+                (panel::closed_cover(w, h), panel::closed_title(w, h))
             } else {
-                (panel::hover_cover(h), panel::hover_title(w, h))
+                (panel::hover_cover(w, h), panel::hover_title(w, h))
             };
-            if c.cover.is_some() && v.accent.is_some() {
-                let g = wave_color(c.look, v);
-                p.glow(
-                    rounded(c.at(panel::cover_shadow(b)), b.w * COVER_RADIUS),
-                    Color::rgba(g.r, g.g, g.b, COVER_SHADOW_ALPHA),
-                    COVER_SHADOW_BLUR,
-                );
-            }
             cover(p, c, c.at(b));
             let title = if v.primary.is_empty() {
                 &c.texts.unknown_title
@@ -226,8 +214,8 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 title,
                 c.at(t),
                 style(
-                    tokens::r#type::TYPE_16,
-                    800,
+                    tokens::r#type::TYPE_13,
+                    600,
                     c.c(tokens::color::TEXT_PRIMARY),
                     Align::Center,
                 ),
@@ -900,7 +888,7 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
         return match (c.phase, c.content) {
             (Phase::Open, None) => vec![
                 (Elem::Tabs, c.at(tabs_rect())),
-                (Elem::Empty, c.at(r(20.0, 56.0, 380.0, 96.0))),
+                (Elem::Empty, c.at(r(20.0, 56.0, 360.0, 96.0))),
             ],
             (Phase::Closed | Phase::Hover, None) => Vec::new(),
             _ => vec![(Elem::Body, c.shape.rect)],
@@ -908,7 +896,10 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
     };
     match c.phase {
         Phase::Closed => vec![
-            (Elem::Cover, c.at(panel::closed_cover(c.shape.rect.h))),
+            (
+                Elem::Cover,
+                c.at(panel::closed_cover(c.shape.rect.w, c.shape.rect.h)),
+            ),
             (
                 Elem::Title,
                 c.at(panel::closed_title(c.shape.rect.w, c.shape.rect.h)),
@@ -919,7 +910,10 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
             ),
         ],
         Phase::Hover => vec![
-            (Elem::Cover, c.at(panel::hover_cover(c.shape.rect.h))),
+            (
+                Elem::Cover,
+                c.at(panel::hover_cover(c.shape.rect.w, c.shape.rect.h)),
+            ),
             (
                 Elem::Title,
                 c.at(panel::hover_title(c.shape.rect.w, c.shape.rect.h)),
@@ -940,7 +934,7 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
                 v.push((Elem::Next, at(panel::next())));
                 v.push((Elem::LyricsBtn, at(panel::lyrics())));
             };
-            let progress = |dy: f32| c.at(r(20.0, 128.0 + dy, 380.0, 28.0));
+            let progress = |dy: f32| c.at(r(20.0, 128.0 + dy, 360.0, 28.0));
             match c.lyrics.map(|l| l.layout) {
                 None => {
                     v.push((Elem::Cover, c.at(panel::cover())));
@@ -969,11 +963,11 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
                         }
                         L::Status => {
                             v.push((Elem::Wave, c.at(panel::lyr_wave(false))));
-                            v.push((Elem::Status, c.at(r(20.0, 108.0, 380.0, 86.0))));
+                            v.push((Elem::Status, c.at(r(20.0, 108.0, 360.0, 86.0))));
                             controls(&mut v, 42.0);
                         }
                         L::Error => {
-                            v.push((Elem::Status, c.at(r(20.0, 108.0, 380.0, 142.0))));
+                            v.push((Elem::Status, c.at(r(20.0, 108.0, 360.0, 142.0))));
                         }
                     }
                 }
@@ -1090,23 +1084,17 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     let Some((v, m)) = c.media() else {
         return (None, None);
     };
-    let accent = wave_color(c.look, v);
+    // Tasarım v2: dalga birincil yazı renginde (albüm rengi zemindedir).
+    let accent = c.c(tokens::color::TEXT_PRIMARY);
     let wave = |b: RectDip| WaveSpec {
         rect: c.at(b),
         color: accent,
         live: v.live && c.wave_live,
     };
-    // Yeni tasarım: hapta dalga %30, açık panelde %50 opak (Figma `218:5497`, `218:6185`).
-    let soft = |a: f32| {
-        move |b: RectDip| WaveSpec {
-            color: Color::rgba(accent.r, accent.g, accent.b, accent.a * a),
-            ..wave(b)
-        }
-    };
     let (w, h) = (c.shape.rect.w, c.shape.rect.h);
     match c.phase {
-        Phase::Closed => (Some(soft(0.3)(panel::closed_wave(w, h))), None),
-        Phase::Hover => (Some(soft(0.3)(panel::hover_wave(w, h))), None),
+        Phase::Closed => (Some(wave(panel::closed_wave(w, h))), None),
+        Phase::Hover => (Some(wave(panel::hover_wave(w, h))), None),
         Phase::Open => {
             use panel::LyricsLayout as L;
             let (wave_rect, dy) = match c.lyrics.map(|l| l.layout) {
@@ -1226,6 +1214,30 @@ fn rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
 
 /// X-01 parıltısının rengi: kapaktan baskın renk, yalnızca çalarken; opaklık
 /// `fx/glow-strength`.
+/// Tasarım v2 (X-01): medya varken gövde albüm renginin tonudur. Koyu tonda açıklık 0,13,
+/// açık tonda 0,93 (doygunluk ≤ 0,6); saydamlık temanın `color/album-tint` değerinden.
+/// Renk yoksa, ayar kapalıysa ya da Yüksek Kontrast'ta yok.
+pub(crate) fn album_tint(look: Look, v: Option<&ViewState>, enabled: bool) -> Option<Color> {
+    let v = v?;
+    v.media()?;
+    let [r, g, b, _] = v.accent?;
+    if !enabled || look.theme == ng_theme::Theme::YuksekKontrast {
+        return None;
+    }
+    let (h, s, _) = hsl(r, g, b);
+    let l = if look.tone == ng_theme::Tone::Acik {
+        TINT_LIGHTNESS_LIGHT
+    } else {
+        TINT_LIGHTNESS
+    };
+    let (r, g, b) = rgb(h, s.min(TINT_MAX_SATURATION), l);
+    Some(Color::rgba(r, g, b, tokens::color::ALBUM_TINT.at(look).a))
+}
+
+const TINT_MAX_SATURATION: f32 = 0.6;
+const TINT_LIGHTNESS: f32 = 0.13;
+const TINT_LIGHTNESS_LIGHT: f32 = 0.93;
+
 pub(crate) fn glow(look: Look, v: Option<&ViewState>, enabled: bool) -> Option<Color> {
     let v = v?;
     let [r, g, b, _] = v.accent?;
@@ -1387,7 +1399,12 @@ mod tests {
 
     #[test]
     fn glow_only_while_playing_and_enabled() {
-        let look = Look::default();
+        // Liquid Glass'ta v2'de parıltı yok (gücü 0); Material You'da var.
+        let look = Look {
+            theme: ng_theme::Theme::MaterialYou,
+            ..Look::default()
+        };
+        assert!(glow(Look::default(), Some(&media(true, 1)), true).is_none());
         assert!(glow(look, Some(&media(true, 1)), true).is_some());
         assert!(
             glow(look, Some(&media(false, 1)), true).is_none(),
@@ -1409,5 +1426,30 @@ mod tests {
             ..look
         };
         assert!(glow(hc, Some(&media(true, 1)), true).is_none());
+    }
+
+    #[test]
+    fn album_tint_is_dark_and_optional() {
+        let look = Look::default();
+        let t = album_tint(look, Some(&media(false, 1)), true).expect("renk");
+        let (_, s, l) = hsl(t.r, t.g, t.b);
+        assert!((l - TINT_LIGHTNESS).abs() < 1e-3 && s <= TINT_MAX_SATURATION + 1e-3);
+        assert!(
+            album_tint(look, Some(&media(true, 1)), false).is_none(),
+            "ayar kapalı"
+        );
+        let hc = Look {
+            theme: ng_theme::Theme::YuksekKontrast,
+            ..look
+        };
+        assert!(album_tint(hc, Some(&media(true, 1)), true).is_none());
+        assert!(album_tint(look, None, true).is_none());
+        // Açık tonda pastel.
+        let light = Look {
+            tone: ng_theme::Tone::Acik,
+            ..look
+        };
+        let t = album_tint(light, Some(&media(false, 1)), true).expect("renk");
+        assert!((hsl(t.r, t.g, t.b).2 - TINT_LIGHTNESS_LIGHT).abs() < 1e-3);
     }
 }

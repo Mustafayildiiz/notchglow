@@ -190,12 +190,12 @@ mod tests {
     #[test]
     fn window_is_centered_and_fits_open_shape() {
         let l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.bounds.width(), (420.0 + 16.0) as i32);
-        assert_eq!(l.bounds.left, (1920 - 436) / 2);
+        assert_eq!(l.bounds.width(), (400.0 + 16.0) as i32);
+        assert_eq!(l.bounds.left, (1920 - 416) / 2);
         let open = l.shape(Phase::Open);
         assert!(open.rect.right() <= l.win_w && open.rect.bottom() <= l.win_h);
-        // Yüzen ada üstten 16 DIP boşluklu (yeni tasarım ×1,6); notch üste yapışık.
-        assert_eq!(open.rect.y, 16.0);
+        // Yüzen ada üstten 8 DIP boşluklu (tasarım v2); notch üste yapışık.
+        assert_eq!(open.rect.y, 8.0);
         assert_eq!(
             Layout::new(look(Shape::Notch), &mon(0, 96))
                 .shape(Phase::Open)
@@ -212,11 +212,11 @@ mod tests {
             let r = l.shape(p).rect;
             (r.w, r.h)
         };
-        // Yeni tasarım `216:2` ×1,6 (docs/tasarim/arayuz.md).
-        assert_eq!(s(Phase::Closed), (224.0, 42.0));
-        assert_eq!(s(Phase::Hover), (237.0, 45.0));
-        assert_eq!(s(Phase::Short), (260.0, 40.0));
-        assert_eq!(s(Phase::Open), (420.0, 168.0));
+        // Tasarım v2 (`231:2`, docs/tasarim/arayuz.md).
+        assert_eq!(s(Phase::Closed), (220.0, 36.0));
+        assert_eq!(s(Phase::Hover), (236.0, 40.0));
+        assert_eq!(s(Phase::Short), (240.0, 40.0));
+        assert_eq!(s(Phase::Open), (400.0, 168.0));
         // Hepsi yatayda ortalı.
         for p in [Phase::Closed, Phase::Hover, Phase::Short, Phase::Open] {
             let r = l.shape(p).rect;
@@ -230,15 +230,15 @@ mod tests {
         l.set_short_content(320.0);
         assert_eq!(l.shape(Phase::Short).rect.w, 320.0);
         l.set_short_content(10.0);
-        assert_eq!(l.shape(Phase::Short).rect.w, 260.0);
+        assert_eq!(l.shape(Phase::Short).rect.w, 240.0);
         l.set_short_content(9999.0);
-        assert_eq!(l.shape(Phase::Short).rect.w, 420.0);
+        assert_eq!(l.shape(Phase::Short).rect.w, 400.0);
     }
 
     #[test]
     fn open_height_follows_content_and_window_fits_largest() {
         let mut l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.win_h, 16.0 + 368.0 + OPEN_MARGIN);
+        assert_eq!(l.win_h, 8.0 + 368.0 + OPEN_MARGIN);
         l.set_open_height(224.0);
         assert_eq!(l.shape(Phase::Open).rect.h, 224.0);
         l.set_open_height(368.0);
@@ -254,7 +254,7 @@ mod tests {
     fn second_monitor_and_dpi() {
         let l = Layout::new(look(Shape::YuzenAda), &mon(1920, 144));
         assert_eq!(l.scale, 1.5);
-        assert_eq!(l.bounds.width(), (436.0f32 * 1.5).round() as i32);
+        assert_eq!(l.bounds.width(), (416.0f32 * 1.5).round() as i32);
         let center = (l.bounds.left + l.bounds.right) / 2;
         assert!((center - (1920 + 2880 / 2)).abs() <= 1);
     }
