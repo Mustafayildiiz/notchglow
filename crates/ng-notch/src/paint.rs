@@ -176,6 +176,11 @@ fn rounded(r: RectDip, radius: f32) -> ShapeDip {
     }
 }
 
+/// Kapalı hapın saati ("SS:DD", yerel). Dakika başında yeniden çizilir (runtime).
+fn clock_text() -> String {
+    ng_platform::clock::now().hm()
+}
+
 /// Kapağın köşe oranı (v2: 22'lik kapakta 5, 56'lıkta 12).
 const COVER_RADIUS: f32 = 0.22;
 
@@ -208,7 +213,12 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 (panel::hover_cover(w, h), panel::hover_title(w, h))
             };
             cover(p, c, c.at(b));
-            let title = if v.primary.is_empty() {
+            // Kapalıda ortada saat, hover'da şarkı adı (Figma v2 `231:2`).
+            let clock;
+            let title = if c.phase == Phase::Closed {
+                clock = clock_text();
+                &clock
+            } else if v.primary.is_empty() {
                 &c.texts.unknown_title
             } else {
                 &v.primary
@@ -234,6 +244,19 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         (Phase::Open, None) if c.content.is_none() => {
             tabs(p, c);
             empty(p, c);
+        }
+        // Boşta: ortada saat (Figma 02 "Boşta — Saat").
+        (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
+            p.text(
+                &clock_text(),
+                c.shape.rect,
+                style(
+                    tokens::r#type::TYPE_13,
+                    600,
+                    c.c(tokens::color::TEXT_PRIMARY),
+                    Align::Center,
+                ),
+            );
         }
         (Phase::Closed | Phase::Hover, None) => {}
         (_, _) => generic(p, c),
@@ -891,6 +914,9 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
                 (Elem::Tabs, c.at(tabs_rect())),
                 (Elem::Empty, c.at(r(20.0, 56.0, 360.0, 96.0))),
             ],
+            (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
+                vec![(Elem::Title, c.shape.rect)]
+            }
             (Phase::Closed | Phase::Hover, None) => Vec::new(),
             _ => vec![(Elem::Body, c.shape.rect)],
         };

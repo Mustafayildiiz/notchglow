@@ -18,6 +18,7 @@
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
 pub mod app_icon;
+pub mod clock;
 pub mod com;
 pub mod dpi;
 pub mod event_loop;

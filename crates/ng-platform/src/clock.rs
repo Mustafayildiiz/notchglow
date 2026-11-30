@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+//! Yerel saat (kapalı notch'taki saat; tasarım v2, docs/tasarim/arayuz.md).
+//!
+//! Saat dilimi ve yaz saati Windows'tan gelir (`GetLocalTime`); ek crate yok.
+
+use std::time::Duration;
+
+use windows::Win32::System::SystemInformation::GetLocalTime;
+
+/// Yerel saatin bir anı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub millis: u16,
+}
+
+impl LocalTime {
+    /// "SS:DD" (24 saat).
+    pub fn hm(self) -> String {
+        format!("{:02}:{:02}", self.hour, self.minute)
+    }
+
+    /// Bir sonraki dakika başına kalan süre (en az 1 ms).
+    pub fn until_next_minute(self) -> Duration {
+        let elapsed = u64::from(self.second) * 1000 + u64::from(self.millis);
+        Duration::from_millis(60_000u64.saturating_sub(elapsed).max(1))
+    }
+}
+
+/// Şimdiki yerel saat.
+pub fn now() -> LocalTime {
+    // SAFETY: Belgelenmiş, yan etkisiz çağrı; dönen yapı yereldir.
+    let t = unsafe { GetLocalTime() };
+    LocalTime {
+        hour: t.wHour as u8,
+        minute: t.wMinute as u8,
+        second: t.wSecond as u8,
+        millis: t.wMilliseconds,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_and_counts_to_next_minute() {
+        let t = LocalTime {
+            hour: 9,
+            minute: 5,
+            second: 59,
+            millis: 500,
+        };
+        assert_eq!(t.hm(), "09:05");
+        assert_eq!(t.until_next_minute(), Duration::from_millis(500));
+        let n = now();
+        assert!(n.hour < 24 && n.minute < 60 && n.second < 61);
+    }
+}

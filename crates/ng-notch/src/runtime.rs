@@ -43,6 +43,9 @@ pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 /// Açık panelde süre etiketi bu aralıkla yenilenir (yalnızca açıkken ve çalarken; NF-04).
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
+/// Dakika zamanlayıcısı dakika başından biraz sonra çalsın (erken çalıp eski dakikayı
+/// çizmesin).
+const MINUTE_SLACK: Duration = Duration::from_millis(40);
 /// Ses dalgası kapalı ve hover'da bu kadar oynar, sonra durgun kalır. Sürekli animasyon
 /// DWM'e tek çekirdeğin ~%17'si kadar yük getiriyordu (ölçüm ve kullanıcı kararı
 /// 2026-11-29; `docs/olcumler.md` "DWM yükü"). Açık panelde sürekli oynar.
@@ -75,10 +78,12 @@ enum ViewTimer {
     Wave,
     /// Söz görünümünde sonraki satırın zamanı geldi (M-06).
     Lyric,
+    /// Kapalı hapın saati: dakika başı (tasarım v2).
+    Minute,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 9] = [
+    const ALL: [ViewTimer; 10] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -88,6 +93,7 @@ impl ViewTimer {
         ViewTimer::Clock,
         ViewTimer::Wave,
         ViewTimer::Lyric,
+        ViewTimer::Minute,
     ];
 
     const fn code(self) -> u32 {
@@ -101,6 +107,7 @@ impl ViewTimer {
             ViewTimer::Clock => 6,
             ViewTimer::Wave => 7,
             ViewTimer::Lyric => 8,
+            ViewTimer::Minute => 9,
         }
     }
 
@@ -487,6 +494,7 @@ impl Notch {
     fn animate(&mut self, i: usize, to: Phase, spring: SpringKind) {
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(ViewTimer::Clock.id(i));
+        self.timers.stop(ViewTimer::Minute.id(i));
         self.timers.stop(ViewTimer::Lyric.id(i));
         let style = self.style();
         let content = self.content_for(i);
@@ -582,6 +590,18 @@ impl Notch {
             self.timers.start(ViewTimer::Clock.id(i), CLOCK_TICK);
         } else {
             self.timers.stop(ViewTimer::Clock.id(i));
+        }
+        // Kapalı/hover hapta saat: yalnızca görünürken, dakika başında (polling yok).
+        let v = &self.views[i];
+        let pill = v.shown
+            && !v.hiding
+            && !v.animating
+            && matches!(v.machine.phase(), Phase::Closed | Phase::Hover);
+        if pill {
+            let wait = ng_platform::clock::now().until_next_minute() + MINUTE_SLACK;
+            self.timers.start(ViewTimer::Minute.id(i), wait);
+        } else {
+            self.timers.stop(ViewTimer::Minute.id(i));
         }
     }
 
@@ -1093,6 +1113,10 @@ impl Notch {
             ViewTimer::Lyric => {
                 self.redraw(i);
                 self.update_lyric_timer(i);
+            }
+            ViewTimer::Minute => {
+                self.redraw(i);
+                self.update_clock(i);
             }
             ViewTimer::Hide => {
                 if self.views[i].hiding {

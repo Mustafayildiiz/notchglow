@@ -48,6 +48,8 @@ const SHADOW_RADIUS: f32 = 24.0;
 const SHADOW_OFFSET_Y: f32 = 8.0;
 /// Efekt penceresinin notch penceresine göre payı (DIP; ADR 0010).
 pub(crate) const EFFECT_PAD: f32 = 40.0;
+/// Notch kulaklarının yarıçapı (DIP; Figma v2 `231:2`).
+const EAR_RADIUS: f32 = 8.0;
 /// Gölge yerleşince bu sürede belirir.
 const SHADOW_IN: f64 = 0.14;
 /// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
@@ -590,7 +592,13 @@ impl View {
         g.surface.set_clip(shape)?;
         g.surface.set_opacity(1.0)?;
         let glow = paint::glow(look, content, style.glow);
-        paint_effects(&mut g.effects, look, shape, glow)?;
+        // Tasarım v2: üst kenara yapışık notch'un iki yanında iç bükey kulaklar; gövde
+        // rengiyle (medya çalarken albüm tonu). Gölgeyle birlikte yerleşince belirir.
+        let ears = (shape.rect.y <= 0.5 && shape.radii.top <= 0.5).then(|| {
+            paint::album_tint(look, content, style.glow)
+                .unwrap_or_else(|| tokens::color::SURFACE.at(look))
+        });
+        paint_effects(&mut g.effects, look, shape, glow, ears)?;
         g.effects.fade_in(0.0, SHADOW_IN)?;
         if let Some(b) = &self.backdrop {
             b.set_shape(shape)?;
@@ -704,10 +712,16 @@ fn paint_effects(
     look: Look,
     shape: ShapeDip,
     glow: Option<Color>,
+    ears: Option<Color>,
 ) -> ng_render::Result<()> {
     let on = tokens::fx::SHADOW.at(look);
     let color = tokens::color::SHADOW.at(look);
     effects.draw(|p| {
+        if let Some(c) = ears {
+            let mut b = shape.rect;
+            b.x += EFFECT_PAD;
+            p.notch_ears(b, EAR_RADIUS, c);
+        }
         if !on && glow.is_none() {
             return;
         }

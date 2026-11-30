@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
     D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_PROPERTY_TYPE_FLOAT,
     D2D1_PROPERTY_TYPE_VECTOR4, D2D1_ROUNDED_RECT, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, ID2D1DeviceContext, ID2D1Effect,
-    ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
+    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+    ID2D1DeviceContext, ID2D1Effect, ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
@@ -409,6 +410,55 @@ impl Painter<'_> {
         self.fill_raw(s, Color::rgba(0.0, 0.0, 0.0, 0.0));
         // SAFETY: Varsayılan karışım kipine dönüş.
         unsafe { self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER) };
+    }
+
+    /// Notch'un üst kenara bağlandığı iç bükey "kulaklar" (tasarım v2): gövdenin sol ve sağ
+    /// üst köşesinin dışında, `r` boyunda kare eksi çeyrek daire. Gövde ekranın üst
+    /// kenarına yapışık olmalıdır (`body.y` üst kenar).
+    pub fn notch_ears(&mut self, body: RectDip, r: f32, c: Color) {
+        if self.err.is_some() || c.a <= 0.0 || r <= 0.0 {
+            return;
+        }
+        let (l, rt, t) = (body.x, body.right(), body.y);
+        let arc = |x: f32, y: f32, dir| D2D1_ARC_SEGMENT {
+            point: v(x, y),
+            size: D2D_SIZE_F {
+                width: r,
+                height: r,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: dir,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        };
+        self.set_color(c);
+        let brush: ID2D1Brush = self.brush.clone().into();
+        // SAFETY: Geometriler bu fabrikadan oluşturulur, sink'ler kapatılır; BeginDraw/
+        // EndDraw arasında çizilir.
+        let res = unsafe {
+            (|| -> Result<(), RenderError> {
+                for left in [true, false] {
+                    let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
+                    let sink = g.Open().map_err(e("d2d_path_open"))?;
+                    if left {
+                        // Kare [l-r, l] × [t, t+r] eksi (l-r, t+r) merkezli daire.
+                        sink.BeginFigure(v(l - r, t), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLine(v(l, t));
+                        sink.AddLine(v(l, t + r));
+                        sink.AddArc(&arc(l - r, t, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE));
+                    } else {
+                        sink.BeginFigure(v(rt + r, t), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLine(v(rt, t));
+                        sink.AddLine(v(rt, t + r));
+                        sink.AddArc(&arc(rt + r, t, D2D1_SWEEP_DIRECTION_CLOCKWISE));
+                    }
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close().map_err(e("d2d_path_close"))?;
+                    self.ctx.FillGeometry(&g, &brush, None);
+                }
+                Ok(())
+            })()
+        };
+        self.record(res);
     }
 
     /// Dış gölge (Figma DROP_SHADOW): `radius` Figma bulanıklık yarıçapıdır (σ = r/2),
