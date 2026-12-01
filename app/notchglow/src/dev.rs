@@ -13,6 +13,8 @@
 //! - `--fake-lyrics [synced|plain|loading|notfound|instrumental|error]`: LRCLIB yerine
 //!   Figma'daki örnek söz satırları ya da durumu (ağa çıkılmaz; `--fake-media` ile)
 //! - `--lyrics`: açık panel söz görünümüyle başlasın
+//! - `--float`: süzülen söz penceresi açık başlasın (görsel karşılaştırma; konum
+//!   `state.toml`'a yazılmaz)
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,6 +55,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--no-glass" => o.no_glass = true,
             "--fake-media" => fake_media = true,
             "--lyrics" => o.lyrics = true,
+            "--float" => o.float = true,
             "--fake-lyrics" => {
                 let kind = args.next_if(|v| !v.starts_with("--"));
                 fake_lyrics = Some(fake_lyrics_state(kind.as_deref().unwrap_or("synced")));

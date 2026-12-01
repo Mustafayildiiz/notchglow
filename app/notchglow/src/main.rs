@@ -104,6 +104,7 @@ fn main() {
         Notch::new(
             &cfg.notch,
             &cfg.media,
+            &cfg.lyrics,
             Texts::from_i18n(&i18n),
             bus.sender(),
             &event_loop,

@@ -93,8 +93,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
 | N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi) |
 | N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
-| M-07 | O | 1 | planlandı | dilim 7; önce Figma 89:29795 v2'ye uyarlanacak |
-| M-08 | O | 1 | planlandı |  |
+| M-07 | O | 1 | yapıldı (kullanıcı denemesi bekliyor) | süzülen pencere: `ng_platform::window::PopupWindow::new_float` (her zaman üstte, etkinleşmez, başlıktan taşınır, sağ alttan boyutlanır, en az 300×200), `ng_notch::float` (yerleşim, çizim, isabet; 3 test), `runtime/float_rt.rs` (Pencereye al / Notch'a geri dön / Kapat, sözler pencere açıkken istenir, satır zamanlayıcısı); konum `state.toml`; Figma v2 `89:29795` ile 5 tema × 2 ton karşılaştırıldı |
+| M-08 | O | 1 | yapıldı | `[lyrics] open_in` = notch / window / last; "last" `state.toml` `lyrics_last` (`ng_core::state`); ayar penceresi Faz 2 |
 | T-08 | Z | 5 | planlandı |  |
 | T-09 | O | 5 | planlandı |  |
 | T-10 | Z | 5 | planlandı |  |

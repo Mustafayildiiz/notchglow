@@ -73,6 +73,8 @@ struct Drawn {
 pub(crate) enum Src {
     Notch,
     Strip,
+    /// Süzülen söz penceresi (M-07).
+    Float,
 }
 
 pub(crate) type Inbox = Rc<RefCell<VecDeque<(u32, Src, WindowMsg)>>>;

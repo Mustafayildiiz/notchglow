@@ -35,7 +35,10 @@ use crate::placement;
 use crate::priority::Selector;
 use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
+
+mod float_rt;
 use crate::visibility::{self, Env, Show};
+use float_rt::{FLOAT_ID, FloatView};
 
 /// Working set kırpma gecikmesi (ADR 0004).
 pub const TRIM_DELAY: Duration = Duration::from_secs(2);
@@ -62,6 +65,8 @@ const PLAIN_ROWS: usize = 5;
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
 const REBUILD_TIMER: u32 = APP_TIMER_BASE + 3;
+/// Süzülen söz penceresinin satır ve süre etiketi zamanlayıcısı (M-07).
+const FLOAT_TIMER: u32 = APP_TIMER_BASE + 4;
 /// Görünüm zamanlayıcıları: taban + görünüm sırası × 16 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
@@ -141,6 +146,8 @@ pub struct DevOptions {
     pub rebuilds: u32,
     /// Açık panel söz görünümüyle başlasın (görsel karşılaştırma).
     pub lyrics: bool,
+    /// Süzülen söz penceresi açık başlasın; `state.toml` okunmaz ve yazılmaz.
+    pub float: bool,
 }
 
 pub struct Notch {
@@ -180,7 +187,13 @@ pub struct Notch {
     active: Option<RectPx>,
     next_view_id: u32,
     dev: DevOptions,
-    // Bırakma sırası: görünümler (pencereler, yüzeyler, cam) → GPU → kompozitör.
+    /// `[lyrics]` ayarları (M-08) ve uygulamanın hatırladıkları (`state.toml`).
+    lyrics_cfg: config::Lyrics,
+    app_state: ng_core::state::AppState,
+    state_path: Option<std::path::PathBuf>,
+    // Bırakma sırası: süzülen pencere ve görünümler (pencereler, yüzeyler, cam) → GPU →
+    // kompozitör.
+    float: Option<FloatView>,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
     _appbar: Option<AppBar>,
@@ -192,6 +205,7 @@ impl Notch {
     pub fn new(
         cfg: &config::Notch,
         media: &config::Media,
+        lyrics: &config::Lyrics,
         texts: Texts,
         events: EventSender,
         lp: &EventLoop,
@@ -250,6 +264,13 @@ impl Notch {
             active: None,
             next_view_id: 0,
             dev,
+            lyrics_cfg: lyrics.clone(),
+            app_state: ng_core::state::path()
+                .filter(|_| !dev.float)
+                .map(|p| ng_core::state::load(&p))
+                .unwrap_or_default(),
+            state_path: ng_core::state::path().filter(|_| !dev.float),
+            float: None,
             views: Vec::new(),
             gpu: Some(gpu),
             _appbar: AppBar::register(lp),
@@ -272,6 +293,9 @@ impl Notch {
         }
         if dev.rebuilds > 0 {
             n.timers.start(REBUILD_TIMER, Duration::from_millis(400));
+        }
+        if dev.float {
+            n.open_float();
         }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
@@ -639,14 +663,17 @@ impl Notch {
     /// Sözler ekranda mı değiştiyse söz modülüne bildirir (ADR 0013: istek yalnızca
     /// sözler ekrandayken gider).
     fn sync_want(&mut self) {
-        let want = self.lyrics_view
-            && (0..self.views.len()).any(|i| {
-                let v = &self.views[i];
-                v.shown
-                    && !v.hiding
-                    && v.machine.phase() == Phase::Open
-                    && self.pane(self.content_for(i).as_ref()).is_some()
-            });
+        // Süzülen pencere açıkken ve medya varken sözler istenir (ADR 0013).
+        let float = self.float_open() && self.selector.get(MEDIA).is_some();
+        let want = float
+            || self.lyrics_view
+                && (0..self.views.len()).any(|i| {
+                    let v = &self.views[i];
+                    v.shown
+                        && !v.hiding
+                        && v.machine.phase() == Phase::Open
+                        && self.pane(self.content_for(i).as_ref()).is_some()
+                });
         if want != self.lyrics_want {
             self.lyrics_want = want;
             self.lyrics_command(LyricsCommand::Want(want));
@@ -787,9 +814,18 @@ impl Notch {
             // Söz görünümünde medya sekmesi medya görünümüne döner.
             Hit::Tab(0) if lyrics_on => self.set_lyrics_view(i, false),
             Hit::Tab(_) => {}
+            // M-08: varsayılan yer pencereyse sözler süzülen pencerede açılır.
+            Hit::Lyrics if !lyrics_on && self.lyrics_go_window() => {
+                self.open_float();
+                self.close_panels();
+            }
             Hit::Lyrics => self.set_lyrics_view(i, !lyrics_on),
-            // Süzülen pencere (M-07) dilim 7'de.
-            Hit::PopOut => {}
+            // M-07: "Pencereye al": pencere açılır, notch kapanır.
+            Hit::PopOut => {
+                self.lyrics_view = false;
+                self.open_float();
+                self.close_panels();
+            }
             Hit::Retry => self.lyrics_command(LyricsCommand::Retry),
             Hit::Progress(r) => {
                 if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
@@ -993,6 +1029,10 @@ impl Notch {
         let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut rebuild = false;
         for (id, src, m) in msgs {
+            if id == FLOAT_ID && src == Src::Float {
+                self.float_msg(m);
+                continue;
+            }
             let Some(i) = self.views.iter().position(|v| v.id == id) else {
                 continue;
             };
@@ -1051,6 +1091,10 @@ impl Notch {
     /// Notch'un zamanlayıcısıysa işler ve `true` döner.
     pub fn on_timer(&mut self, id: u32) -> bool {
         match id {
+            FLOAT_TIMER => {
+                self.float_tick();
+                return true;
+            }
             TRIM_TIMER => {
                 self.timers.stop(TRIM_TIMER);
                 if ng_platform::process::trim_working_set() {
@@ -1211,6 +1255,11 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
+                if *module == MEDIA && self.float_open() {
+                    self.redraw_float();
+                    self.schedule_float();
+                    self.sync_want();
+                }
                 if burst {
                     for i in 0..self.views.len() {
                         self.views[i].wave_burst = true;
@@ -1228,6 +1277,10 @@ impl Notch {
                 self.selector.withdraw(module);
                 self.repaint_settled();
                 self.sync_want();
+                if *module == MEDIA && self.float_open() {
+                    self.redraw_float();
+                    self.schedule_float();
+                }
             }
             Event::Lyrics { track, state } => {
                 let current = self
@@ -1239,6 +1292,10 @@ impl Notch {
                     self.lyrics = Some((*track, (**state).clone()));
                     if self.lyrics_view {
                         self.repaint_settled();
+                    }
+                    if self.float_open() {
+                        self.redraw_float();
+                        self.schedule_float();
                     }
                 }
             }
@@ -1297,6 +1354,7 @@ impl Notch {
         for v in &mut self.views {
             v.gfx = None;
         }
+        self.drop_float_gfx();
         self.gpu = None;
         let gpu = Gpu::new()?;
         for (i, v) in self.views.iter_mut().enumerate() {
@@ -1324,6 +1382,8 @@ impl Notch {
             self.update_clock(i);
             self.update_lyric_timer(i);
         }
+        self.rebuild_float_gfx();
+        self.schedule_float();
         self.sync_want();
         logging::info("notch", "gpu_rebuilt");
         Ok(())
@@ -1362,6 +1422,9 @@ impl Drop for Notch {
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(DEBUG_TIMER);
         self.timers.stop(REBUILD_TIMER);
+        self.timers.stop(FLOAT_TIMER);
+        // Pencere kapanırken konum saklanır.
+        self.close_float();
     }
 }
 

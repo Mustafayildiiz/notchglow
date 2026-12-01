@@ -38,6 +38,9 @@ pub struct Texts {
     pub lyrics_error_auto: (String, String),
     pub lyrics_error_manual: String,
     pub lyrics_retry: String,
+    /// Süzülen pencerede çalan yokken (M-07).
+    pub float_idle_title: String,
+    pub float_idle_body: String,
 }
 
 impl Texts {
@@ -61,6 +64,8 @@ impl Texts {
             lyrics_error_auto,
             lyrics_error_manual: i.t("lyrics-error-body-manual"),
             lyrics_retry: i.t("lyrics-retry"),
+            float_idle_title: i.t("lyrics-window-idle-title"),
+            float_idle_body: i.t("lyrics-window-idle-body"),
             empty_title: i.t("media-empty-title"),
             empty_body: i.t("media-empty-body"),
             active: i.t("media-session-active"),

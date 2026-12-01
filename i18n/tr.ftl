@@ -23,3 +23,5 @@ lyrics-error-title = Söz servisi yanıt vermedi
 lyrics-error-body = Müzik çalmaya devam ediyor. { $secs } sn sonra kendiliğinden yeniden denenecek.
 lyrics-error-body-manual = Müzik çalmaya devam ediyor.
 lyrics-retry = Tekrar dene
+lyrics-window-idle-title = Şu an çalan bir şey yok
+lyrics-window-idle-body = Müzik başlayınca sözler burada görünür

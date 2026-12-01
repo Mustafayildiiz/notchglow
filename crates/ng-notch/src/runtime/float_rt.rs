@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: MIT
+//! Süzülen söz penceresinin çalışma zamanı (M-07, M-08; dilim 7).
+//!
+//! Akış (Figma 09 akış 7): notch'ta "Pencereye al" → pencere açılır, notch kapanır;
+//! "Notch'a geri dön" → pencere kapanır, notch söz görünümünde açılır; "Kapat" →
+//! pencere kapanır. Konum, boyut ve sözlerin son açıldığı yer `state.toml`'da saklanır.
+//! Pencere açıkken sözler istenir (ADR 0013).
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use ng_core::state::{self, LyricsSpot};
+use ng_core::{ImageHandle, LyricsCommand, LyricsState, MediaCommand, TrackKey, logging};
+use ng_platform::geom::{RectPx, RegionShape};
+use ng_platform::monitor;
+use ng_platform::window::{PopupWindow, WindowMsg};
+use ng_render::{Image, Radii, RectDip, ShapeDip, Surface};
+
+use super::{MEDIA, Notch};
+use crate::float::{self, FHit, FloatCtx, FloatLayout};
+use crate::state::{Input, Phase};
+use crate::view::Src;
+
+/// Pencerenin gelen kutusundaki kimliği (görünüm kimlikleriyle çakışmaz).
+pub(super) const FLOAT_ID: u32 = u32::MAX;
+/// Söz satırı ve süre etiketi için en uzun bekleme.
+const FLOAT_TICK: Duration = Duration::from_secs(1);
+/// İlk açılışta pencerenin notch'un altındaki uzaklığı (DIP).
+const FIRST_TOP: f32 = 72.0;
+
+pub(super) struct FloatView {
+    // Bırakma sırası: önce yüzey (DComp hedefi), sonra pencere.
+    surface: Option<Surface>,
+    window: PopupWindow,
+    cover: Option<(ImageHandle, Image)>,
+    /// DIP → piksel; isabet işlevi de okur.
+    scale: Rc<Cell<f32>>,
+    dpi: u32,
+    size_px: (u32, u32),
+    hover: FHit,
+}
+
+impl FloatView {
+    fn layout(&self) -> FloatLayout {
+        let s = self.scale.get();
+        FloatLayout::new(self.size_px.0 as f32 / s, self.size_px.1 as f32 / s)
+    }
+}
+
+fn region(size_px: (u32, u32), scale: f32) -> RegionShape {
+    let r = (float::RADIUS * scale).round() as i32;
+    RegionShape {
+        rect: RectPx::new(0, 0, size_px.0 as i32, size_px.1 as i32),
+        radius_top: r,
+        radius_bottom: r,
+    }
+}
+
+fn clip(size_px: (u32, u32), scale: f32) -> ShapeDip {
+    ShapeDip {
+        rect: RectDip::new(0.0, 0.0, size_px.0 as f32 / scale, size_px.1 as f32 / scale),
+        radii: Radii::new(float::RADIUS, float::RADIUS),
+    }
+}
+
+/// Ekran dikdörtgeninin merkezindeki monitör (yoksa ana monitör).
+fn monitor_at(r: RectPx) -> Option<monitor::MonitorInfo> {
+    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    monitor::all()
+        .into_iter()
+        .find(|m| cx >= m.work.left && cx < m.work.right && cy >= m.work.top && cy < m.work.bottom)
+        .or_else(monitor::primary)
+}
+
+impl Notch {
+    pub(super) fn float_open(&self) -> bool {
+        self.float.is_some()
+    }
+
+    /// Sözler pencereye mi açılmalı (`[lyrics] open_in`, M-08).
+    pub(super) fn lyrics_go_window(&self) -> bool {
+        use ng_core::config::LyricsPlace;
+        match self.lyrics_cfg.open_in {
+            LyricsPlace::Notch => false,
+            LyricsPlace::Window => true,
+            LyricsPlace::Last => self.app_state.lyrics_last == LyricsSpot::Window,
+        }
+    }
+
+    fn save_state(&self) {
+        if let Some(p) = &self.state_path
+            && let Err(kind) = state::save(p, &self.app_state)
+        {
+            logging::warn("notch", kind);
+        }
+    }
+
+    /// Pencereyi açar (açıksa öne getirir). Notch'u kapatmak çağıranın işidir.
+    pub(super) fn open_float(&mut self) {
+        if let Some(f) = &self.float {
+            let _ = f.window.reassert_topmost();
+            return;
+        }
+        let Some(gpu) = self.gpu.clone() else {
+            return;
+        };
+        // Kayıtlı konum görünür bir monitöre düşüyorsa o, yoksa notch'un altında ortalı.
+        let saved = self
+            .app_state
+            .lyrics_window
+            .map(|[l, t, r, b]| RectPx::new(l, t, r, b))
+            .filter(|r| r.width() > 0 && r.height() > 0)
+            .filter(|r| {
+                monitor::all().iter().any(|m| {
+                    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    cx >= m.work.left && cx < m.work.right && cy >= m.work.top && cy < m.work.bottom
+                })
+            });
+        let base = self
+            .views
+            .first()
+            .map(|v| v.monitor)
+            .or_else(monitor::primary);
+        let Some(base) = base else { return };
+        let bounds = saved.unwrap_or_else(|| {
+            let s = base.scale();
+            let (w, h) = (
+                (float::DEFAULT_SIZE.0 * s).round() as i32,
+                (float::DEFAULT_SIZE.1 * s).round() as i32,
+            );
+            let x = base.rect.left + (base.rect.width() - w) / 2;
+            let y = base.rect.top + (FIRST_TOP * s).round() as i32;
+            RectPx::new(x, y, x + w, y + h)
+        });
+        let mon = monitor_at(bounds).unwrap_or(base);
+        let scale = Rc::new(Cell::new(mon.scale()));
+        let min_px = |s: f32| {
+            (
+                (float::MIN_SIZE.0 * s).round() as i32,
+                (float::MIN_SIZE.1 * s).round() as i32,
+            )
+        };
+        let sc = Rc::clone(&scale);
+        let nchit = Box::new(move |x: i32, y: i32, w: i32, h: i32| {
+            let s = sc.get().max(0.1);
+            FloatLayout::new(w as f32 / s, h as f32 / s).nchit(x as f32 / s, y as f32 / s)
+        });
+        let sink = Rc::clone(&self.inbox);
+        let waker = self.waker;
+        let handler = move |m: WindowMsg| {
+            sink.borrow_mut().push_back((FLOAT_ID, Src::Float, m));
+            ng_core::Waker::wake(&waker);
+        };
+        let window = match PopupWindow::new_float(
+            "NotchGlow.Lyrics",
+            bounds,
+            min_px(scale.get()),
+            nchit,
+            handler,
+        ) {
+            Ok(w) => w,
+            Err(_) => {
+                logging::warn("notch", "float_window_failed");
+                return;
+            }
+        };
+        let size_px = (bounds.width() as u32, bounds.height() as u32);
+        let surface = match Surface::new(&gpu, window.hwnd(), size_px, mon.dpi) {
+            Ok(s) => s,
+            Err(e) => {
+                logging::warn("notch", e.kind);
+                return;
+            }
+        };
+        let s = scale.get();
+        let _ = surface.set_clip(clip(size_px, s));
+        window.set_region(region(size_px, s));
+        self.float = Some(FloatView {
+            surface: Some(surface),
+            window,
+            cover: None,
+            scale,
+            dpi: mon.dpi,
+            size_px,
+            hover: FHit::None,
+        });
+        self.redraw_float();
+        if let Some(f) = &self.float {
+            f.window.show();
+            let _ = f.window.reassert_topmost();
+        }
+        self.app_state.lyrics_last = LyricsSpot::Window;
+        self.save_state();
+        logging::info("notch", "float_opened");
+        self.sync_want();
+        self.schedule_float();
+    }
+
+    /// Pencereyi kapatır; konum ve boyut saklanır.
+    pub(super) fn close_float(&mut self) {
+        let Some(f) = self.float.take() else { return };
+        let r = f.window.rect();
+        self.app_state.lyrics_window = Some([r.left, r.top, r.right, r.bottom]);
+        self.save_state();
+        drop(f);
+        self.timers.stop(super::FLOAT_TIMER);
+        self.commit();
+        self.sync_want();
+    }
+
+    /// Notch'ta açık paneli kapatır (pencereye alınınca).
+    pub(super) fn close_panels(&mut self) {
+        for i in 0..self.views.len() {
+            if self.views[i].machine.phase() == Phase::Open {
+                self.step(i, Input::Close);
+            }
+        }
+    }
+
+    /// Pencereyi kapatıp notch'u söz görünümünde açar.
+    fn back_to_notch(&mut self) {
+        self.close_float();
+        self.app_state.lyrics_last = LyricsSpot::Notch;
+        self.save_state();
+        self.lyrics_view = true;
+        self.lyrics_scroll = 0;
+        let i = self
+            .views
+            .iter()
+            .position(|v| v.shown && !v.machine.is_hidden())
+            .unwrap_or(0);
+        if i < self.views.len() {
+            self.step(i, Input::Open);
+        }
+        self.sync_want();
+    }
+
+    /// Çalan şarkının söz sonucu (başka şarkıya aitse yok sayılır).
+    fn float_lyrics(&self) -> Option<LyricsState> {
+        let view = &self.selector.get(MEDIA)?.view;
+        let key = TrackKey::of_view(view)?;
+        self.lyrics
+            .as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, s)| s.clone())
+    }
+
+    pub(super) fn redraw_float(&mut self) {
+        let content = self.selector.get(MEDIA).map(|p| p.view.clone());
+        let lyrics = self.float_lyrics();
+        let look = self.look;
+        let glow = self.glow_on;
+        let Some(f) = self.float.as_mut() else { return };
+        let layout = f.layout();
+        let hover = f.hover;
+        let Some(surface) = f.surface.as_mut() else {
+            return;
+        };
+        // Kapak GPU'ya yalnızca tampon değişince yüklenir (ADR 0008).
+        match content.as_ref().and_then(|c| c.image.as_ref()) {
+            Some(h) if f.cover.as_ref().is_none_or(|(k, _)| k != h) => {
+                f.cover = surface
+                    .upload_pixels(h.width, h.height, &h.pixels)
+                    .ok()
+                    .map(|img| (h.clone(), img));
+            }
+            Some(_) => {}
+            None => f.cover = None,
+        }
+        let ctx = FloatCtx {
+            look,
+            layout,
+            content: content.as_ref(),
+            lyrics: lyrics.as_ref(),
+            cover: f.cover.as_ref().map(|(_, i)| i),
+            texts: &self.texts,
+            hover,
+            tint: float::tint(look, content.as_ref(), glow),
+            now: Instant::now(),
+        };
+        let r = surface.draw(|p| float::paint(p, &ctx));
+        self.report(r);
+        self.commit();
+    }
+
+    /// Satır ve süre etiketi için bir sonraki çizim: çalarken en geç 1 s, senkron sözlerde
+    /// sonraki satırın zamanında (polling yok; yalnızca pencere açıkken).
+    pub(super) fn schedule_float(&mut self) {
+        let id = super::FLOAT_TIMER;
+        let Some(view) = self.selector.get(MEDIA).map(|p| p.view.clone()) else {
+            self.timers.stop(id);
+            return;
+        };
+        let playing = view.progress.is_some_and(|p| p.rate > 0.0);
+        if self.float.is_none() || !playing {
+            self.timers.stop(id);
+            return;
+        }
+        let mut wait = FLOAT_TICK;
+        if let (Some(LyricsState::Synced(lines)), Some(pr)) = (self.float_lyrics(), view.progress) {
+            let pos = pr.position_at(Instant::now());
+            if let Some(next) = lines.iter().map(|l| l.at).find(|&at| at > pos) {
+                wait = wait.min((next - pos).max(Duration::from_millis(20)));
+            }
+        }
+        self.timers.start(id, wait);
+    }
+
+    pub(super) fn float_tick(&mut self) {
+        self.redraw_float();
+        self.schedule_float();
+    }
+
+    pub(super) fn float_msg(&mut self, m: WindowMsg) {
+        let media = self
+            .selector
+            .get(MEDIA)
+            .is_some_and(|p| p.view.media().is_some());
+        let retry = matches!(self.float_lyrics(), Some(LyricsState::Failed { .. }));
+        let Some(f) = self.float.as_mut() else { return };
+        let s = f.scale.get().max(0.1);
+        match m {
+            WindowMsg::MouseMove { x, y } => {
+                let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
+                if hit != f.hover {
+                    f.hover = hit;
+                    self.redraw_float();
+                }
+            }
+            WindowMsg::MouseLeave => {
+                if f.hover != FHit::None {
+                    f.hover = FHit::None;
+                    self.redraw_float();
+                }
+            }
+            WindowMsg::LButtonDown { x, y } => {
+                let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
+                self.float_click(hit);
+            }
+            WindowMsg::Resized { w, h } if w > 0 && h > 0 => {
+                let size = (w as u32, h as u32);
+                if size != f.size_px {
+                    f.size_px = size;
+                    let dpi = f.dpi;
+                    if let Some(sf) = f.surface.as_mut() {
+                        let r = sf.resize(size, dpi);
+                        let _ = sf.set_clip(clip(size, s));
+                        f.window.set_region(region(size, s));
+                        self.report(r);
+                    }
+                    self.redraw_float();
+                }
+            }
+            WindowMsg::MoveSizeEnd => {
+                let r = f.window.rect();
+                self.app_state.lyrics_window = Some([r.left, r.top, r.right, r.bottom]);
+                self.save_state();
+            }
+            WindowMsg::DpiChanged { dpi, suggested } => {
+                let ns = dpi as f32 / 96.0;
+                f.scale.set(ns);
+                f.dpi = dpi;
+                f.window.set_min_size((
+                    (float::MIN_SIZE.0 * ns).round() as i32,
+                    (float::MIN_SIZE.1 * ns).round() as i32,
+                ));
+                let _ = f.window.set_bounds(suggested);
+            }
+            _ => {}
+        }
+    }
+
+    fn float_click(&mut self, hit: FHit) {
+        let content = self.selector.get(MEDIA).map(|p| p.view.clone());
+        let m = content.as_ref().and_then(|c| c.media().cloned());
+        match hit {
+            FHit::None => {}
+            FHit::Close => self.close_float(),
+            FHit::Back => self.back_to_notch(),
+            FHit::Retry => self.lyrics_command(LyricsCommand::Retry),
+            FHit::Prev if m.as_ref().is_some_and(|m| m.can_prev) => {
+                self.command(MediaCommand::Previous)
+            }
+            FHit::Toggle if m.as_ref().is_some_and(|m| m.can_toggle) => {
+                self.command(MediaCommand::TogglePlay)
+            }
+            FHit::Next if m.as_ref().is_some_and(|m| m.can_next) => {
+                self.command(MediaCommand::Next)
+            }
+            FHit::Progress(r) => {
+                let pr = content.as_ref().and_then(|c| c.progress);
+                if let (Some(p), true) = (pr, m.as_ref().is_some_and(|m| m.can_seek)) {
+                    self.command(MediaCommand::Seek(p.duration.mul_f32(r)));
+                }
+            }
+            FHit::Prev | FHit::Toggle | FHit::Next => {}
+        }
+    }
+
+    /// Cihaz kaybında GPU bırakılmadan önce yüzey bırakılır (DComp hedefi pencere başına
+    /// tektir).
+    pub(super) fn drop_float_gfx(&mut self) {
+        if let Some(f) = self.float.as_mut() {
+            f.surface = None;
+            f.cover = None;
+        }
+    }
+
+    /// Cihaz kaybından sonra yüzeyi yeniden kurar.
+    pub(super) fn rebuild_float_gfx(&mut self) {
+        let Some(gpu) = self.gpu.clone() else { return };
+        let Some(f) = self.float.as_mut() else { return };
+        f.surface = None;
+        f.cover = None;
+        match Surface::new(&gpu, f.window.hwnd(), f.size_px, f.dpi) {
+            Ok(sf) => {
+                let _ = sf.set_clip(clip(f.size_px, f.scale.get()));
+                f.surface = Some(sf);
+            }
+            Err(e) => logging::warn("notch", e.kind),
+        }
+        self.redraw_float();
+    }
+}

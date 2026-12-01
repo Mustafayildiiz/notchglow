@@ -70,6 +70,10 @@ pub enum Input {
     /// Görünürlük kararı notch'u gizledi (N-07, N-10).
     Hide,
     Show,
+    /// Paneli aç (süzülen pencereden "Notch'a geri dön", M-07).
+    Open,
+    /// Açık paneli kapat (sözler pencereye alındı, M-07).
+    Close,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +191,16 @@ impl Machine {
                 }
             }
             Input::Click | Input::Hotkey => {}
+            Input::Open => {
+                if self.phase != Phase::Open {
+                    self.open(&mut fx);
+                }
+            }
+            Input::Close => {
+                if self.phase == Phase::Open {
+                    self.close(&mut fx);
+                }
+            }
             Input::Pulse => {
                 if !self.triggers.auto_open {
                     return fx;
@@ -552,6 +566,18 @@ mod tests {
         assert!(m.step(Input::PointerEnter).is_empty());
         assert_eq!(m.step(Input::Show), [Effect::Visible(true)]);
         assert!(m.step(Input::Show).is_empty());
+    }
+
+    #[test]
+    fn open_and_close_inputs() {
+        let mut m = Machine::new(Triggers::ALL);
+        assert!(
+            animates(&m.step(Input::Close)).is_empty(),
+            "kapalıyken etkisiz"
+        );
+        assert_eq!(animates(&m.step(Input::Open)), [Phase::Open]);
+        assert!(animates(&m.step(Input::Open)).is_empty(), "açıkken etkisiz");
+        assert_eq!(animates(&m.step(Input::Close)), [Phase::Closed]);
     }
 
     #[test]
