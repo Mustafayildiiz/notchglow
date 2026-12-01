@@ -72,6 +72,14 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
   - Sözler 400×336: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
 - **v2 ana tasarımdaki açık medya/sözler** (`232:53`, `232:107`; kapak 56, sağda oynatıcı adı, seçicisiz) yalnızca biçim referansıdır; düzen olarak uygulanmadı. Düzen değişikliği istenirse önce Figma 04 güncellenir.
 
+### Süzülen söz penceresi (M-07, v2 2026-11-30)
+
+- Figma bileşeni `89:29795`; v2 sayfasında "Süzülen söz penceresi — v2 (5 tema × 2 ton)" bölümü (durum ekranları türetildi).
+- 380×296 varsayılan, en az 300×200, köşe 14; her zaman üstte, taşınır (başlık) ve sağ alttan boyutlanır; konum ve boyut hatırlanır.
+- Başlık: tutamaç, kapak 22, şarkı adı ve sanatçı, "Notch'a geri dön" ve "Kapat" (ikisi de arka plansız).
+- Gövde medya çalarken `color/album-tint`; satırlar (etkin büyük ve kalın), "Sözler: LRCLIB" ilerlemenin üstünde ortalı, ilerleme ve süreler, ortada önceki / oynat-duraklat / sonraki.
+- Durumlar: söz bulunamadı (başlık + kaynak yazısı, kontroller duruyor); çalan yok (şarkı bilgisi, ilerleme ve kontroller gizli, gövde temanın yüzey rengi, ortada "Şu an çalan bir şey yok").
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
