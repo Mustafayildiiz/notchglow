@@ -7,9 +7,11 @@
 //! ```text
 //! DesktopWindowTarget (topmost=false, DComp hedefinin altında)
 //! └─ ContainerVisual (geometrik clip: yuvarlak dikdörtgen)
-//!    ├─ SpriteVisual  ← HostBackdropBrush
-//!    └─ SpriteVisual  ← ton (color/surface)
+//!    └─ SpriteVisual  ← HostBackdropBrush
 //! ```
+//!
+//! Katman yalnızca bulanıklıktır: gövde rengi ve saydamlığı (`color/surface`,
+//! `color/album-tint`) DComp dolgusunda çizilir (ADR 0006 eki 1).
 //!
 //! Notch şeklinde üst köşeler düzdür; WinRT yuvarlak dikdörtgeni tek yarıçap aldığı için
 //! geometri pencerenin üst kenarının yukarısına taşırılır, üst köşeler pencere dışında
@@ -85,17 +87,6 @@ fn ui_color(c: Color) -> windows::UI::Color {
 }
 
 /// Clip geometrisi (piksel): ofset, boyut, yarıçap.
-/// Geometriyi her kenardan `inset` piksel içeri alır (kenar çizgisi Figma'daki gibi
-/// "INSIDE" hizalansın).
-fn inset_geometry(g: (Vector2, Vector2, f32), inset: f32) -> (Vector2, Vector2, f32) {
-    let (o, s, r) = g;
-    (
-        v2(o.X + inset, o.Y + inset),
-        v2((s.X - 2.0 * inset).max(0.0), (s.Y - 2.0 * inset).max(0.0)),
-        (r - inset).max(0.0),
-    )
-}
-
 fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
     let r = shape.rect;
     let radii = shape.radii.clamp_to(&r);
@@ -117,12 +108,12 @@ fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
 }
 
 /// Notch penceresinin WinRT katmanı (DComp içeriğinin altında, ADR 0006):
-/// - cam: HostBackdropBrush + ton, şekle kırpılmış (yalnızca cam temalarda)
+/// - cam: HostBackdropBrush, şekle kırpılmış (yalnızca cam temalarda)
 /// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`).
 ///   Geometri compositor'da şekille aynı yaydan canlanır; kenar her aşamada (büyürken,
-///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Gövde saydamsa (cam) çizgi
-///   Figma'daki gibi şeklin içindedir; gövde opaksa iç yarısı içeriğin altında kalacağı
-///   için kenara ortalanır ve görünen dış yarısı aynı kalınlıkta olsun diye kalınlaşır.
+///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizginin iç yarısı gövde
+///   dolgusunun altında kalır; kenara ortalanır ve görünen dış yarısı istenen kalınlıkta
+///   olsun diye iki kat kalın çizilir.
 pub struct Backdrop {
     comp: Compositor,
     _target: DesktopWindowTarget,
@@ -136,11 +127,8 @@ pub struct Backdrop {
     hair_brush: CompositionColorBrush,
     rim: CompositionSpriteShape,
     rim_brush: CompositionLinearGradientBrush,
-    tint: CompositionColorBrush,
     linear: CompositionEasingFunction,
     scale: f32,
-    /// Kenar geometrisinin içe alınması (piksel; opak gövdede 0).
-    edge_inset: std::cell::Cell<f32>,
 }
 
 impl Backdrop {
@@ -181,9 +169,6 @@ impl Backdrop {
         let geom = comp
             .CreateRoundedRectangleGeometry()
             .map_err(e("winrt_geometry"))?;
-        let tint = comp
-            .CreateColorBrushWithColor(ui_color(Color::rgba(0.0, 0.0, 0.0, 0.0)))
-            .map_err(e("winrt_tint"))?;
         let glass_root = if glass {
             let g = comp.CreateContainerVisual().map_err(e("winrt_visual"))?;
             w(g.SetSize(size))?;
@@ -197,12 +182,8 @@ impl Backdrop {
                 .CreateHostBackdropBrush()
                 .map_err(e("winrt_backdrop_brush"))?;
             w(backdrop.SetBrush(&brush))?;
-            let tint_visual = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
-            w(tint_visual.SetSize(size))?;
-            w(tint_visual.SetBrush(&tint))?;
             let children = g.Children().map_err(e("winrt_visual"))?;
             w(children.InsertAtTop(&backdrop))?;
-            w(children.InsertAtTop(&tint_visual))?;
             w(top.InsertAtTop(&g))?;
             Some(g)
         } else {
@@ -249,31 +230,20 @@ impl Backdrop {
             hair_brush,
             rim,
             rim_brush,
-            tint,
             linear,
             scale,
-            edge_inset: std::cell::Cell::new(0.0),
         })
     }
 
-    /// Kenar görünümü. `opaque`: gövde opak (çizginin iç yarısı içeriğin altında kalır;
-    /// görünen genişlik aynı kalsın diye çizgi iki kat kalın). `rim`: kenar ışığı
+    /// Kenar görünümü. `rim`: kenar ışığı
     /// duraklarıyla (konum 0–1 yukarıdan aşağı, renk) veya yok.
     pub fn set_edges(
         &self,
         hair: Color,
         hair_w: f32,
         rim: Option<(&[(f32, Color)], f32)>,
-        opaque: bool,
     ) -> Result<()> {
-        let k = if opaque { 2.0 } else { 1.0 } * self.scale;
-        // Saydam gövdede çizgiler içeride: kalın olanın yarısı kadar içe alınır.
-        let widest = rim.map_or(hair_w, |(_, rw)| rw.max(hair_w));
-        self.edge_inset.set(if opaque {
-            0.0
-        } else {
-            widest * self.scale / 2.0
-        });
+        let k = 2.0 * self.scale;
         let w = |r: windows::core::Result<()>| r.map_err(e("winrt_shape"));
         w(self.hair_brush.SetColor(ui_color(hair)))?;
         w(self.hair.SetStrokeThickness(hair_w * k))?;
@@ -292,11 +262,6 @@ impl Backdrop {
             }
             None => w(self.rim.SetStrokeThickness(0.0)),
         }
-    }
-
-    /// Ton rengi (V-06 "bulanıklık yoğunluğu" da ton/opaklık karışımıyla uygulanır).
-    pub fn set_tint(&self, c: Color) -> Result<()> {
-        self.tint.SetColor(ui_color(c)).map_err(e("winrt_tint"))
     }
 
     /// Cam görünürlüğü (saydamlık kapalıysa ton + gren yedeği; kenar kalır).
@@ -352,8 +317,8 @@ impl Backdrop {
     /// Sabit şekil (yerleşmiş durum).
     pub fn set_shape(&self, shape: ShapeDip) -> Result<()> {
         let full = geometry(shape, self.scale);
-        let edge = inset_geometry(full, self.edge_inset.get());
-        for (g, (o, sz, r)) in [(&self.geom, full), (&self.edge_geom, edge)] {
+        let (o, sz, r) = full;
+        for g in [&self.geom, &self.edge_geom] {
             for p in ["Offset", "Size", "CornerRadius"] {
                 let _ = g.StopAnimation(&HSTRING::from(p));
             }
@@ -401,14 +366,13 @@ impl Backdrop {
             Ok(a)
         };
         let sc = self.scale;
-        for (g, inset) in [(&self.geom, 0.0), (&self.edge_geom, self.edge_inset.get())] {
-            let at = |s: ShapeDip| inset_geometry(geometry(s, sc), inset);
-            let offset = mk(&|s| at(s).0)?;
-            let size = mk(&|s| at(s).1)?;
-            let radius = mk(&|s| {
-                let r = at(s).2;
-                v2(r, r)
-            })?;
+        let offset = mk(&|s| geometry(s, sc).0)?;
+        let size = mk(&|s| geometry(s, sc).1)?;
+        let radius = mk(&|s| {
+            let r = geometry(s, sc).2;
+            v2(r, r)
+        })?;
+        for g in [&self.geom, &self.edge_geom] {
             let start = |p: &str, a: &windows::UI::Composition::Vector2KeyFrameAnimation| {
                 g.StartAnimation(&HSTRING::from(p), a)
                     .map_err(e("winrt_anim"))

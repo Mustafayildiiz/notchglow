@@ -91,7 +91,7 @@ pub mod color {
     ///
     /// Tasarım v2 (X-01): medya çalarken gövde.
     pub const ALBUM_TINT: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.2078, 0.051, 0.149, 0.94), Color::rgba(0.9686, 0.8941, 0.9373, 0.8)], // Liquid Glass
+        [Color::rgba(0.2078, 0.051, 0.149, 0.72), Color::rgba(0.9686, 0.8941, 0.9373, 0.62)], // Liquid Glass
         [Color::rgba(0.2314, 0.1373, 0.251, 1.0), Color::rgba(0.9608, 0.8667, 0.9373, 1.0)], // Material You
         [Color::rgba(0.2275, 0.1098, 0.1804, 0.74), Color::rgba(0.9569, 0.8863, 0.9255, 0.8)], // Buzlu Cam
         [Color::rgba(0.1647, 0.0392, 0.1176, 1.0), Color::rgba(0.9843, 0.9176, 0.9529, 1.0)], // Düz
@@ -174,7 +174,7 @@ pub mod color {
 
     /// `color/surface` (Tema, Tema × Ton)
     pub const SURFACE: ByThemeTone<Color> = ByThemeTone([
-        [Color::rgba(0.0, 0.0, 0.0, 0.92), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
+        [Color::rgba(0.0, 0.0, 0.0, 0.7), Color::rgba(1.0, 1.0, 1.0, 0.55)], // Liquid Glass
         [Color::rgba(0.1294, 0.1216, 0.149, 1.0), Color::rgba(0.9529, 0.9294, 0.9686, 1.0)], // Material You
         [Color::rgba(0.1176, 0.1176, 0.1412, 0.72), Color::rgba(0.95, 0.95, 0.95, 0.78)], // Buzlu Cam
         [Color::rgba(0.0, 0.0, 0.0, 1.0), Color::rgba(1.0, 1.0, 1.0, 1.0)], // Düz

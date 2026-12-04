@@ -15,6 +15,7 @@ use ng_core::{ImageHandle, LyricsCommand, LyricsState, MediaCommand, TrackKey, l
 use ng_platform::geom::{RectPx, RegionShape};
 use ng_platform::monitor;
 use ng_platform::window::{PopupWindow, WindowMsg};
+use ng_render::backdrop::Backdrop;
 use ng_render::{Image, Radii, RectDip, ShapeDip, Surface};
 
 use super::{MEDIA, Notch};
@@ -23,6 +24,7 @@ use crate::paint;
 use crate::scroll::{self, BROWSE_BACK, LineLayer, Scroll};
 use crate::state::{Input, Phase};
 use crate::view::Src;
+use ng_theme::tokens;
 
 /// Pencerenin gelen kutusundaki kimliği (görünüm kimlikleriyle çakışmaz).
 pub(super) const FLOAT_ID: u32 = u32::MAX;
@@ -34,6 +36,8 @@ const FIRST_TOP: f32 = 72.0;
 pub(super) struct FloatView {
     // Bırakma sırası: önce yüzey (DComp hedefi), sonra pencere.
     surface: Option<Surface>,
+    /// Bulanık cam (yalnızca cam temalarda; notch ile aynı katman, ADR 0006).
+    backdrop: Option<Backdrop>,
     window: PopupWindow,
     cover: Option<(ImageHandle, Image)>,
     /// DIP → piksel; isabet işlevi de okur.
@@ -81,7 +85,44 @@ fn monitor_at(r: RectPx) -> Option<monitor::MonitorInfo> {
         .or_else(monitor::primary)
 }
 
+/// Cam katmanı en büyük monitör boyunda kurulur; pencere boyutlanınca yalnızca şekli
+/// değişir.
+const GLASS_SIDE: u32 = 8192;
+
 impl Notch {
+    fn float_backdrop(
+        &self,
+        window: &PopupWindow,
+        size_px: (u32, u32),
+        scale: f32,
+    ) -> Option<Backdrop> {
+        if tokens::effect::BLUR.at(self.look) <= 0.0 {
+            return None;
+        }
+        let size = (GLASS_SIDE, GLASS_SIDE);
+        let b = Backdrop::new(&self.winrt, window.hwnd(), size, scale, true).and_then(|b| {
+            b.set_visible(self.glass_on)?;
+            b.set_shape(clip(size_px, scale))?;
+            Ok(b)
+        });
+        match b {
+            Ok(b) => Some(b),
+            Err(e) => {
+                logging::warn("notch", e.kind);
+                None
+            }
+        }
+    }
+
+    /// Saydamlık efektleri açıldı ya da kapandı.
+    pub(super) fn float_glass(&mut self) {
+        if let Some(b) = self.float.as_ref().and_then(|f| f.backdrop.as_ref()) {
+            let r = b.set_visible(self.glass_on);
+            self.report(r);
+        }
+        self.redraw_float();
+    }
+
     pub(super) fn float_open(&self) -> bool {
         self.float.is_some()
     }
@@ -184,8 +225,10 @@ impl Notch {
         let s = scale.get();
         let _ = surface.set_clip(clip(size_px, s));
         window.set_region(region(size_px, s));
+        let backdrop = self.float_backdrop(&window, size_px, s);
         self.float = Some(FloatView {
             surface: Some(surface),
+            backdrop,
             window,
             cover: None,
             scale,
@@ -261,7 +304,7 @@ impl Notch {
         let content = self.selector.get(MEDIA).map(|p| p.view.clone());
         let lyrics = self.float_lyrics();
         let look = self.look;
-        let glow = self.glow_on;
+        let style = self.style();
         let Some(f) = self.float.as_mut() else { return };
         let layout = f.layout();
         let hover = f.hover;
@@ -288,7 +331,7 @@ impl Notch {
             texts: &self.texts,
             hover,
             scroll: f.scroll,
-            tint: float::tint(look, content.as_ref(), glow),
+            body: style.body(content.as_ref()),
             now: Instant::now(),
         };
         let mut r = surface.draw(|p| float::paint(p, &ctx));
@@ -389,7 +432,11 @@ impl Notch {
                         let r = sf.resize(size, dpi);
                         let _ = sf.set_clip(clip(size, s));
                         f.window.set_region(region(size, s));
-                        self.report(r);
+                        let g = match &f.backdrop {
+                            Some(b) => b.set_shape(clip(size, s)),
+                            None => Ok(()),
+                        };
+                        self.report(r.and(g));
                     }
                     self.redraw_float();
                 }
@@ -407,7 +454,17 @@ impl Notch {
                     (float::MIN_SIZE.0 * ns).round() as i32,
                     (float::MIN_SIZE.1 * ns).round() as i32,
                 ));
+                // Cam katmanının ölçeği sabittir: önce eskisi bırakılır (pencere başına tek
+                // hedef), sonra yenisi kurulur.
+                f.backdrop = None;
                 let _ = f.window.set_bounds(suggested);
+                let b = self
+                    .float
+                    .as_ref()
+                    .and_then(|f| self.float_backdrop(&f.window, f.size_px, ns));
+                if let Some(f) = self.float.as_mut() {
+                    f.backdrop = b;
+                }
             }
             _ => {}
         }

@@ -15,6 +15,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::paint::{self, Texts};
 use crate::panel;
 use crate::scroll::{LayerKey, Scroll};
+use crate::view::Body;
 
 /// Varsayılan ve en küçük boyut (DIP).
 pub const DEFAULT_SIZE: (f32, f32) = (380.0, 296.0);
@@ -222,7 +223,7 @@ pub(crate) struct FloatCtx<'a> {
     pub texts: &'a Texts,
     pub hover: FHit,
     pub scroll: Scroll,
-    pub tint: Option<Color>,
+    pub body: Body,
     pub now: Instant,
 }
 
@@ -252,15 +253,7 @@ fn rounded(b: RectDip, radius: f32) -> ShapeDip {
 pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
     let l = c.layout;
     let body = rounded(r(0.0, 0.0, l.w, l.h), RADIUS);
-    let surface = tokens::color::SURFACE.at(c.look);
-    // Cam katmanı yok: yüzey neredeyse opak çizilir (ton yedeği gibi, ADR 0006).
-    let fill = c.tint.unwrap_or(Color::rgba(
-        surface.r,
-        surface.g,
-        surface.b,
-        surface.a.max(0.92),
-    ));
-    p.fill_shape(body, fill);
+    c.body.paint(p, body);
     p.stroke_shape(body, c.c(tokens::color::STROKE), tokens::stroke::HAIRLINE);
 
     let primary = c.c(tokens::color::TEXT_PRIMARY);
@@ -539,11 +532,6 @@ fn status(
         r(a.x, a.y + a.h / 2.0 + 2.0, a.w, 18.0),
         style(tokens::r#type::TYPE_13, 400, secondary, Align::Center),
     );
-}
-
-/// Pencere gövdesinin albüm tonu (notch ile aynı kural, X-01).
-pub fn tint(look: Look, content: Option<&ViewState>, enabled: bool) -> Option<Color> {
-    paint::album_tint(look, content, enabled)
 }
 
 #[cfg(test)]

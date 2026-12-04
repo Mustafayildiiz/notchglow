@@ -621,6 +621,20 @@ impl Surface {
         fade(&self.gpu, &self.fx, 0.0, 1.0, delay, duration)
     }
 
+    /// Opaklığı compositor'da `from`'dan 0'a indirir. Biten bir belirmeden sonra sabit
+    /// `set_opacity(0.0)` kullanılmaz: DComp onu bazen yok sayıyor (önceki sabit değer de
+    /// 0'dı) ve eski gölge küçülme boyunca ekranda kalıyordu (kare kaydı 2026-12-04).
+    pub fn fade_out(&self, from: f32, duration: f64) -> Result<()> {
+        fade(
+            &self.gpu,
+            &self.fx,
+            from.clamp(0.0, 1.0),
+            0.0,
+            0.0,
+            duration,
+        )
+    }
+
     /// Yüzeyin tamamını dikey kaydırır (DIP; negatif = yukarı). Uygulanması için
     /// `Gpu::commit`.
     pub fn set_offset_y(&self, y: f32) -> Result<()> {

@@ -115,3 +115,9 @@ Sahne `ng_notch::paint::scene` ile üretilir; ölçüler `panel.rs`'tendir.
 - Sözler yüklenirken satır yerleşimi kullanılır; bulunamazsa bir kez küçülür.
 
 **Bilinen sınır** (Ek 3'teki) sürüyor: yay sürerken hedef değişirse öğeler son yerleşmiş sahneden başlar.
+
+## Ek 5 (2026-12-04): küçülürken kalan gölge
+Kullanıcı: notch küçülürken "bazen görünmez bir arka plan" kalıyordu. Desenli zeminde kare kaydıyla yakalandı: eski panelin gölgesi küçülme boyunca ekranda kalıyor, yerleşince kayboluyordu (24 kapanışta 1).
+- **Neden:** biten belirme animasyonundan sonra verilen sabit `SetOpacity2(0)` bazen uygulanmıyor; özelliğin önceki sabit değeri de 0 olduğu için DComp'un değişikliği yok saydığı düşünülüyor.
+- **Çözüm:** gölge sabit değerle değil, 40 ms'lik bir sönme animasyonuyla gizlenir (`Surface::fade_out`).
+- Ayrıca yerleşmiş durumda yeni veri (şarkı, süre) gelince gölge sönüp yeniden belirmiyor; yalnızca şekil ya da renk değişince yeniden çiziliyor.

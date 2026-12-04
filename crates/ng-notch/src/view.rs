@@ -53,6 +53,8 @@ pub(crate) const EFFECT_PAD: f32 = 40.0;
 const EAR_RADIUS: f32 = 8.0;
 /// Gölge yerleşince bu sürede belirir.
 const SHADOW_IN: f64 = 0.14;
+/// Şekil hareketlenince eski gölge bu sürede söner.
+const SHADOW_OUT: f64 = 0.04;
 
 /// Son çizilen görünüm: bir sonraki geçişin "eski sahnesi" (ortak öğe geçişi).
 #[derive(Debug, Clone)]
@@ -97,17 +99,20 @@ pub(crate) struct Style {
 }
 
 impl Style {
-    /// Gövde dolgusu: camda saydam (ton cam katmanında); cam teması efektler kapalıyken
-    /// ton yedeğine düşer: yüzey rengi tam opak, Windows'un saydamlık kapalı görünümü gibi
-    /// (ADR 0006; kullanıcı denemesi 2026-11-28: %92 opaklık arkadakini gösteriyordu).
-    fn body_fill(&self, has_backdrop: bool) -> Color {
-        let c = tokens::color::SURFACE.at(self.look);
-        if has_backdrop && self.glass_on {
-            Color::rgba(0.0, 0.0, 0.0, 0.0)
-        } else if has_backdrop {
-            Color::rgba(c.r, c.g, c.b, 1.0)
-        } else {
-            c
+    /// Gövde rengi (notch, kulaklar ve süzülen pencere ortak). Tasarım v2: medya çalarken
+    /// albüm renginin tonu (X-01), yoksa temanın yüzey rengi. Cam temada efektler kapalıysa
+    /// tam opaktır, Windows'un saydamlık kapalı görünümü gibi (ADR 0006).
+    pub fn body(&self, content: Option<&ViewState>) -> Body {
+        let c = paint::album_tint(self.look, content, self.glow)
+            .unwrap_or_else(|| tokens::color::SURFACE.at(self.look));
+        let glass = tokens::effect::BLUR.at(self.look) > 0.0;
+        Body {
+            fill: Color {
+                a: if glass && !self.glass_on { 1.0 } else { c.a },
+                ..c
+            },
+            grain: self.grain(glass),
+            scrim: tokens::color::TEXT_SCRIM.at(self.look),
         }
     }
 
@@ -120,6 +125,22 @@ impl Style {
         } else {
             0.0
         }
+    }
+}
+
+/// Gövde dolgusu: renk, gren opaklığı, metin perdesi.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Body {
+    pub fill: Color,
+    pub grain: f32,
+    pub scrim: Color,
+}
+
+impl Body {
+    pub fn paint(self, p: &mut ng_render::Painter<'_>, shape: ShapeDip) {
+        p.fill_shape(shape, self.fill);
+        p.grain(shape, self.grain);
+        p.fill_shape(shape, self.scrim);
     }
 }
 
@@ -154,15 +175,17 @@ pub(crate) struct View {
     progress_applied: Option<Option<paint::ProgressKey>>,
     /// Uygulanan söz katmanı (aynı mantık; konum değişince kayarak gelir).
     lines: LineLayer,
-    /// Son kurulan gövde dolgusu (renk, gren, perde); aynıysa yeniden çizilmez.
-    fill_applied: Option<(Color, f32, Color)>,
+    /// Son kurulan gövde dolgusu; aynıysa yeniden çizilmez.
+    fill_applied: Option<Body>,
+    /// Efekt penceresinde çizili olan (şekil, parıltı, kulak); aynıysa dokunulmaz.
+    fx_applied: Option<(ShapeDip, Option<Color>, Option<Color>)>,
+    /// Gölgenin belirmeye başladığı an; `None`: gizli (animasyon sürüyor).
+    fx_shown: Option<Instant>,
     /// Son çizilen görünüm (bkz. [`Drawn`]).
     drawn: Option<Drawn>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
-    /// Cam teması (`effect/blur > 0`): gövde camda saydamdır.
-    glass_theme: bool,
     /// Pencereler görünür.
     pub shown: bool,
     /// Yukarı çekilme sürüyor (bitince pencereler gizlenir).
@@ -228,10 +251,6 @@ impl View {
         let glass_theme = tokens::effect::BLUR.at(look) > 0.0;
         let b =
             Backdrop::new(winrt, window.hwnd(), size, scale, glass_theme).map_err(|e| e.kind)?;
-        if glass_theme {
-            b.set_tint(tokens::color::SURFACE.at(look))
-                .map_err(|e| e.kind)?;
-        }
         let backdrop = Some(b);
         let mut v = Self {
             id,
@@ -254,9 +273,10 @@ impl View {
             progress_applied: None,
             lines: LineLayer::default(),
             fill_applied: None,
+            fx_applied: None,
+            fx_shown: None,
             drawn: None,
             region: closed,
-            glass_theme,
             shown: false,
             hiding: false,
             gfx: None,
@@ -279,6 +299,8 @@ impl View {
         self.progress_applied = None;
         self.lines = LineLayer::default();
         self.fill_applied = None;
+        self.fx_applied = None;
+        self.fx_shown = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
         let surface = Surface::new(
@@ -406,7 +428,6 @@ impl View {
         to: Phase,
         kind: SpringKind,
         style: Style,
-        glow: Option<Color>,
         content: Option<&ViewState>,
         lyrics: Option<LyricsPane<'_>>,
         texts: &Texts,
@@ -490,8 +511,10 @@ impl View {
         // Gölge yay boyunca gizli; yerleşince yeni şekle göre çizilip belirir. Hedef
         // şeklin gölgesi baştan çizildiğinde ilk karede panelin son boyunda soluk bir
         // zemin görünüyordu (kare kaydı 2026-11-30).
-        let _ = glow; // parıltı da gölgeyle birlikte yerleşince çizilir
-        g.effects.set_opacity(0.0)?;
+        if let Some(at) = self.fx_shown.take() {
+            let from = (at.elapsed().as_secs_f64() / SHADOW_IN) as f32;
+            g.effects.fade_out(from, SHADOW_OUT)?;
+        }
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
         Ok(settle)
@@ -529,14 +552,7 @@ impl View {
     /// ya da cam durumu değişince yeniden çizilir. Pencerenin tamamını kaplar, görünen
     /// kısmı clip seçer.
     fn ensure_fill(&mut self, style: Style, content: Option<&ViewState>) -> ng_render::Result<()> {
-        let has_backdrop = self.glass_theme;
-        // Tasarım v2: medya çalarken gövde albüm renginin koyu tonunda (X-01).
-        let tint = paint::album_tint(style.look, content, style.glow);
-        let key = (
-            tint.unwrap_or_else(|| style.body_fill(has_backdrop)),
-            style.grain(has_backdrop),
-            tokens::color::TEXT_SCRIM.at(style.look),
-        );
+        let key = style.body(content);
         if self.fill_applied == Some(key) {
             return Ok(());
         }
@@ -547,12 +563,7 @@ impl View {
             rect: RectDip::new(0.0, 0.0, self.layout.win_w, self.layout.win_h),
             radii: Radii::default(),
         };
-        let (fill, grain, scrim) = key;
-        g.surface.set_fill(|p| {
-            p.fill_shape(all, fill);
-            p.grain(all, grain);
-            p.fill_shape(all, scrim);
-        })?;
+        g.surface.set_fill(|p| key.paint(p, all))?;
         self.fill_applied = Some(key);
         Ok(())
     }
@@ -595,12 +606,18 @@ impl View {
         let glow = paint::glow(look, content, style.glow);
         // Tasarım v2: üst kenara yapışık notch'un iki yanında iç bükey kulaklar; gövde
         // rengiyle (medya çalarken albüm tonu). Gölgeyle birlikte yerleşince belirir.
-        let ears = (shape.rect.y <= 0.5 && shape.radii.top <= 0.5).then(|| {
-            paint::album_tint(look, content, style.glow)
-                .unwrap_or_else(|| tokens::color::SURFACE.at(look))
-        });
-        paint_effects(&mut g.effects, look, shape, glow, ears)?;
-        g.effects.fade_in(0.0, SHADOW_IN)?;
+        let ears =
+            (shape.rect.y <= 0.5 && shape.radii.top <= 0.5).then(|| style.body(content).fill);
+        // Yeni veri gelince (şarkı, süre) gölge yerinde kalır; sönüp yeniden belirmez.
+        let fx = (shape, glow, ears);
+        if self.fx_applied != Some(fx) {
+            paint_effects(&mut g.effects, look, shape, glow, ears)?;
+            self.fx_applied = Some(fx);
+        }
+        if self.fx_shown.is_none() {
+            g.effects.fade_in(0.0, SHADOW_IN)?;
+            self.fx_shown = Some(Instant::now());
+        }
         if let Some(b) = &self.backdrop {
             b.set_shape(shape)?;
         }
@@ -678,8 +695,7 @@ impl View {
         Ok(())
     }
 
-    /// Cam görünürlüğü (saydamlık efektleri / güç tasarrufu değişince) ve kenar görünümü:
-    /// gövde opaksa kenarın iç yarısı içeriğin altında kalır, çizgi kalınlaşır.
+    /// Cam görünürlüğü (saydamlık efektleri / güç tasarrufu değişince) ve kenar görünümü.
     pub fn apply_glass(&self, glass_on: bool) -> ng_render::Result<()> {
         let look = self.layout.look;
         if let Some(b) = &self.backdrop {
@@ -687,8 +703,7 @@ impl View {
             let rim = tokens::fx::RIM
                 .at(look)
                 .then_some((&RIM_STOPS[..], RIM_WIDTH));
-            let opaque = !(self.glass_theme && glass_on);
-            b.set_edges(tokens::color::STROKE.at(look), HAIRLINE, rim, opaque)?;
+            b.set_edges(tokens::color::STROKE.at(look), HAIRLINE, rim)?;
             b.set_shape(self.layout.shape(self.machine.phase()))?;
         }
         Ok(())
