@@ -238,16 +238,16 @@ mod tests {
     #[test]
     fn open_height_follows_content_and_window_fits_largest() {
         let mut l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.win_h, 8.0 + 368.0 + OPEN_MARGIN);
-        l.set_open_height(224.0);
-        assert_eq!(l.shape(Phase::Open).rect.h, 224.0);
-        l.set_open_height(368.0);
+        assert_eq!(l.win_h, 8.0 + 374.0 + OPEN_MARGIN);
+        l.set_open_height(230.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 230.0);
+        l.set_open_height(374.0);
         let open = l.shape(Phase::Open);
         assert!(open.rect.bottom() + OPEN_MARGIN <= l.win_h + 1e-3);
         l.set_open_height(10.0);
         assert_eq!(l.shape(Phase::Open).rect.h, 168.0, "token en küçük");
         l.set_open_height(9999.0);
-        assert_eq!(l.shape(Phase::Open).rect.h, 368.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 374.0);
     }
 
     #[test]

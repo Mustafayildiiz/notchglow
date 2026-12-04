@@ -95,7 +95,7 @@ pub(crate) struct Ui {
     pub selector: bool,
     /// İlerleme sürükleniyor (oran).
     pub drag: Option<f32>,
-    /// Ses çubuğu açık (tutamaç vurgulu).
+    /// Ses çubuğu açık (ses düğmesi vurgulu).
     pub volume: bool,
 }
 
@@ -151,6 +151,8 @@ pub(crate) struct Ctx<'a> {
     pub lyrics: Option<LyricsPane<'a>>,
     /// İlerleme çubuğu dalgalı biçimde (kullanıcı isteği 2026-11-29).
     pub wave_progress: bool,
+    /// Oynatıcının bilinen ses düzeyi (ses düğmesi).
+    pub volume: Option<ng_core::Volume>,
 }
 
 impl Ctx<'_> {
@@ -473,26 +475,15 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
     }
 }
 
-/// Ses çubuğunun tutamacı (Figma `268:32503`).
+/// Ses düğmesi (Figma `268:32503`).
 fn volume_handle(p: &mut Painter<'_>, c: &Ctx<'_>) {
-    let mut b = c.at(panel::volume_handle(c.shape.rect.h));
-    let over = c.ui.hover == Hit::Volume;
-    if over {
-        b = RectDip::new(b.x, b.y - 1.0, b.w, b.h + 2.0);
-    }
-    p.fill_shape(
-        rounded(b, b.h / 2.0),
-        handle_color(c.look, over || c.ui.volume),
+    crate::volume::paint_handle(
+        p,
+        c.look,
+        c.at(panel::volume_handle(c.shape.rect.h)),
+        c.volume,
+        c.ui.volume || c.ui.hover == Hit::Volume,
     );
-}
-
-/// Tutamaç rengi (açık panel ve süzülen pencere).
-pub(crate) fn handle_color(look: Look, active: bool) -> Color {
-    if active {
-        tokens::color::TEXT_SECONDARY.at(look)
-    } else {
-        tokens::color::TEXT_DISABLED.at(look)
-    }
 }
 
 /// İlerleme satırı ve süreler (M-04); `dy` söz görünümündeki kayma.

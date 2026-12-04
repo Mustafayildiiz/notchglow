@@ -92,9 +92,9 @@ impl FloatLayout {
         let t = self.title();
         r(t.x, HEAD_Y + 18.0, t.w, 14.0)
     }
-    /// Kontroller (alttan 13): önceki 32, oynat/duraklat 44, sonraki 32; ortalı.
+    /// Kontroller (alttan 21; altında ses düğmesi): önceki 32, oynat/duraklat 44, sonraki 32; ortalı.
     pub fn controls_y(&self) -> f32 {
-        self.h - 13.0 - 44.0
+        self.h - 21.0 - 44.0
     }
     pub fn toggle(&self) -> RectDip {
         r((self.w - 44.0) / 2.0, self.controls_y(), 44.0, 44.0)
@@ -111,7 +111,7 @@ impl FloatLayout {
     pub fn progress_row(&self) -> RectDip {
         r(
             PAD,
-            self.controls_y() - 12.0 - 20.0,
+            self.controls_y() - 4.0 - 20.0,
             self.w - 2.0 * PAD,
             20.0,
         )
@@ -167,12 +167,12 @@ impl FloatLayout {
         let l = self.lines();
         r((self.w - 122.0) / 2.0, l.y + l.h / 2.0 + 30.0, 122.0, 28.0)
     }
-    /// Ses çubuğunun tutamacı: kontrollerin altında ortalı.
+    /// Ses düğmesi: kontrollerin altında ortalı.
     pub fn volume_handle(&self) -> RectDip {
-        r((self.w - 93.0) / 2.0, self.h - 9.0, 93.0, 4.0)
+        r((self.w - 93.0) / 2.0, self.h - 18.0, 93.0, 14.0)
     }
     fn volume_hit(&self) -> RectDip {
-        r(self.w / 2.0 - 70.0, self.h - 13.0, 140.0, 13.0)
+        r(self.w / 2.0 - 60.0, self.h - 20.0, 120.0, 20.0)
     }
     pub fn grip(&self) -> RectDip {
         r(self.w - 20.0, self.h - 20.0, 12.0, 12.0)
@@ -236,6 +236,7 @@ pub(crate) struct FloatCtx<'a> {
     pub hover: FHit,
     /// Ses çubuğu bu pencerenin altında açık.
     pub volume_open: bool,
+    pub volume: Option<ng_core::Volume>,
     pub scroll: Scroll,
     pub body: Body,
     pub now: Instant,
@@ -427,14 +428,12 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
             if enabled { primary } else { disabled },
         );
     }
-    let over = c.hover == FHit::Volume;
-    let mut h = l.volume_handle();
-    if over {
-        h = r(h.x, h.y - 1.0, h.w, h.h + 2.0);
-    }
-    p.fill_shape(
-        rounded(h, h.h / 2.0),
-        paint::handle_color(c.look, over || c.volume_open),
+    crate::volume::paint_handle(
+        p,
+        c.look,
+        l.volume_handle(),
+        c.volume,
+        c.volume_open || c.hover == FHit::Volume,
     );
     grip(p, l, disabled);
 }
@@ -566,7 +565,7 @@ mod tests {
         let l = FloatLayout::new(DEFAULT_SIZE.0, DEFAULT_SIZE.1);
         assert_eq!(l.close(), RectDip::new(331.0, 13.0, 32.0, 32.0));
         assert_eq!(l.back(), RectDip::new(289.0, 13.0, 32.0, 32.0));
-        assert_eq!(l.toggle().y + l.toggle().h, 296.0 - 13.0);
+        assert_eq!(l.toggle().y + l.toggle().h, 296.0 - 21.0);
         // Satırlar başlıkla kaynak yazısı arasında, kaynak ilerlemenin üstünde.
         assert!(l.lines().y >= 57.0 && l.lines().bottom() <= l.source().y);
         assert!(l.source().bottom() <= l.progress_row().y);

@@ -69,8 +69,8 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Kapalı** (v2 ana tasarım, kodda böyle): solda dalga 18×14 (x14), ortada saat (Semi Bold 13), sağda kapak 22 (köşe ~5, sağdan 14). Hover 236×40: ortada şarkı adı, kapak 24.
 - **Açık medya, sözler, söz bulunamadı, servis hatası:** düzen Figma 04 ekranlarıdır (`44:666`, `44:1286`, `44:1409`, `70:811`), 400 genişliğe uyarlanmış ve v2 biçiminde. Bunların v2 sayfasındaki notch'a bağlı kopyaları "04 · Açık paneller (v2)" bölümünde. Kod bu düzeni izler (`crates/ng-notch/src/panel.rs`); 2026-11-30 karşılaştırmasında 5 tema × 2 tonda fark yok.
-  - Açık medya 400×224: dokuz sekme ikonu (seçili birincil renk, hapsız), kapak 64, başlık ve "sanatçı · oynatıcı", dalga sağda, düz ilerleme ve süreler, oynatıcı seçici (harf kutusu + ok), ortada önceki / oynat-duraklat / sonraki (arka plansız), sağda söz düğmesi.
-  - Sözler 400×336: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
+  - Açık medya 400×230 (Figma 224 + ses düğmesi): dokuz sekme ikonu (seçili birincil renk, hapsız), kapak 64, başlık ve "sanatçı · oynatıcı", dalga sağda, düz ilerleme ve süreler, oynatıcı seçici (harf kutusu + ok), ortada önceki / oynat-duraklat / sonraki (arka plansız), sağda söz düğmesi.
+  - Sözler 400×342: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
 - **v2 ana tasarımdaki açık medya/sözler** (`232:53`, `232:107`; kapak 56, sağda oynatıcı adı, seçicisiz) yalnızca biçim referansıdır; düzen olarak uygulanmadı. Düzen değişikliği istenirse önce Figma 04 güncellenir.
 
 ### Sözlerin hareketi (kullanıcı 2026-12-02)
@@ -82,10 +82,12 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 ### Medya ses çubuğu (M-02, kullanıcı tasarımı `268:32503`, 2026-12-04)
 
 - Figma: v2 sayfasında "Medya ses çubuğu — v2" bölümü (`273:30685`).
-- **Tutamaç:** açık medya, söz ekranları ve süzülen pencerenin altında ortalı çizgi. 93 genişlik kullanıcının; 11 yükseklik yerine 5 (süzülen pencerede 4), çünkü düz gri taslak kontrollere değiyordu. Soluk yazı renginde, üstüne gelince ya da çubuk açıkken belirgin.
+- **Ses düğmesi:** açık medya, söz ekranları ve süzülen pencerenin altında ortalı, 93×14: solda küçük hoparlör, yanında o anki sesi gösteren ince çizgi. Sessizken hoparlör çarpılı, çizgi boş. Üstüne gelince ya da çubuk açıkken belirginleşir.
+  - İlk hali düz çizgiydi; sesle ilgili olduğu anlaşılmıyordu (kullanıcı 2026-12-04).
+  - Yer açmak için açık paneller 6 uzadı: medya 230, sözler 342, söz bulunamadı ve hata 272, seçici en çok 374. Süzülen pencerenin boyu değişmedi; ilerleme ile kontrollerin arası 12 → 4.
 - **Çubuk:** 360×36, köşe 18, panelin 9 altında ayrı parça; gövdesi panelle aynı. Solda hoparlör (tıklayınca sessiz), ortada ses izi, sağda yüzde. Dar söz penceresinde pencere kadar geniş; ekranın altında yer yoksa üstte.
-- **Açılış:** tutamaca tıkla ya da 0,4 sn bekle; tutamaçtan büyür. **Kapanış:** tekrar tıkla ya da fare çekildikten 1,5 sn sonra. Fare çubuktayken panel açık kalır; panel kapanınca çubuk da kapanır, pencere taşınınca kapanır.
-- **Ayar:** tıkla, sürükle ya da tekerlek (çentik başına %5; tutamacın üstünde de). Yalnızca o oynatıcının sesi değişir (Windows ses karıştırıcısı); tarayıcıda bütün sekmeler birlikte değişir.
+- **Açılış:** ses düğmesine tıkla ya da 0,4 sn bekle; düğmeden büyür. **Kapanış:** tekrar tıkla ya da fare çekildikten 1,5 sn sonra. Fare çubuktayken panel açık kalır; panel kapanınca çubuk da kapanır, pencere taşınınca kapanır.
+- **Ayar:** tıkla, sürükle ya da tekerlek (çentik başına %5; düğmenin üstünde de). Yalnızca o oynatıcının sesi değişir (Windows ses karıştırıcısı); tarayıcıda bütün sekmeler birlikte değişir.
 - Oynatıcının ses oturumu yoksa çubuk soluktur ve yüzde yerine "–" yazar.
 
 ### Süzülen söz penceresi (M-07, v2 2026-11-30)

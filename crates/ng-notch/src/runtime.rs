@@ -333,6 +333,7 @@ impl Notch {
             glass_on: self.glass_on,
             glow: self.glow_on,
             wave_progress: self.wave_progress,
+            volume: self.volume,
         }
     }
 
@@ -490,6 +491,8 @@ impl Notch {
                         .primary
                         .or(self.last_opened);
                     self.fit_open(i);
+                    // Ses düğmesi düzeyi gösterir: açılışta bir kez okunur (polling yok).
+                    self.command(MediaCommand::ReadVolume);
                 } else {
                     self.reset_ui(i);
                 }
@@ -1353,8 +1356,10 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
-                // Oynatıcı değişmiş olabilir: açık ses çubuğu yeniden okur.
-                if changed && self.bar.is_some() {
+                // Oynatıcı değişmiş olabilir: ses düğmesi ekrandaysa yeniden okunur.
+                let shows_volume = self.float_open()
+                    || self.views.iter().any(|v| v.machine.phase() == Phase::Open);
+                if changed && shows_volume {
                     self.command(MediaCommand::ReadVolume);
                 }
                 if *module == MEDIA && self.float_open() {

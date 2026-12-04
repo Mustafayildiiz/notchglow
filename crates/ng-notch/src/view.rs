@@ -98,6 +98,8 @@ pub(crate) struct Style {
     pub glow: bool,
     /// İlerleme çubuğu dalgalı (`[media] progress_style = "wave"`).
     pub wave_progress: bool,
+    /// Oynatıcının bilinen ses düzeyi (ses düğmesi).
+    pub volume: Option<ng_core::Volume>,
 }
 
 impl Style {
@@ -461,6 +463,7 @@ impl View {
             now,
             wave_live: false,
             wave_progress: style.wave_progress,
+            volume: style.volume,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm.
@@ -484,6 +487,7 @@ impl View {
             now,
             wave_live: false,
             wave_progress: style.wave_progress,
+            volume: style.volume,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let elements = paint::transition(
@@ -664,6 +668,7 @@ impl View {
             now: Instant::now(),
             wave_live: self.wave_burst || phase == Phase::Open,
             wave_progress: style.wave_progress,
+            volume: style.volume,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Gövde yüzeyi yalnızca içerik (dolgu ayrı katmanda, `ensure_fill`).

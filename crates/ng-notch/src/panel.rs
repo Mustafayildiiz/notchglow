@@ -20,11 +20,13 @@ use ng_render::RectDip;
 
 /// Açık panel yükseklikleri.
 pub const OPEN_EMPTY_H: f32 = 168.0;
-pub const OPEN_MEDIA_H: f32 = 224.0;
+pub const OPEN_MEDIA_H: f32 = 230.0;
+/// Seçicinin altında ses düğmesine kalan yer.
+const LIST_FOOT: f32 = 22.0;
 /// Seçicide en fazla bu kadar satır (Figma'da 3; daha fazlası gösterilmez).
 pub const MAX_ROWS: usize = 3;
 /// Seçici açıkken en büyük panel yüksekliği (pencere buna göre ölçülür).
-pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + 16.0;
+pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + LIST_FOOT;
 
 /// Modül sekmeleri: x 30'dan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri"; v2: 400 genişlik).
 pub const TAB_COUNT: usize = 9;
@@ -189,14 +191,14 @@ pub fn next() -> RectDip {
 pub fn lyrics() -> RectDip {
     r(348.0, 170.0, 32.0, 32.0)
 }
-/// Ses çubuğunun tutamacı (Figma `268:32503`: 93 geniş, ortalı, panelin altında). `h`:
-/// panelin yüksekliği.
+/// Ses düğmesi: hoparlör ve o anki düzeyi gösteren ince çizgi (Figma `268:32503`: 93
+/// geniş, panelin altında ortalı). `h`: panelin yüksekliği.
 pub fn volume_handle(h: f32) -> RectDip {
-    r((400.0 - 93.0) / 2.0, h - 12.0, 93.0, 5.0)
+    r((400.0 - 93.0) / 2.0, h - 19.0, 93.0, 14.0)
 }
-/// Tutamacın isabet alanı: alt kenar payına kadar.
+/// Ses düğmesinin isabet alanı: alt kenar payına kadar.
 fn volume_hit(h: f32) -> RectDip {
-    r(130.0, h - 16.0, 140.0, 24.0)
+    r(140.0, h - 21.0, 120.0, 29.0)
 }
 /// Düğmenin içindeki ikon (32'lik düğmede 20, 44'lükte 24; ortalı).
 pub fn icon_in(b: RectDip) -> RectDip {
@@ -241,7 +243,7 @@ pub fn open_height(has_media: bool, selector_rows: Option<usize>) -> f32 {
         (true, None) => OPEN_MEDIA_H,
         (true, Some(n)) => {
             let n = n.clamp(1, MAX_ROWS);
-            LIST_Y + 6.0 + ROW_STEP * n as f32 + 16.0
+            LIST_Y + 6.0 + ROW_STEP * n as f32 + LIST_FOOT
         }
     }
 }
@@ -274,8 +276,8 @@ pub enum LyricsLayout {
 impl LyricsLayout {
     pub fn height(self) -> f32 {
         match self {
-            LyricsLayout::Lines => 336.0,
-            LyricsLayout::Status | LyricsLayout::Error => 266.0,
+            LyricsLayout::Lines => 342.0,
+            LyricsLayout::Status | LyricsLayout::Error => 272.0,
         }
     }
 
@@ -469,6 +471,12 @@ mod tests {
             let (x, y) = center(b);
             assert_eq!(hit_test(x, y, true, None), h, "{h:?}");
         }
+        // Ses düğmesi kontrollere ve seçici listesine değmez.
+        assert!(volume_hit(OPEN_MEDIA_H).y >= toggle().y + toggle().h);
+        for n in 1..=MAX_ROWS {
+            let l = list(n);
+            assert!(volume_handle(open_height(true, Some(n))).y >= l.y + l.h);
+        }
         let (x, y) = center(volume_handle(OPEN_MEDIA_H));
         assert_eq!(hit_test(x, y, true, None), Hit::Volume);
         assert_eq!(hit_test(x, y, false, None), Hit::None, "medya yokken yok");
@@ -515,10 +523,14 @@ mod tests {
     #[test]
     fn heights_follow_figma() {
         assert_eq!(open_height(false, None), 168.0);
-        assert_eq!(open_height(true, None), 224.0);
-        assert_eq!(open_height(true, Some(3)), 368.0, "Figma 44:1138");
+        assert_eq!(open_height(true, None), 230.0);
+        assert_eq!(
+            open_height(true, Some(3)),
+            374.0,
+            "Figma 44:1138 + ses düğmesi"
+        );
         assert_eq!(open_height(true, Some(9)), OPEN_MAX_H);
-        assert_eq!(OPEN_MAX_H, 368.0);
+        assert_eq!(OPEN_MAX_H, 374.0);
         assert_eq!(list(3).h, 132.0);
         assert_eq!(row(2).y, 308.0);
         // Satırlar listenin içinde.
@@ -545,9 +557,9 @@ mod tests {
     #[test]
     fn lyrics_layout_follows_figma() {
         use LyricsLayout::*;
-        assert_eq!(Lines.height(), 336.0, "Figma 44:1286");
-        assert_eq!(Status.height(), 266.0, "Figma 44:1409");
-        assert!(Lines.height() <= OPEN_MAX_H, "pencere 368'e göre ölçülü");
+        assert_eq!(Lines.height(), 342.0, "Figma 44:1286 + ses düğmesi");
+        assert_eq!(Status.height(), 272.0, "Figma 44:1409 + ses düğmesi");
+        assert!(Lines.height() <= OPEN_MAX_H, "pencere 374'e göre ölçülü");
         // Figma 44:1286: ilerleme y244 (bileşen; iz +8), kontroller y276.
         assert_eq!(down(track(), 112.0).y, 252.0);
         assert_eq!(down(toggle(), 112.0).y, 276.0);

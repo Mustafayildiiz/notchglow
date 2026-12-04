@@ -18,7 +18,7 @@ pub(crate) const WIDTH: f32 = 360.0;
 pub(crate) const HEIGHT: f32 = 36.0;
 pub(crate) const GAP: f32 = 9.0;
 pub(crate) const PAD: f32 = 8.0;
-/// Tutamaç: Figma'daki 93 genişlik, ince çizgi.
+/// Çubuğun içinden büyüdüğü çizgi (ses düğmesi kadar geniş).
 pub(crate) const HANDLE_W: f32 = 93.0;
 pub(crate) const HANDLE_H: f32 = 5.0;
 /// Bir tekerlek çentiği (yüzde).
@@ -98,6 +98,38 @@ pub(crate) fn shape(w: f32, open: bool) -> ShapeDip {
     ShapeDip {
         rect: RectDip::new(PAD + (w - sw) / 2.0, PAD, sw, sh),
         radii: Radii::new(sh / 2.0, sh / 2.0),
+    }
+}
+
+/// Ses düğmesi: hoparlör ve o anki düzey (kullanıcı 2026-12-04: düz çizginin sesle ilgili
+/// olduğu anlaşılmıyordu). Açık panel ve süzülen pencere ortak kullanır.
+pub(crate) fn paint_handle(
+    p: &mut Painter<'_>,
+    look: Look,
+    b: RectDip,
+    volume: Option<Volume>,
+    active: bool,
+) {
+    let color = if active {
+        tokens::color::TEXT_PRIMARY.at(look)
+    } else {
+        tokens::color::TEXT_SECONDARY.at(look)
+    };
+    let muted = volume.is_some_and(|v| v.muted || v.percent == 0);
+    let side = b.h;
+    let icon = if muted { Icon::SesKapali } else { Icon::Ses };
+    p.icon(icon, RectDip::new(b.x, b.y, side, side), color);
+    let h = if active { 5.0 } else { 4.0 };
+    let x = b.x + side + 6.0;
+    let track = RectDip::new(x, b.y + (b.h - h) / 2.0, b.x + b.w - x, h);
+    let pill = |r: RectDip| ShapeDip {
+        rect: r,
+        radii: Radii::new(r.h / 2.0, r.h / 2.0),
+    };
+    p.fill_shape(pill(track), tokens::color::TRACK.at(look));
+    let fill = volume.map_or(0.0, |v| track.w * f32::from(v.percent) / 100.0);
+    if fill > 0.0 && !muted {
+        p.fill_shape(pill(RectDip::new(track.x, track.y, fill.max(h), h)), color);
     }
 }
 

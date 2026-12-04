@@ -5,7 +5,7 @@
 //! yeniden tıklanınca ya da fare çekildikten bir süre sonra kapanır. Çubuk ayrı bir
 //! penceredir: yalnızca açıkken vardır. Fare çubuğun üstündeyken panel açık kalır.
 //!
-//! Ses düzeyi açılışta bir kez okunur, sonra yalnızca ayarlanınca güncellenir (polling yok).
+//! Ses düzeyi panel, söz penceresi ya da çubuk açılınca bir kez okunur, sonra yalnızca ayarlanınca güncellenir (polling yok).
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -292,6 +292,17 @@ impl Notch {
         self.commit();
     }
 
+    /// Düzey değişti: çubuk ve ekrandaki ses düğmeleri yeniden çizilir.
+    fn volume_changed(&mut self) {
+        self.redraw_volume();
+        for i in 0..self.views.len() {
+            if self.views[i].machine.phase() == Phase::Open {
+                self.redraw(i);
+            }
+        }
+        self.redraw_float();
+    }
+
     /// Yeni düzey: hemen çizilir, sonra oynatıcıya gider.
     fn set_volume(&mut self, percent: u8) {
         let Some(v) = self.volume.as_mut() else {
@@ -303,7 +314,7 @@ impl Notch {
         v.percent = percent;
         v.muted = false;
         self.command(MediaCommand::SetVolume(percent));
-        self.redraw_volume();
+        self.volume_changed();
     }
 
     /// Tekerlek çubuğun ya da tutamacın üstünde.
@@ -320,7 +331,7 @@ impl Notch {
         }
         if self.volume != v {
             self.volume = v;
-            self.redraw_volume();
+            self.volume_changed();
         }
     }
 
@@ -381,7 +392,7 @@ impl Notch {
                             v.muted = !v.muted;
                             let muted = v.muted;
                             self.command(MediaCommand::SetMuted(muted));
-                            self.redraw_volume();
+                            self.volume_changed();
                         }
                     }
                     VHit::Level(p) if self.volume.is_some() => {

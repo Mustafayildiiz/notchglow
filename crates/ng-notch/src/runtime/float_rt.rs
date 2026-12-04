@@ -252,6 +252,7 @@ impl Notch {
         self.app_state.lyrics_last = LyricsSpot::Window;
         self.save_state();
         logging::info("notch", "float_opened");
+        self.command(MediaCommand::ReadVolume);
         self.sync_want();
         self.schedule_float();
     }
@@ -344,6 +345,7 @@ impl Notch {
             texts: &self.texts,
             hover,
             volume_open,
+            volume: style.volume,
             scroll: f.scroll,
             body: style.body(content.as_ref()),
             now: Instant::now(),
