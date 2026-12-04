@@ -28,7 +28,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ng_core::logging;
 use ng_core::{
-    Event, EventSender, ImageHandle, MediaCommand, PlayStatus, PriorityClass, ViewState,
+    Event, EventSender, ImageHandle, MediaCommand, PlayStatus, PriorityClass, ViewState, Volume,
 };
 use ng_platform::com::MtaGuard;
 use windows::ApplicationModel::AppInfo;
@@ -41,11 +41,13 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
 use windows::core::{HSTRING, IUnknown, Interface};
 
-use crate::model::{self, Caps, Snapshot, Timeline};
+use crate::model::{self, Caps, Snapshot, Timeline, WithdrawGate};
 use crate::{ID, color};
 
 /// Kapağın uzun kenarı (piksel). Açık paneldeki 64 DIP kapak 2× ölçekte de keskin kalır.
 const COVER_SIDE: u32 = 128;
+/// Seçici satırı ikonunun kenarı (piksel; 20 DIP ikon 2× ölçekte keskin).
+const ICON_SIDE: u32 = 40;
 /// Okunacak en büyük kapak dosyası; daha büyüğü atlanır (bozuk ya da beklenmedik veri).
 const MAX_COVER_BYTES: u32 = 4 * 1024 * 1024;
 /// İlerleme bu kadar kaydıysa yeniden gönderilir; daha azı aynı sayılır (seyrek
@@ -89,9 +91,26 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
     }
     w.resync();
     w.publish();
-    while let Ok(first) = rx.recv() {
+    loop {
+        // Ertelenmiş geri çekme varsa en geç o ana kadar beklenir (polling değil).
+        let first = match w.gate.deadline() {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(m) => Some(m),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => break,
+            },
+        };
+        let Some(first) = first else {
+            w.withdraw_if_due();
+            continue;
+        };
         let (mut resync, mut full, mut stop) = (false, false, false);
         let mut timelines: Vec<u64> = Vec::new();
+        let (mut level, mut muted, mut volume) = (None, None, false);
         for m in std::iter::once(first).chain(rx.try_iter()) {
             match m {
                 Msg::Sessions => resync = true,
@@ -101,6 +120,11 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
                         timelines.push(k);
                     }
                 }
+                // Sürüklerken art arda gelir: yalnızca sonuncusu uygulanır, oturumlar
+                // yeniden okunmaz.
+                Msg::Command(MediaCommand::SetVolume(v)) => level = Some(v),
+                Msg::Command(MediaCommand::SetMuted(m)) => muted = Some(m),
+                Msg::Command(MediaCommand::ReadVolume) => volume = true,
                 Msg::Command(c) => {
                     w.command(c);
                     full = true;
@@ -113,6 +137,9 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
         }
         if resync {
             w.resync();
+        }
+        if volume || level.is_some() || muted.is_some() {
+            w.volume(level, muted);
         }
         if resync || full {
             w.publish();
@@ -155,6 +182,12 @@ struct Worker {
     /// Son tam okumanın anlık görüntüleri ve geçerli oturum (ucuz yol bunları günceller).
     snaps: Vec<Snapshot>,
     current: Option<u64>,
+    /// Geri çekme ertelemesi (bkz. [`WithdrawGate`]).
+    gate: WithdrawGate,
+    /// Uygulama ikonları (AUMID → ikon; bulunamadıysa `None`, yeniden denenmez).
+    app_icons: HashMap<String, Option<ImageHandle>>,
+    /// Tarayıcı oturumlarının küçük kapağı (oturum → başlık, ikon); başlık değişince yenilenir.
+    thumbs: HashMap<u64, (String, Option<ImageHandle>)>,
 }
 
 /// Bir oturum nesnesinin kimliği: `IUnknown` göstericisi (COM kimlik kuralı). Nesneler
@@ -178,6 +211,9 @@ impl Worker {
             last: None,
             snaps: Vec::new(),
             current: None,
+            gate: WithdrawGate::default(),
+            app_icons: HashMap::new(),
+            thumbs: HashMap::new(),
         }
     }
 
@@ -311,8 +347,8 @@ impl Worker {
                 r.map(|h| h.to_string_lossy()).unwrap_or_default()
             };
             snap.title = text(p.Title());
-            snap.artist = text(p.Artist());
-            snap.album = text(p.AlbumTitle());
+            (snap.artist, snap.album) =
+                model::split_artist_album(text(p.Artist()), text(p.AlbumTitle()));
         }
         if let Ok(info) = s.GetPlaybackInfo() {
             snap.status = match info.PlaybackStatus() {
@@ -349,7 +385,48 @@ impl Worker {
             .GetCurrentSession()
             .ok()
             .and_then(|cur| self.match_current(&cur));
+        self.fill_icons();
         self.emit(true, None);
+    }
+
+    /// Seçici satırlarının ikonları: uygulama ikonu; tarayıcıda oturumun kapağı (site ikonu
+    /// için siteye istek gerekirdi, NF-08), yoksa tarayıcının ikonu.
+    fn fill_icons(&mut self) {
+        for i in 0..self.snaps.len() {
+            let key = self.snaps[i].key;
+            let Some(t) = self.tracked.iter().find(|t| t.key == key) else {
+                continue;
+            };
+            let mut icon = None;
+            if model::is_browser(&t.aumid) {
+                let title = &self.snaps[i].title;
+                icon = match self.thumbs.get(&key) {
+                    Some((cached, img)) if cached == title => img.clone(),
+                    _ => {
+                        let img = read_thumbnail(&t.session).and_then(|b| small(&b));
+                        self.thumbs.insert(key, (title.clone(), img.clone()));
+                        img
+                    }
+                };
+            }
+            if icon.is_none() {
+                let aumid = t.aumid.clone();
+                icon = self
+                    .app_icons
+                    .entry(aumid)
+                    .or_insert_with_key(|a| {
+                        ng_platform::app_icon::for_aumid(a, ICON_SIDE).map(|p| ImageHandle {
+                            width: p.width,
+                            height: p.height,
+                            pixels: Arc::from(p.pixels),
+                        })
+                    })
+                    .clone();
+            }
+            self.snaps[i].icon = icon;
+        }
+        let keys: Vec<u64> = self.tracked.iter().map(|t| t.key).collect();
+        self.thumbs.retain(|k, _| keys.contains(k));
     }
 
     /// Geçerli oturumun anahtarı: önce nesne kimliği, sonra uygulama kimliği ve başlık
@@ -404,6 +481,15 @@ impl Worker {
 
     /// Seçer, (tam okumada) kapağı yeniler, görünümü kurar ve değiştiyse gönderir.
     /// `only`: yalnızca bu oturumlardan biri gösteriliyorsa görünüm yeniden kurulur.
+    /// Ertelenen geri çekmenin süresi dolduysa gönderir.
+    fn withdraw_if_due(&mut self) {
+        if self.gate.due(Instant::now()) && self.last.take().is_some() {
+            logging::info(ID, "media_withdraw_sent");
+            let _ = self.events.send(Event::Withdraw { module: ID });
+            self.cover = Cover::default();
+        }
+    }
+
     fn emit(&mut self, read_cover: bool, only: Option<&[u64]>) {
         let now = Instant::now();
         if self
@@ -413,12 +499,16 @@ impl Worker {
             self.pick = None;
         }
         let Some(chosen) = model::choose(&self.snaps, self.current, self.pick) else {
-            if self.last.take().is_some() {
-                let _ = self.events.send(Event::Withdraw { module: ID });
+            if self.last.is_some() {
+                if self.gate.empty(now) {
+                    logging::info(ID, "media_withdraw_deferred");
+                }
+            } else {
+                self.cover = Cover::default();
             }
-            self.cover = Cover::default();
             return;
         };
+        self.gate.present();
         if only.is_some_and(|keys| !keys.contains(&self.snaps[chosen].key)) {
             return;
         }
@@ -482,26 +572,79 @@ impl Worker {
         }
     }
 
+    /// Notch'ta gösterilen oturum.
+    fn shown(&self) -> Option<&Tracked> {
+        let key = self
+            .last
+            .as_ref()?
+            .media()?
+            .sessions
+            .iter()
+            .find(|s| s.active)?
+            .key;
+        self.tracked.iter().find(|t| t.key == key)
+    }
+
+    /// Gösterilen oynatıcının ses düzeyini ayarlar (verildiyse) ve sonucu bildirir.
+    fn volume(&self, level: Option<u8>, muted: Option<bool>) {
+        let s = self
+            .shown()
+            .map(|t| ng_platform::audio::AppSessions::find(&t.aumid));
+        if let Some(s) = &s {
+            if let Some(p) = level {
+                s.set_level(f32::from(p.min(100)) / 100.0);
+                s.set_muted(false);
+            }
+            if let Some(m) = muted {
+                s.set_muted(m);
+            }
+        }
+        let volume = s.and_then(|s| s.get()).map(|v| Volume {
+            percent: (v.level.clamp(0.0, 1.0) * 100.0).round() as u8,
+            muted: v.muted,
+        });
+        if volume.is_none() {
+            logging::info(ID, "volume_session_missing");
+        }
+        let _ = self.events.send(Event::Volume { module: ID, volume });
+    }
+
     fn command(&mut self, c: MediaCommand) {
         if let MediaCommand::Select(key) = c {
             self.pick = Some(key);
             return;
         }
-        let Some(key) = self.last.as_ref().and_then(|v| {
-            v.media()
-                .and_then(|m| m.sessions.iter().find(|s| s.active))
-                .map(|s| s.key)
-        }) else {
-            return;
-        };
-        let Some(t) = self.tracked.iter().find(|t| t.key == key) else {
+        let Some(t) = self.shown() else {
             return;
         };
         let s = &t.session;
         let ok = match c {
             MediaCommand::TogglePlay => s.TryTogglePlayPauseAsync().and_then(|o| o.join()),
             MediaCommand::Next => s.TrySkipNextAsync().and_then(|o| o.join()),
-            MediaCommand::Previous => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+            MediaCommand::Previous => {
+                let view = self.last.as_ref();
+                let position = view
+                    .and_then(|v| v.progress)
+                    .map(|p| p.position_at(Instant::now()));
+                let can_seek = view.and_then(|v| v.media()).is_some_and(|m| m.can_seek);
+                let start = s
+                    .GetTimelineProperties()
+                    .and_then(|t| t.StartTime())
+                    .map_or(0, |t| t.Duration);
+                let mut r = Ok(true);
+                for step in model::previous_plan(position, can_seek) {
+                    r = match step {
+                        model::PrevStep::SeekStart => s
+                            .TryChangePlaybackPositionAsync(start)
+                            .and_then(|o| o.join()),
+                        model::PrevStep::Skip => s.TrySkipPreviousAsync().and_then(|o| o.join()),
+                    };
+                    if !matches!(r, Ok(true)) {
+                        break;
+                    }
+                }
+                r
+            }
             MediaCommand::Seek(pos) => {
                 let start = s
                     .GetTimelineProperties()
@@ -511,7 +654,10 @@ impl Worker {
                 s.TryChangePlaybackPositionAsync(ticks)
                     .and_then(|o| o.join())
             }
-            MediaCommand::Select(_) => Ok(true),
+            MediaCommand::Select(_)
+            | MediaCommand::ReadVolume
+            | MediaCommand::SetVolume(_)
+            | MediaCommand::SetMuted(_) => Ok(true),
         };
         if !matches!(ok, Ok(true)) {
             logging::info(ID, "smtc_command_refused");
@@ -543,6 +689,16 @@ fn read_timeline(s: &Session, now_100ns: i64) -> Option<Timeline> {
 }
 
 /// Kapak baytları (güvenli WinRT akışı; WIC çözme `ng_render::image::decode`'da).
+/// Küçük kapak (seçici satırı ikonu).
+fn small(bytes: &[u8]) -> Option<ImageHandle> {
+    let d = ng_render::image::decode(bytes, ICON_SIDE).ok()?;
+    Some(ImageHandle {
+        width: d.width,
+        height: d.height,
+        pixels: Arc::from(d.pixels),
+    })
+}
+
 fn read_thumbnail(s: &Session) -> Option<Vec<u8>> {
     let props = s
         .TryGetMediaPropertiesAsync()

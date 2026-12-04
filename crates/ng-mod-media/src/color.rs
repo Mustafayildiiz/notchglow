@@ -11,10 +11,10 @@ const MAX_SAMPLES: usize = 16_384;
 /// Bu alfanın altındaki pikseller sayılmaz (önceden çarpılmış değerler güvenilmez).
 const MIN_ALPHA: u8 = 128;
 /// Renk sayılması için en az doygunluk ve parlaklık.
-const MIN_SATURATION: f32 = 0.25;
-const MIN_VALUE: f32 = 0.2;
+const MIN_SATURATION: f32 = 0.12;
+const MIN_VALUE: f32 = 0.15;
 /// Kazanan kova örneklerin en az bu kadarını (ağırlıkça değil, sayıca) almalı.
-const MIN_SHARE: f32 = 0.05;
+const MIN_SHARE: f32 = 0.02;
 const BINS: usize = 12;
 
 /// PBGRA (önceden çarpılmış BGRA, satır adımı = genişlik × 4) piksellerden baskın renk:
@@ -119,6 +119,15 @@ mod tests {
         assert_eq!(dominant(&gray, 32, 32), None);
         let dark = image(32 * 32, 32 * 32, [20, 10, 30], [0, 0, 0]);
         assert_eq!(dominant(&dark, 32, 32), None);
+    }
+
+    #[test]
+    fn muted_cover_still_has_a_color() {
+        // Az doygun (S ≈ 0,2) soluk mavi-gri kapak: eski eşikler (0,25) renk bulamıyordu
+        // (kullanıcı denemesi 2026-11-29: dalga hep varsayılan mavideydi).
+        let px = image(32 * 32, 32 * 32, [140, 160, 175], [0, 0, 0]);
+        let c = dominant(&px, 32, 32).expect("soluk renk de renktir");
+        assert!(c[2] > c[0], "{c:?}");
     }
 
     #[test]

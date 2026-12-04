@@ -7,9 +7,11 @@
 //! ```text
 //! DesktopWindowTarget (topmost=false, DComp hedefinin altında)
 //! └─ ContainerVisual (geometrik clip: yuvarlak dikdörtgen)
-//!    ├─ SpriteVisual  ← HostBackdropBrush
-//!    └─ SpriteVisual  ← ton (color/surface)
+//!    └─ SpriteVisual  ← HostBackdropBrush
 //! ```
+//!
+//! Katman yalnızca bulanıklıktır: gövde rengi ve saydamlığı (`color/surface`,
+//! `color/album-tint`) DComp dolgusunda çizilir (ADR 0006 eki 1).
 //!
 //! Notch şeklinde üst köşeler düzdür; WinRT yuvarlak dikdörtgeni tek yarıçap aldığı için
 //! geometri pencerenin üst kenarının yukarısına taşırılır, üst köşeler pencere dışında
@@ -106,11 +108,12 @@ fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
 }
 
 /// Notch penceresinin WinRT katmanı (DComp içeriğinin altında, ADR 0006):
-/// - cam: HostBackdropBrush + ton, şekle kırpılmış (yalnızca cam temalarda)
+/// - cam: HostBackdropBrush, şekle kırpılmış (yalnızca cam temalarda)
 /// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`).
 ///   Geometri compositor'da şekille aynı yaydan canlanır; kenar her aşamada (büyürken,
-///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizgi şeklin kenarında
-///   ortalanır: dış yarısı DComp içeriğinin dışında kalır ve her temada görünür.
+///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizginin iç yarısı gövde
+///   dolgusunun altında kalır; kenara ortalanır ve görünen dış yarısı istenen kalınlıkta
+///   olsun diye iki kat kalın çizilir.
 pub struct Backdrop {
     comp: Compositor,
     _target: DesktopWindowTarget,
@@ -124,7 +127,6 @@ pub struct Backdrop {
     hair_brush: CompositionColorBrush,
     rim: CompositionSpriteShape,
     rim_brush: CompositionLinearGradientBrush,
-    tint: CompositionColorBrush,
     linear: CompositionEasingFunction,
     scale: f32,
 }
@@ -167,9 +169,6 @@ impl Backdrop {
         let geom = comp
             .CreateRoundedRectangleGeometry()
             .map_err(e("winrt_geometry"))?;
-        let tint = comp
-            .CreateColorBrushWithColor(ui_color(Color::rgba(0.0, 0.0, 0.0, 0.0)))
-            .map_err(e("winrt_tint"))?;
         let glass_root = if glass {
             let g = comp.CreateContainerVisual().map_err(e("winrt_visual"))?;
             w(g.SetSize(size))?;
@@ -183,12 +182,8 @@ impl Backdrop {
                 .CreateHostBackdropBrush()
                 .map_err(e("winrt_backdrop_brush"))?;
             w(backdrop.SetBrush(&brush))?;
-            let tint_visual = comp.CreateSpriteVisual().map_err(e("winrt_visual"))?;
-            w(tint_visual.SetSize(size))?;
-            w(tint_visual.SetBrush(&tint))?;
             let children = g.Children().map_err(e("winrt_visual"))?;
             w(children.InsertAtTop(&backdrop))?;
-            w(children.InsertAtTop(&tint_visual))?;
             w(top.InsertAtTop(&g))?;
             Some(g)
         } else {
@@ -235,23 +230,20 @@ impl Backdrop {
             hair_brush,
             rim,
             rim_brush,
-            tint,
             linear,
             scale,
         })
     }
 
-    /// Kenar görünümü. `opaque`: gövde opak (çizginin iç yarısı içeriğin altında kalır;
-    /// görünen genişlik aynı kalsın diye çizgi iki kat kalın). `rim`: kenar ışığı
+    /// Kenar görünümü. `rim`: kenar ışığı
     /// duraklarıyla (konum 0–1 yukarıdan aşağı, renk) veya yok.
     pub fn set_edges(
         &self,
         hair: Color,
         hair_w: f32,
         rim: Option<(&[(f32, Color)], f32)>,
-        opaque: bool,
     ) -> Result<()> {
-        let k = if opaque { 2.0 } else { 1.0 } * self.scale;
+        let k = 2.0 * self.scale;
         let w = |r: windows::core::Result<()>| r.map_err(e("winrt_shape"));
         w(self.hair_brush.SetColor(ui_color(hair)))?;
         w(self.hair.SetStrokeThickness(hair_w * k))?;
@@ -270,11 +262,6 @@ impl Backdrop {
             }
             None => w(self.rim.SetStrokeThickness(0.0)),
         }
-    }
-
-    /// Ton rengi (V-06 "bulanıklık yoğunluğu" da ton/opaklık karışımıyla uygulanır).
-    pub fn set_tint(&self, c: Color) -> Result<()> {
-        self.tint.SetColor(ui_color(c)).map_err(e("winrt_tint"))
     }
 
     /// Cam görünürlüğü (saydamlık kapalıysa ton + gren yedeği; kenar kalır).
@@ -329,7 +316,8 @@ impl Backdrop {
 
     /// Sabit şekil (yerleşmiş durum).
     pub fn set_shape(&self, shape: ShapeDip) -> Result<()> {
-        let (o, sz, r) = geometry(shape, self.scale);
+        let full = geometry(shape, self.scale);
+        let (o, sz, r) = full;
         for g in [&self.geom, &self.edge_geom] {
             for p in ["Offset", "Size", "CornerRadius"] {
                 let _ = g.StopAnimation(&HSTRING::from(p));

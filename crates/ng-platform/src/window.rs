@@ -13,10 +13,10 @@
 use std::cell::RefCell;
 use std::mem::size_of;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_OR,
-    SetWindowRgn,
+    ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -24,13 +24,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
-    RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
-    WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
+    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -82,13 +83,44 @@ pub enum WindowMsg {
     SettingChanged,
     /// Fare yakalaması bu pencereden çıktı (bırakıldı ya da başka pencere aldı; Alt+Tab).
     CaptureChanged,
+    /// Fare tekerleği; `delta` bir çentik için ±120 (`WHEEL_DELTA`), pozitif = yukarı.
+    Wheel {
+        delta: i16,
+    },
+    /// İstemci alanının yeni boyutu (piksel; süzülen pencere).
+    Resized {
+        w: i32,
+        h: i32,
+    },
+    /// Kullanıcı taşımaya ya da boyutlandırmaya başladı.
+    MoveSizeStart,
+    /// Kullanıcı taşımayı ya da boyutlandırmayı bitirdi (konum kaydedilir).
+    MoveSizeEnd,
 }
+
+/// Süzülen pencerede bir noktanın anlamı (`WM_NCHITTEST`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NcHit {
+    /// Sürükleyerek taşınır (başlık alanı).
+    Caption,
+    /// Sağ alt köşeden boyutlanır.
+    ResizeBottomRight,
+    /// Uygulama işler (düğmeler, içerik).
+    Client,
+}
+
+/// İsabet işlevi: istemci pikseli (x, y) ve istemci boyutu (w, h). Pencere yordamında eşzamanlı
+/// çağrılır; yalnızca hesaplama yapmalı, pencere çağrısı yapmamalıdır.
+pub type NcHitFn = Box<dyn Fn(i32, i32, i32, i32) -> NcHit>;
 
 type Handler = Box<dyn FnMut(WindowMsg)>;
 
 struct Slot {
     handler: RefCell<Handler>,
     tracking: std::cell::Cell<bool>,
+    /// Süzülen pencere: isabet işlevi ve en küçük boyut (piksel).
+    nchit: Option<NcHitFn>,
+    min_size: std::cell::Cell<(i32, i32)>,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -106,7 +138,40 @@ impl PopupWindow {
         bounds: RectPx,
         handler: impl FnMut(WindowMsg) + 'static,
     ) -> windows::core::Result<Self> {
-        Self::create(class, bounds, WINDOW_EX_STYLE(0), Box::new(handler))
+        Self::create(class, bounds, WINDOW_EX_STYLE(0), Box::new(handler), None)
+    }
+
+    /// Süzülen pencere (M-07): her zaman üstte, etkinleşmez; `nchit`'in verdiği başlık
+    /// alanından taşınır, sağ alt köşeden boyutlanır. En küçük boyut `min_px`.
+    pub fn new_float(
+        class: &str,
+        bounds: RectPx,
+        min_px: (i32, i32),
+        nchit: NcHitFn,
+        handler: impl FnMut(WindowMsg) + 'static,
+    ) -> windows::core::Result<Self> {
+        let w = Self::create(
+            class,
+            bounds,
+            WINDOW_EX_STYLE(0),
+            Box::new(handler),
+            Some(nchit),
+        )?;
+        w._slot.min_size.set(min_px);
+        Ok(w)
+    }
+
+    /// En küçük boyutu günceller (DPI değişince; piksel).
+    pub fn set_min_size(&self, min_px: (i32, i32)) {
+        self._slot.min_size.set(min_px);
+    }
+
+    /// Pencerenin ekran dikdörtgeni (piksel).
+    pub fn rect(&self) -> RectPx {
+        let mut r = RECT::default();
+        // SAFETY: Pencere bu nesneye aittir; yapı yereldir.
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        RectPx::new(r.left, r.top, r.right, r.bottom)
     }
 
     /// Fare olaylarını hiç almayan, tıklamaları alttaki pencerelere (başka süreçler dahil)
@@ -118,6 +183,7 @@ impl PopupWindow {
             bounds,
             WS_EX_LAYERED | WS_EX_TRANSPARENT,
             Box::new(|_| {}),
+            None,
         )?;
         // SAFETY: Katmanlı pencere görünür olmadan önce öznitelik ister; tam opak alfa,
         // içerik DComp'tan.
@@ -146,10 +212,13 @@ impl PopupWindow {
         bounds: RectPx,
         extra: WINDOW_EX_STYLE,
         handler: Handler,
+        nchit: Option<NcHitFn>,
     ) -> windows::core::Result<Self> {
         let slot = Box::new(Slot {
             handler: RefCell::new(handler),
             tracking: std::cell::Cell::new(false),
+            nchit,
+            min_size: std::cell::Cell::new((0, 0)),
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -406,6 +475,48 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     return LRESULT(0);
                 }
                 WM_CAPTURECHANGED => dispatch(slot, WindowMsg::CaptureChanged),
+                WM_MOUSEWHEEL => {
+                    // Üst kelime işaretli tekerlek miktarıdır.
+                    let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
+                    dispatch(slot, WindowMsg::Wheel { delta });
+                    return LRESULT(0);
+                }
+                WM_NCHITTEST if slot.nchit.is_some() => {
+                    let (sx, sy) = point(lparam);
+                    let mut pt = POINT { x: sx, y: sy };
+                    let mut rc = RECT::default();
+                    // SAFETY: Pencere geçerli; yapılar yereldir.
+                    unsafe {
+                        let _ = ScreenToClient(hwnd, &mut pt);
+                        let _ =
+                            windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rc);
+                    }
+                    let hit = slot.nchit.as_ref().map_or(NcHit::Client, |f| {
+                        f(pt.x, pt.y, rc.right - rc.left, rc.bottom - rc.top)
+                    });
+                    return LRESULT(match hit {
+                        NcHit::Caption => HTCAPTION,
+                        NcHit::ResizeBottomRight => HTBOTTOMRIGHT,
+                        NcHit::Client => HTCLIENT,
+                    } as isize);
+                }
+                WM_GETMINMAXINFO if slot.nchit.is_some() => {
+                    let (mw, mh) = slot.min_size.get();
+                    // SAFETY: WM_GETMINMAXINFO'da lparam geçerli bir MINMAXINFO'yu gösterir.
+                    unsafe {
+                        let mmi = &mut *(lparam.0 as *mut MINMAXINFO);
+                        mmi.ptMinTrackSize.x = mw;
+                        mmi.ptMinTrackSize.y = mh;
+                    }
+                    return LRESULT(0);
+                }
+                WM_SIZE => {
+                    let v = lparam.0 as u32;
+                    let (w, h) = (i32::from(v as u16), i32::from((v >> 16) as u16));
+                    dispatch(slot, WindowMsg::Resized { w, h });
+                }
+                WM_ENTERSIZEMOVE => dispatch(slot, WindowMsg::MoveSizeStart),
+                WM_EXITSIZEMOVE => dispatch(slot, WindowMsg::MoveSizeEnd),
                 WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
                 WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
                 _ => {}

@@ -15,11 +15,11 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Lisans: MIT" src="https://img.shields.io/badge/lisans-MIT-informational"></a>
-  <img alt="Durum: tasarım" src="https://img.shields.io/badge/durum-tasar%C4%B1m-orange">
+  <img alt="Durum: geliştirme" src="https://img.shields.io/badge/durum-geli%C5%9Ftirme-orange">
   <img alt="Platform: Windows 11" src="https://img.shields.io/badge/platform-Windows%2011-blue">
 </p>
 
-> **Durum:** Proje tasarım aşamasında. Gereksinimler (SRS) ve arayüz tasarımı hazır, kod henüz yazılmadı. İlk çalışan sürüm geldiğinde Releases sayfasında yayımlanacak.
+> **Durum:** Geliştirme sürüyor (Faz 1). Notch, tema motoru ve medya kontrolleri çalışıyor; şarkı sözleri ve yeni arayüz bir sonraki birleştirmeyle geliyor. Henüz yayımlanmış bir sürüm yok; ilk sürüm Releases sayfasında yayımlanacak.
 
 ## Ne yapar?
 
@@ -58,11 +58,12 @@
 
 ## Yol haritası
 
-1. **v1:** Notch iskeleti ve animasyon, medya, odak modu, Pomodoro, ayarlar penceresi.
-2. Ada taskbar, başlatıcı, denetim merkezi.
-3. Takvim, raf, sistem durumu, sistem olayları.
-4. Agent durumu, uygulama bildirimleri, mini araçlar.
-5. Eklenti altyapısı.
+1. **Faz 1:** notch, tema ve şekil motoru, medya, şarkı sözleri, tepsi simgesi, güncelleme denetimi.
+2. **Faz 2 (v1):** odak modu, Pomodoro, ayarlar penceresi, ilk açılış, maskot animasyonları, erişilebilirlik.
+3. **Faz 3:** sistem olayları, boşta görünüm, toplantı geri sayımı, agent durumu.
+4. **Faz 4:** uygulama bildirimleri, raf ve pano, ekran görüntüsü aracı.
+5. **Faz 5:** ada taskbar, başlatıcı, denetim merkezi.
+6. **Faz 6:** hava durumu, sistem grafikleri, mini araçlar, temalarım.
 
 ## Tasarım
 
@@ -75,6 +76,8 @@ Proje henüz erken aşamada. Fikir, hata bildirimi ve öneriler için [Issues](h
 ## Lisans
 
 [MIT](LICENSE)
+
+Arayüz yazı tipi Inter, SIL Open Font License 1.1 ile dağıtılır ([`crates/ng-render/fonts/OFL.txt`](crates/ng-render/fonts/OFL.txt)).
 
 ---
 

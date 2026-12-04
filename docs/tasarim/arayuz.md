@@ -1,0 +1,147 @@
+# Arayüz tasarım kaynağı
+
+Arayüzün görünümü ve davranışı için tek geçerli kaynak bu dosyadır. Burada yazmayan bir şey için Figma'ya bak. Figma'da da yoksa uydurma, kullanıcıya sor.
+
+## 1. Geçerli tasarım: v2 (karar 2026-11-30, kullanıcı)
+
+- **Biçim kaynağı:** Figma sayfası "Tasarım v2 (2026-11-30)", düğüm `231:2`.
+  - Dosya: https://www.figma.com/design/eRwVevpPYdMpgEi7iVfiBt
+  - Kapalı, hover, açık medya, sözler ve kısa genişlemeler.
+- **Diğer modüller ve ekranlar** sayfa 02–12'de kalır: pomodoro, raf, sistem, hava, taskbar, ayarlar, ilk açılış.
+  - Düzenleri değişmez.
+  - Yalnızca biçimleri v2 ile tutarlıdır: yazı tipi, renk, köşe ve şekil değişkenleri ortak.
+- **Ölçek 1:1.** Figma'daki ölçüler doğrudan DIP'tir; çarpan yok.
+  - Eski "Yeni Sayfa Arayüz Düzenleri" (`216:2`, ×1,6) ve ×2 kararları geçersiz.
+- **Esinlenme:** iPhone Dynamic Island, NotchNook, Alcove, boring.notch, DynamicWin. Kullanıcı örneği: üste bağlı notch, albüm renkli zemin, solda dalga, ortada saat, sağda kapak.
+
+## 2. Biçim dili
+
+- **Yazı tipi:** Inter (OFL), uygulamaya gömülü. Figma `Tip/*` stilleri Inter'dir.
+
+  | Kullanım | Kesim | Boyut |
+  |---|---|---|
+  | Etiket | Medium | 11 |
+  | Yardımcı | Regular | 12 |
+  | Gövde | Regular | 13 |
+  | Gövde vurgulu, başlık, büyük yazılar | Semi Bold | 13, 15, 20, 28, 44 |
+
+  - 13 ve üstünde harf aralığı −%1.
+  - M PLUS Rounded 1c kaldırıldı.
+- **Renk (Liquid Glass Koyu, varsayılan):**
+  - Gövde siyah %70, arkasında gerçek masaüstü bulanıklığı (2026-12-04, kullanıcı: Apple Music'in bulanıklığı gibi; önce %92 idi ve opak görünüyordu).
+  - Medya çalarken zemin albüm renginin koyu bir tonu (X-01; parıltının yerini alır, `[media] glow` bunu açıp kapatır).
+  - Yazı beyaz: birincil %100, ikincil %60, soluk %35. İz %20.
+  - Kenar neredeyse görünmez (%6), metin perdesi yok.
+  - Diğer temalar kendi paletlerini korur.
+- **Şekil (`Şekil` değişkenleri):**
+
+  | Durum | Boyut | Notch köşesi (üst/alt) | Yüzen Ada köşesi |
+  |---|---|---|---|
+  | Kapalı | 220×36 | 0/14 | 18 |
+  | Hover | 236×40 | 0/16 | 20 |
+  | Açık | 400 genişlik, yükseklik içeriğe göre | 0/28 | 28 |
+  | Kısa genişleme | 40 yükseklik, en az 240 genişlik | 0/16 | 20 |
+
+  - Notch üste yapışık, iki yanında 8'lik iç bükey "kulak" var. Yüzen ada üstten 8 aşağıda.
+  - İç boşluk 16 (`shape/pad-x`).
+- **Az kutu ve çerçeve:**
+  - Medya düğmelerinin arka planı yok; yalnızca ikon.
+  - İlerleme çubuğu 4 px.
+  - Sekmeler küçük ikonlardır: seçili olan birincil yazı renginde, diğerleri `text-secondary`in %74'ü (Figma: ikon opaklığı 0,6).
+
+### Temalar (karar 2026-11-30)
+
+Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 sayfasında "Temalar — v2" bölümü (5 tema × Koyu/Açık).
+
+| Tema | Koyu | Açık |
+|---|---|---|
+| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %55 |
+| Material You | tonal mor yüzey, mor vurgu | açık tonal yüzey |
+| Buzlu Cam | buzlu gri cam (#1E1E24 %72) + gren | buzlu açık cam |
+| Düz | opak siyah | opak beyaz |
+| Yüksek Kontrast | siyah, beyaz kenar, camgöbeği vurgu | beyaz, siyah kenar |
+
+- **Albüm tonu** (`color/album-tint`): her tema ve tonun kendi değeri var. Kodda albüm renginden hesaplanır: koyu tonda açıklık 0,13, açık tonda 0,93.
+  - Bu ton, temanın yüzey rengine `fx/album-tint-strength` oranında karışır: Liquid Glass %85, Material You %55, Buzlu Cam %50, Düz %35, Yüksek Kontrast %0 (ton yok). Böylece temalar müzik çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
+  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %62 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
+
+## 3. Medya durumları
+
+- **Kapalı** (v2 ana tasarım, kodda böyle): solda dalga 18×14 (x14), ortada saat (Semi Bold 13), sağda kapak 22 (köşe ~5, sağdan 14). Hover 236×40: ortada şarkı adı, kapak 24.
+- **Açık medya, sözler, söz bulunamadı, servis hatası:** düzen Figma 04 ekranlarıdır (`44:666`, `44:1286`, `44:1409`, `70:811`), 400 genişliğe uyarlanmış ve v2 biçiminde. Bunların v2 sayfasındaki notch'a bağlı kopyaları "04 · Açık paneller (v2)" bölümünde. Kod bu düzeni izler (`crates/ng-notch/src/panel.rs`); 2026-11-30 karşılaştırmasında 5 tema × 2 tonda fark yok.
+  - Açık medya 400×230 (Figma 224 + ses düğmesi): dokuz sekme ikonu (seçili birincil renk, hapsız), kapak 64, başlık ve "sanatçı · oynatıcı", dalga sağda, düz ilerleme ve süreler, oynatıcı seçici (harf kutusu + ok), ortada önceki / oynat-duraklat / sonraki (arka plansız), sağda söz düğmesi.
+  - Sözler 400×342: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
+- **v2 ana tasarımdaki açık medya/sözler** (`232:53`, `232:107`; kapak 56, sağda oynatıcı adı, seçicisiz) yalnızca biçim referansıdır; düzen olarak uygulanmadı. Düzen değişikliği istenirse önce Figma 04 güncellenir.
+
+### Sözlerin hareketi (kullanıcı 2026-12-02)
+
+- Satırlar yerinden yenisine kayar (240 ms); notch ve süzülen pencere aynı kuralı kullanır.
+- Fare tekerleği sözlerde gezdirir (bir çentik iki satır). Senkron sözlerde tekerlek durduktan 4 sn sonra çalan satıra dönülür; düz metin kaldığı yerde durur.
+- Gezerken çalan satır nerede görünüyorsa orada vurgulu kalır.
+
+### Medya ses çubuğu (M-02, kullanıcı tasarımı `268:32503`, 2026-12-04)
+
+- Figma: v2 sayfasında "Medya ses çubuğu — v2" bölümü (`273:30685`).
+- **Ses düğmesi:** açık medya, söz ekranları ve süzülen pencerenin altında ortalı, 93×14: solda küçük hoparlör, yanında o anki sesi gösteren ince çizgi. Sessizken hoparlör çarpılı, çizgi boş. Üstüne gelince ya da çubuk açıkken belirginleşir.
+  - İlk hali düz çizgiydi; sesle ilgili olduğu anlaşılmıyordu (kullanıcı 2026-12-04).
+  - Yer açmak için açık paneller 6 uzadı: medya 230, sözler 342, söz bulunamadı ve hata 272, seçici en çok 374. Süzülen pencerenin boyu değişmedi; ilerleme ile kontrollerin arası 12 → 4.
+- **Çubuk:** 360×36, köşe 18, panelin 9 altında ayrı parça; gövdesi panelle aynı. Solda hoparlör (tıklayınca sessiz), ortada ses izi, sağda yüzde. Dar söz penceresinde pencere kadar geniş; ekranın altında yer yoksa üstte.
+- **Açılış:** ses düğmesine tıkla ya da 0,4 sn bekle; düğmeden büyür. **Kapanış:** tekrar tıkla ya da fare çekildikten 1,5 sn sonra. Fare çubuktayken panel açık kalır; panel kapanınca çubuk da kapanır, pencere taşınınca kapanır.
+- **Ayar:** tıkla, sürükle ya da tekerlek (çentik başına %5; düğmenin üstünde de). Yalnızca o oynatıcının sesi değişir (Windows ses karıştırıcısı); tarayıcıda bütün sekmeler birlikte değişir.
+- Oynatıcının ses oturumu yoksa çubuk soluktur ve yüzde yerine "–" yazar.
+
+### Süzülen söz penceresi (M-07, v2 2026-11-30)
+
+- Figma bileşeni `89:29795`; v2 sayfasında "Süzülen söz penceresi — v2 (5 tema × 2 ton)" bölümü (durum ekranları türetildi).
+- 380×296 varsayılan, en az 300×200, köşe 14; her zaman üstte, taşınır (başlık) ve sağ alttan boyutlanır; konum ve boyut hatırlanır.
+- Başlık: tutamaç, kapak 22, şarkı adı ve sanatçı, "Notch'a geri dön" ve "Kapat" (ikisi de arka plansız).
+- Gövde medya çalarken `color/album-tint`; satırlar (etkin büyük ve kalın), "Sözler: LRCLIB" ilerlemenin üstünde ortalı, ilerleme ve süreler, ortada önceki / oynat-duraklat / sonraki.
+- Durumlar: söz bulunamadı (başlık + kaynak yazısı, kontroller duruyor); çalan yok (şarkı bilgisi, ilerleme ve kontroller gizli, gövde temanın yüzey rengi, ortada "Şu an çalan bir şey yok").
+
+## 4. Kısa genişleme (anlık olay)
+
+- **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
+- **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
+- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda henüz kısa genişleme üreten modül yok.
+
+| Olay | Görünüm (v2) |
+|---|---|
+| Şarj başladı | yeşil şimşek + "%82". Tam dolma bilgisi yok. |
+| Ekran bağlandı | yalnızca ekran ikonu, kapalı boyutta. Ekran bilgisi yok. |
+| Kablosuz kulaklık bağlandı | kulaklık ikonu + cihaz adı. "Bağlandı" yazısı yok. |
+| Kulaklık bağlantısı kesildi | yalnızca kırmızı, üstü çizili kulaklık ikonu. |
+| Metin mesajı | uygulama simgesi; uygulama adı ve altında mesaj, arada boşluk (Figma 03 "Bildirim", 380×70). "Sohbet/Posta" değil, uygulamanın adı. |
+| Mobil etkin nokta | yalnızca biri bağlandığında: mavi ikon + bağlanan cihazın adı. Etkin nokta adı yok. |
+| Ekran görüntüsü alındı | ikon + küçük önizleme. Görüntü boyutu yok. |
+
+## 5. Hareket (kullanıcı şartı 2026-11-30)
+
+- **Kesintisiz açılış:** notch ilk tıklamadan (ya da hover beklemesinden) itibaren tek bir yayla açık hale büyür. Bugünkü "gidip gelerek büyüme" kalkar:
+  - Hover'da kısa büyüyüp sonra yeniden hedeflenen iki aşamalı hareket olmaz.
+  - Açılış sırasında içerik sönüp yeniden belirmez; gövde ve içerik aynı yayla birlikte büyür.
+  - Yay hedefi hareket sürerken değişirse, hareket bulunduğu konum ve hızdan devam eder; başa sarmaz, sıçramaz.
+- Kapanış da aynı ilkeyle, tek yayla olur.
+- Kullanım sırasında (sekme değiştirme, söz görünümüne geçiş, seçici) panel yüksekliği değişirse de geçiş kesintisizdir.
+
+## 6. Kararlar
+
+- **Açık panel tıklamayla kapanmaz** (2026-11-30, kullanıcı: yanlışlıkla çok kapanıyordu). Panel fare çıkınca 300 ms sonra, kısayolla (Win + Alt + N) ya da tam ekranda gizlenince kapanır. Figma 09'daki "açıkta tıklama → kapalı" akışı geçersiz.
+
+- **Kapalı ada içeriği** ayardan seçilir: saat, tarih ya da pil; varsayılan saat. Medya çalarken solda dalga, sağda kapak eklenir.
+- **Tab çubuğu:** dokuz modülün ikonu çizilir. Henüz olmayan modüller soluk ve tıklanamaz.
+- **Süzülen söz penceresi** v2 biçimiyle yazılacak (sözler dalı, dilim 7).
+
+## 7. Çalışma yöntemi (agent için)
+
+1. Bir seferde tek durum yapılır.
+2. Her durumdan sonra `tools/gorsel/karsilastir.ps1` ile görüntü alınır ve Figma'yla yan yana gösterilir.
+3. Kullanıcı onaylamadan sonraki duruma geçilmez.
+4. Ölçüler kodda uydurulmaz. Önce Figma değişkenleri değişir, sonra `cargo run -p ng-tokens` çalıştırılır.
+5. **Eksik durumlar (kullanıcı kararı 2026-11-30):** Figma'da her tema ve tonda her durum çizili değil. Eksik bir ekranla karşılaşınca agent bunu fark eder ve o ekranı ilgili temaya uygun biçimde kendisi türetir. Kaynakları:
+   - aynı durumun başka temadaki çizimi
+   - temanın değişkenleri: renk, ton, albüm tonu
+   - v2 biçim dili
+
+   Türetilen ekran karşılaştırma görüntüsünde "türetildi" diye belirtilir. Bu durumda kullanıcıya ayrıca sormak gerekmez.
+
+Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya sor.

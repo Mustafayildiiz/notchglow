@@ -15,6 +15,7 @@
 pub mod backdrop;
 pub mod decor;
 pub mod error;
+mod font;
 pub mod geom;
 pub mod gpu;
 pub mod icon;
@@ -22,8 +23,9 @@ pub mod image;
 pub mod motion;
 pub mod painter;
 pub mod surface;
+pub mod transition;
 
-pub use decor::{ProgressSpec, WaveSpec};
+pub use decor::{LayerSpec, ProgressSpec, ProgressWave, WaveSpec};
 pub use error::{RenderError, Result};
 pub use geom::{Radii, RectDip, ShapeDip};
 pub use gpu::{Backend, Gpu};
@@ -100,17 +102,123 @@ mod tests {
             .expect("dalga");
             gpu.commit().expect("commit");
         }
-        for (per_sec, knob) in [(0.004, None), (0.0, Some(12.0)), (0.01, Some(12.0))] {
+        for (per_sec, knob, wave) in [
+            (0.004, None, false),
+            (0.0, Some(12.0), false),
+            (0.01, Some(12.0), false),
+            (0.004, None, true),
+            (0.0, None, true),
+        ] {
             s.set_progress(Some(ProgressSpec {
                 track: RectDip::new(51.0, 140.0, 314.0, 4.0),
                 color: Color::rgba(1.0, 1.0, 1.0, 1.0),
                 ratio: 0.6,
                 per_sec,
                 knob: knob.map(|d| (d, Color::rgba(1.0, 1.0, 1.0, 1.0))),
+                wave: wave.then_some(ProgressWave::DEFAULT),
+                rest: wave.then_some(Color::rgba(1.0, 1.0, 1.0, 0.2)),
             }))
             .expect("ilerleme");
             gpu.commit().expect("commit");
         }
+        // Söz katmanı: sabit, kayarak ve kaldırma; içine metin ve ikon çizilir.
+        for slide_from in [0.0, 24.0, -24.0] {
+            s.set_layer(
+                Some(LayerSpec {
+                    rect: RectDip::new(20.0, 108.0, 380.0, 114.0),
+                    slide_from,
+                    duration: 0.24,
+                }),
+                |p| {
+                    p.text(
+                        "Son vagonda bir şarkı kaldı",
+                        RectDip::new(0.0, 40.0, 380.0, 20.0),
+                        TextStyle {
+                            size: 15.0,
+                            weight: 600,
+                            color,
+                            align: Align::Center,
+                        },
+                    );
+                    p.icon(Icon::Soz, RectDip::new(0.0, -20.0, 16.0, 16.0), color);
+                },
+            )
+            .expect("katman");
+            gpu.commit().expect("commit");
+        }
+        s.set_layer(None, |_| {}).expect("katman kaldır");
+        // Dolgu katmanı (içeriğin altında) ve içerik solması/belirmesi.
+        for c in [color, Color::rgba(0.04, 0.04, 0.05, 0.55)] {
+            s.set_fill(|p| {
+                p.fill_shape(
+                    ShapeDip {
+                        rect: RectDip::new(0.0, 0.0, 400.0, 260.0),
+                        radii: Radii::default(),
+                    },
+                    c,
+                )
+            })
+            .expect("dolgu");
+            gpu.commit().expect("commit");
+        }
+        // Ortak öğe geçişi: taşınan, birbirine geçen, giren ve çıkan öğeler.
+        {
+            use crate::transition::{Element, Role};
+            let r = |x: f32, y: f32, w: f32| RectDip::new(x, y, w, w);
+            let els = [
+                Element {
+                    from: r(10.0, 10.0, 22.0),
+                    to: r(20.0, 56.0, 64.0),
+                    role: Role::Move,
+                },
+                Element {
+                    from: r(40.0, 10.0, 60.0),
+                    to: r(98.0, 69.0, 120.0),
+                    role: Role::Morph,
+                },
+                Element {
+                    from: r(0.0, 0.0, 10.0),
+                    to: r(40.0, 16.0, 30.0),
+                    role: Role::Enter,
+                },
+                Element {
+                    from: r(150.0, 10.0, 30.0),
+                    to: r(150.0, 10.0, 30.0),
+                    role: Role::Exit,
+                },
+            ];
+            s.begin_transition(
+                ng_anim::SpringParams::DEFAULT,
+                &els,
+                |p| {
+                    p.fill_shape(
+                        ShapeDip {
+                            rect: r(10.0, 10.0, 22.0),
+                            radii: Radii::default(),
+                        },
+                        color,
+                    )
+                },
+                |p| {
+                    p.fill_shape(
+                        ShapeDip {
+                            rect: r(20.0, 56.0, 64.0),
+                            radii: Radii::default(),
+                        },
+                        color,
+                    )
+                },
+            )
+            .expect("geçiş");
+            gpu.commit().expect("commit");
+            s.end_transition().expect("geçiş bitti");
+            gpu.commit().expect("commit");
+        }
+        s.fade_content(1.0, 0.0, 0.0, 0.09).expect("söndür");
+        s.fade_content(0.0, 1.0, 0.0, 0.18).expect("belirt");
+        s.set_content_opacity(1.0).expect("opaklık");
+        s.fade_decor_in(0.12).expect("süs belir");
+        gpu.commit().expect("commit");
         s.set_decor_opacity(0.0).expect("opaklık");
         s.set_wave(None).expect("dalga kaldır");
         s.set_progress(None).expect("ilerleme kaldır");

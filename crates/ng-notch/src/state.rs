@@ -6,12 +6,17 @@
 //! testiyle denetlenir.
 //!
 //! Kurallar (kullanıcı kararı 2026-11-28, spike 03, Figma 09):
-//! - Fare hapa gelince 0 ms'de Hover şekli. Hover tetikleyicisi açıksa fare
-//!   [`DWELL`] kalınca panel açılır; tıklama (tetikleyici açıksa) hemen açar.
+//! - **Kesintisiz açılış (kullanıcı şartı 2026-11-30, docs/tasarim/arayuz.md §5):**
+//!   hover tetikleyicisi açıksa fare gelince hap büyümez; fare [`DWELL`] kalınca ya da
+//!   tıklanınca kapalıdan açığa tek yayla geçilir (ara Hover adımı yok). Hover
+//!   tetikleyicisi kapalıysa fare gelince 0 ms'de Hover şekli (yalnızca büyür) ve
+//!   tıklama açar.
 //! - Fare çıkınca [`CLOSE_DELAY`] sonra kapanır (histerezis); süre dolmadan geri gelirse
 //!   kapanma iptal olur.
-//! - Açıkken tıklama kapatır. Fare hâlâ üstündeyse Hover'a döner ama bekleme yeniden
-//!   kurulmaz (aksi halde hemen yeniden açılırdı); fare çıkıp girince kurulur.
+//! - Açıkken tıklama kapatmaz (kullanıcı kararı 2026-11-30); panel fare çıkınca
+//!   [`CLOSE_DELAY`] sonra ya da kısayolla kapanır. Kısayolla kapatıldığında fare
+//!   üstündeyse bekleme yeniden kurulmaz (aksi halde hemen yeniden açılırdı); fare çıkıp
+//!   girince kurulur.
 //! - Kısayol aç/kapa yapar. Kısayolla açılan panel fare girip çıkana kadar açık kalır.
 //! - Olay gelince ([`Input::Pulse`], tetikleyici açıksa) kapalı notch kısa genişler,
 //!   [`PULSE_HOLD`] sonra geri döner; kuyruktakiler [`QUEUE_STEP`] arayla gösterilir.
@@ -43,6 +48,8 @@ pub enum SpringKind {
     Open,
     Close,
     Short,
+    /// Notch'un gizliden ekrana inişi (kullanıcı isteği 2026-11-29: biraz daha yavaş).
+    Reveal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,6 +70,10 @@ pub enum Input {
     /// Görünürlük kararı notch'u gizledi (N-07, N-10).
     Hide,
     Show,
+    /// Paneli aç (süzülen pencereden "Notch'a geri dön", M-07).
+    Open,
+    /// Açık paneli kapat (sözler pencereye alındı, M-07).
+    Close,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,8 +177,10 @@ impl Machine {
                     Phase::Closed => {}
                 }
             }
+            // Açıkken tıklama kapatmaz (kullanıcı kararı 2026-11-30: yanlışlıkla çok
+            // kapanıyordu). Panel fare çıkınca, kısayolla ya da gizlenince kapanır.
             Input::Click if self.triggers.click => match self.phase {
-                Phase::Open => self.close(&mut fx),
+                Phase::Open => {}
                 Phase::Closed | Phase::Hover | Phase::Short => self.open(&mut fx),
             },
             Input::Hotkey if self.triggers.hotkey => {
@@ -178,6 +191,16 @@ impl Machine {
                 }
             }
             Input::Click | Input::Hotkey => {}
+            Input::Open => {
+                if self.phase != Phase::Open {
+                    self.open(&mut fx);
+                }
+            }
+            Input::Close => {
+                if self.phase == Phase::Open {
+                    self.close(&mut fx);
+                }
+            }
             Input::Pulse => {
                 if !self.triggers.auto_open {
                     return fx;
@@ -193,7 +216,7 @@ impl Machine {
                 fx.push(Effect::Stop(Timer::Dwell));
                 if self.inside
                     && self.dwell_armed
-                    && matches!(self.phase, Phase::Hover | Phase::Short)
+                    && matches!(self.phase, Phase::Closed | Phase::Hover | Phase::Short)
                 {
                     self.dwell_armed = false;
                     self.go(&mut fx, Phase::Open, SpringKind::Open);
@@ -253,12 +276,14 @@ impl Machine {
         self.dwell_armed = true;
         fx.push(Effect::Stop(Timer::Close));
         match self.phase {
-            Phase::Closed => self.go(fx, Phase::Hover, SpringKind::Open),
+            // Hover tetikleyicisi açıkken ara büyüme yok: bekleme dolunca tek yayla açılır.
+            Phase::Closed if !self.triggers.hover => self.go(fx, Phase::Hover, SpringKind::Open),
             // Fare üstündeyken kısa genişleme bekletilir.
             Phase::Short => fx.push(Effect::Stop(Timer::Pulse)),
-            Phase::Hover | Phase::Open => {}
+            Phase::Closed | Phase::Hover | Phase::Open => {}
         }
-        if self.triggers.hover && matches!(self.phase, Phase::Hover | Phase::Short) {
+        if self.triggers.hover && matches!(self.phase, Phase::Closed | Phase::Hover | Phase::Short)
+        {
             fx.push(Effect::Start(Timer::Dwell, DWELL));
         }
     }
@@ -283,7 +308,7 @@ impl Machine {
     /// Hover veya açık durumdan aşağı iner: fare üstündeyse Hover'a, değilse kuyrukta
     /// kısa genişleme varsa ona, yoksa kapalıya.
     fn collapse(&mut self, fx: &mut Vec<Effect>) {
-        if self.inside {
+        if self.inside && !self.triggers.hover {
             self.go(fx, Phase::Hover, SpringKind::Close);
         } else if self.queued > 0 {
             self.queued -= 1;
@@ -328,10 +353,10 @@ mod tests {
     }
 
     #[test]
-    fn hover_grows_then_dwell_opens() {
+    fn enter_waits_then_opens_in_one_motion() {
         let mut m = Machine::new(Triggers::ALL);
         let fx = m.step(Input::PointerEnter);
-        assert_eq!(animates(&fx), [Phase::Hover]);
+        assert!(animates(&fx).is_empty(), "ara Hover büyümesi yok");
         assert!(starts(&fx, Timer::Dwell));
         let fx = m.step(Input::Elapsed(Timer::Dwell));
         assert_eq!(animates(&fx), [Phase::Open]);
@@ -374,15 +399,24 @@ mod tests {
     }
 
     #[test]
-    fn leave_during_hover_does_not_open() {
+    fn click_before_dwell_opens_once() {
+        let mut m = Machine::new(Triggers::ALL);
+        m.step(Input::PointerEnter);
+        // Tek hareket: kapalıdan açığa.
+        assert_eq!(animates(&m.step(Input::Click)), [Phase::Open]);
+        assert!(animates(&m.step(Input::Elapsed(Timer::Dwell))).is_empty());
+    }
+
+    #[test]
+    fn leave_before_dwell_does_not_open() {
         let mut m = Machine::new(Triggers::ALL);
         m.step(Input::PointerEnter);
         m.step(Input::PointerLeave);
-        // Çıkıştan sonra gelen bekleme zamanlayıcısı açmaz.
+        // Çıkıştan sonra gelen bekleme zamanlayıcısı açmaz; hap hiç büyümedi.
         let fx = m.step(Input::Elapsed(Timer::Dwell));
         assert!(animates(&fx).is_empty());
-        let fx = m.step(Input::Elapsed(Timer::Close));
-        assert_eq!(animates(&fx), [Phase::Closed]);
+        assert!(animates(&m.step(Input::Elapsed(Timer::Close))).is_empty());
+        assert_eq!(m.phase(), Phase::Closed);
     }
 
     #[test]
@@ -399,11 +433,14 @@ mod tests {
     }
 
     #[test]
-    fn click_toggles_and_does_not_reopen_while_inside() {
+    fn click_opens_but_never_closes() {
         let mut m = Machine::new(Triggers::ALL);
         m.step(Input::PointerEnter);
         assert_eq!(animates(&m.step(Input::Click)), [Phase::Open]);
-        assert_eq!(animates(&m.step(Input::Click)), [Phase::Hover]);
+        assert!(m.step(Input::Click).is_empty(), "açıkken tıklama kapatmaz");
+        assert_eq!(m.phase(), Phase::Open);
+        // Kısayolla kapanır; fare içeride kalsa da yeniden açılmaz.
+        assert_eq!(animates(&m.step(Input::Hotkey)), [Phase::Closed]);
         // Bekleme kurulu değil: fare içeride kalsa da yeniden açılmaz.
         assert!(animates(&m.step(Input::Elapsed(Timer::Dwell))).is_empty());
         // Çıkıp girince yeniden kurulur.
@@ -532,13 +569,26 @@ mod tests {
     }
 
     #[test]
+    fn open_and_close_inputs() {
+        let mut m = Machine::new(Triggers::ALL);
+        assert!(
+            animates(&m.step(Input::Close)).is_empty(),
+            "kapalıyken etkisiz"
+        );
+        assert_eq!(animates(&m.step(Input::Open)), [Phase::Open]);
+        assert!(animates(&m.step(Input::Open)).is_empty(), "açıkken etkisiz");
+        assert_eq!(animates(&m.step(Input::Close)), [Phase::Closed]);
+    }
+
+    #[test]
     fn engaged_tracks_pointer_and_phase() {
         let mut m = Machine::new(Triggers::ALL);
         assert!(!m.engaged());
         m.step(Input::PointerEnter);
         assert!(m.engaged());
+        m.step(Input::Elapsed(Timer::Dwell));
         m.step(Input::PointerLeave);
-        assert!(m.engaged(), "Hover'dan kapanış bekleniyor");
+        assert!(m.engaged(), "açıktan kapanış bekleniyor");
         m.step(Input::Elapsed(Timer::Close));
         assert!(!m.engaged());
     }

@@ -75,3 +75,48 @@
 - Notch komutu olay yoluna koyar; yalnızca kimliği eşleşen modül uygular.
 
 **Ayar:** `[media] glow` (X-01, varsayılan açık).
+
+## Ek 2 (2026-11-29, adım 5): sözler
+**Sonuç olayı:**
+- Sözler `Present` ile gelmez. Öncelik seçicide ayrı bir öğe olmazlar; medya görünümüne eklenirler.
+- Söz modülü sonucu `Event::Lyrics { track: TrackKey, state: Box<LyricsState> }` ile verir.
+- `LyricsState` şunlardan biridir:
+  - `Loading`
+  - `Synced` (zaman damgalı satırlar)
+  - `Plain` (düz satırlar)
+  - `Instrumental`
+  - `NotFound`
+  - `Failed { retry_in }`
+
+**Şarkı anahtarı:**
+- `TrackKey` medya görünümünden üretilir: etkin oturum, başlık, sanatçı ve albümün FNV-1a özeti.
+- Söz modülü ve notch aynı anahtarı hesaplar. Notch, çalan şarkıyla eşleşmeyen geç sonucu düşürür.
+- Süre anahtara girmez, çünkü SMTC süreyi başlıktan sonra bildirebiliyor.
+
+**Modülün girdisi:**
+- Söz modülü notch'u ya da medya modülünü çağırmaz.
+- Çalan şarkıyı, olay yolunda bütün modüllere dağıtılan medya `Present`/`Withdraw` olaylarından okur.
+- `MediaDetail.album` bu yüzden eklendi.
+
+**Komutlar:** `Command::Lyrics(LyricsCommand)`.
+- `Want(bool)`: sözler ekranda mı. İstek yalnızca o zaman gider (ADR 0013).
+- `Retry`: kullanıcı "Tekrar dene"ye bastı.
+
+**Ayar:** `[lyrics] open_in = "notch" | "window" | "last"` (M-08, varsayılan `notch`).
+
+## Ek 3 (2026-11-29, görsel tur 2): seçici ikonları
+- `SessionItem.icon: Option<ImageHandle>`: oynatıcı seçicisinin satır ve çip ikonu.
+- **Uygulamalar:** ikon Shell'den gelir (`ng_platform::app_icon`):
+  - önce `shell:AppsFolder\<AUMID>`;
+  - AUMID bir exe adıysa çalışan sürecin exe dosyası.
+- **Tarayıcı oturumları:** site ikonu için siteye istek gerekirdi; bu NF-08'in ağ izin listesine aykırı ve SMTC site adresini vermiyor. Satırda oturumun kendi kapağı gösterilir; yoksa tarayıcının ikonu.
+- İkonlar medya iş parçacığında önbelleğe alınır:
+  - uygulama ikonu AUMID başına bir kez;
+  - tarayıcı kapağı şarkı adı değişince yenilenir.
+- Notch ikonları görünüm başına bir kez GPU'ya yükler; eşitlik tampon kimliğiyledir. İkon yoksa Figma'daki harf kutusu çizilir.
+
+## Ek 4 (2026-12-04): ses düzeyi
+- `MediaCommand::{ReadVolume, SetVolume(yüzde), SetMuted}`: notch → medya modülü.
+- `Event::Volume { module, volume: Option<Volume> }`: medya modülü → notch. `Present`'in parçası değildir; sürüklerken her adımda bütün görünüm yeniden kurulmasın.
+- Ses, gösterilen SMTC oturumunun uygulamasınındır: `ng_platform::audio` uygulama kimliğini (AUMID) Windows ses oturumunun süreciyle eşler (mağaza uygulamasında paket ailesi, diğerlerinde exe adı). Sistem ses düzeyine dokunulmaz.
+- Yalnızca çubuk açılınca, oynatıcı değişince ve ayardan sonra okunur; dinleme ve polling yok. Çubuk açıkken ses karıştırıcısından yapılan değişiklik görünmez.

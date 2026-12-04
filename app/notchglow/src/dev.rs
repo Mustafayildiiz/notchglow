@@ -10,12 +10,21 @@
 //!   uygulanmaz (görsel karşılaştırma; ekranda tam ekran bir pencere olsa da notch görünür)
 //! - `--fake-media`: SMTC yerine Figma'daki örnek medyayı göster (görsel karşılaştırmada
 //!   kullanıcının çaldığı şey ekran görüntüsüne girmesin; ADR 0005)
+//! - `--fake-lyrics [synced|plain|loading|notfound|instrumental|error]`: LRCLIB yerine
+//!   Figma'daki örnek söz satırları ya da durumu (ağa çıkılmaz; `--fake-media` ile)
+//! - `--lyrics`: açık panel söz görünümüyle başlasın
+//! - `--float`: süzülen söz penceresi açık başlasın (görsel karşılaştırma; konum
+//!   `state.toml`'a yazılmaz)
+//! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ng_core::{Detail, ImageHandle, MediaDetail, PlayStatus, Progress, SessionItem, ViewState};
+use ng_core::{
+    Detail, ImageHandle, LyricLine, LyricsState, MediaDetail, PlayStatus, Progress, SessionItem,
+    ViewState,
+};
 use ng_notch::DevOptions;
 use ng_notch::state::Phase;
 
@@ -25,12 +34,15 @@ pub struct Dev {
     pub config: Option<PathBuf>,
     pub notch: DevOptions,
     pub fake_media: bool,
+    pub fake_lyrics: Option<LyricsState>,
 }
 
-pub fn parse(mut args: impl Iterator<Item = String>) -> Dev {
+pub fn parse(args: impl Iterator<Item = String>) -> Dev {
     let mut cfg = None;
     let mut fake_media = false;
+    let mut fake_lyrics = None;
     let mut o = DevOptions::default();
+    let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" => cfg = args.next().map(PathBuf::from),
@@ -43,6 +55,13 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Dev {
             }
             "--no-glass" => o.no_glass = true,
             "--fake-media" => fake_media = true,
+            "--lyrics" => o.lyrics = true,
+            "--float" => o.float = true,
+            "--volume" => o.volume = true,
+            "--fake-lyrics" => {
+                let kind = args.next_if(|v| !v.starts_with("--"));
+                fake_lyrics = Some(fake_lyrics_state(kind.as_deref().unwrap_or("synced")));
+            }
             "--state" => {
                 o.state = match args.next().as_deref() {
                     Some("closed") => Some(Phase::Closed),
@@ -59,7 +78,99 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Dev {
         config: cfg,
         notch: o,
         fake_media,
+        fake_lyrics,
     }
+}
+
+/// Figma 04 "Medya + şarkı sözleri" örnek satırları (özgün metin; gerçek şarkı sözü yok).
+/// Sahte ilerleme 1:12'de başlar: etkin satır "Son vagonda bir şarkı kaldı" 18 s kalır
+/// (görsel karşılaştırma sırasında satır değişmesin), sonra satırlar akar.
+pub fn fake_lyrics_state(kind: &str) -> LyricsState {
+    const LINES: [(u64, &str); 9] = [
+        (54, "Sokak lambaları tek tek söner"),
+        (63, "Rayların sesi yavaşça gelir"),
+        (72, "Son vagonda bir şarkı kaldı"),
+        (90, "Pencereden sabah düşer"),
+        (99, "Biz yine de uyanık kalırız"),
+        (106, ""),
+        (110, "Kıyıda bir ışık yanar"),
+        (116, "Tren durur, şarkı sürer"),
+        (122, "Gece biter, biz kalırız"),
+    ];
+    let synced = || -> Vec<LyricLine> {
+        LINES
+            .iter()
+            .map(|(s, t)| LyricLine {
+                at: Duration::from_secs(*s),
+                text: (*t).to_owned(),
+            })
+            .collect()
+    };
+    match kind {
+        "plain" => LyricsState::Plain(Arc::from(
+            LINES
+                .iter()
+                .map(|(_, t)| (*t).to_owned())
+                .collect::<Vec<_>>(),
+        )),
+        "loading" => LyricsState::Loading,
+        "notfound" => LyricsState::NotFound,
+        "instrumental" => LyricsState::Instrumental,
+        "error" => LyricsState::Failed {
+            retry_in: Some(Duration::from_secs(30)),
+        },
+        _ => LyricsState::Synced(Arc::from(synced())),
+    }
+}
+
+/// `--fake-media` ile ses çubuğu: komutları uygular, gerçek ses düzeyine dokunmaz.
+pub struct FakeVolume(ng_core::Volume);
+
+impl Default for FakeVolume {
+    fn default() -> Self {
+        Self(ng_core::Volume {
+            percent: 72,
+            muted: false,
+        })
+    }
+}
+
+impl ng_core::Module for FakeVolume {
+    fn id(&self) -> ng_core::ModuleId {
+        ng_mod_media::ID
+    }
+
+    fn start(&mut self, _ctx: &mut ng_core::Ctx<'_>) -> Result<(), ng_core::ModuleError> {
+        Ok(())
+    }
+
+    fn on_event(&mut self, ev: &ng_core::Event, ctx: &mut ng_core::Ctx<'_>) {
+        use ng_core::{Command, Event, MediaCommand as M};
+        let Event::Command {
+            command: Command::Media(c),
+            ..
+        } = ev
+        else {
+            return;
+        };
+        match *c {
+            M::ReadVolume => {}
+            M::SetVolume(percent) => {
+                self.0 = ng_core::Volume {
+                    percent,
+                    muted: false,
+                };
+            }
+            M::SetMuted(m) => self.0.muted = m,
+            _ => return,
+        }
+        let _ = ctx.events.send(Event::Volume {
+            module: ng_mod_media::ID,
+            volume: Some(self.0),
+        });
+    }
+
+    fn shutdown(&mut self) {}
 }
 
 /// Figma 04 "Medya — varsayılan" örneği: "Gece Treni / Ada Kıyı", 1:12 / 3:45, çalıyor;
@@ -82,6 +193,7 @@ pub fn fake_media() -> ViewState {
         title: title.into(),
         playing,
         active: key == 1,
+        icon: None,
     };
     ViewState {
         icon: ng_mod_media::model::ICON,
@@ -103,6 +215,7 @@ pub fn fake_media() -> ViewState {
         detail: Some(Box::new(Detail::Media(MediaDetail {
             player: "Müzik çalar".into(),
             artist: "Ada Kıyı".into(),
+            album: String::new(),
             status: PlayStatus::Playing,
             can_prev: true,
             can_next: true,
@@ -139,6 +252,34 @@ mod tests {
         assert_eq!(o.toggles, 3);
         assert!(o.no_glass && !o.simulate_lost && !d.fake_media);
         assert!(parse(["--fake-media".to_owned()].into_iter()).fake_media);
+        let d = parse(
+            ["--fake-lyrics", "error", "--lyrics"]
+                .iter()
+                .map(|s| (*s).to_owned()),
+        );
+        assert!(d.notch.lyrics);
+        assert!(matches!(d.fake_lyrics, Some(LyricsState::Failed { .. })));
+        let d = parse(
+            ["--fake-lyrics", "--lyrics"]
+                .iter()
+                .map(|s| (*s).to_owned()),
+        );
+        assert!(matches!(d.fake_lyrics, Some(LyricsState::Synced(_))));
+        assert!(
+            d.notch.lyrics,
+            "değersiz --fake-lyrics sonraki bayrağı yutmaz"
+        );
+    }
+
+    #[test]
+    fn fake_lyrics_active_line_holds_for_screenshots() {
+        let LyricsState::Synced(lines) = fake_lyrics_state("synced") else {
+            panic!()
+        };
+        let at = |s| LyricLine::active(&lines, Duration::from_secs(s));
+        assert_eq!(at(72), Some(2));
+        assert_eq!(at(89), Some(2), "18 s aynı satır");
+        assert_eq!(lines[2].text, "Son vagonda bir şarkı kaldı");
     }
 
     #[test]

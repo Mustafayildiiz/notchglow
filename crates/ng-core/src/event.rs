@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::module::ModuleId;
-use crate::present::{Command, PriorityClass, ViewState};
+use crate::present::{Command, LyricsState, PriorityClass, TrackKey, ViewState, Volume};
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -47,6 +47,19 @@ pub enum Event {
     /// Notch'tan modüle komut (ADR 0008: ters yön de olaydır; ör. oynat/duraklat, sarma).
     /// Yalnızca `module` kimlikli modül uygular.
     Command { module: ModuleId, command: Command },
+    /// Söz modülünün sonucu (M-06, ADR 0008 eki 2). `Present` değildir: sözler öncelik
+    /// seçicide ayrı bir öğe olmaz, medya görünümüne eklenir. `track` çalan şarkıyla
+    /// eşleşmezse notch sonucu düşürür.
+    Lyrics {
+        track: TrackKey,
+        state: Box<LyricsState>,
+    },
+    /// Gösterilen oynatıcının ses düzeyi (`MediaCommand::ReadVolume` yanıtı ve ayardan
+    /// sonra). `None`: oynatıcının ses oturumu bulunamadı.
+    Volume {
+        module: ModuleId,
+        volume: Option<Volume>,
+    },
     /// Uygulama kapanıyor.
     Shutdown,
 }

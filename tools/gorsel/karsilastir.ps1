@@ -10,6 +10,8 @@
 #     -Exe target/release/notchglow.exe -OutDir docs/gorsel/faz1 [-Tone 0]
 #     [-Durum kapali|hover|kisa|acik] [-W 375 -H 120 -Zemin docs/gorsel/faz1/figma/zemin-duvar-kagidi.png]
 #     [-Medya]  # --fake-media: Figma'daki örnek medya (kişisel müzik görüntüye girmez)
+#     [-Sozler synced|plain|loading|notfound|instrumental|error -H 400]  # açık söz görünümü,
+#        sahte medya + sahte sözler (LRCLIB'e istek gitmez; M-06)
 param(
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$OutDir,
@@ -19,7 +21,8 @@ param(
   [int]$H = 300,
   # Zemin görseli (ör. docs/gorsel/faz1/figma/zemin-duvar-kagidi.png): W x H'ye gerilir.
   [string]$Zemin = "",
-  [switch]$Medya
+  [switch]$Medya,
+  [string]$Sozler = ""
 )
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -72,10 +75,11 @@ for ($t = 0; $t -lt $themes.Count; $t++) {
       "monitor = `"primary`""
     ) | Set-Content -Encoding ascii $cfg
     $appArgs = @("--config", "`"$cfg`"", "--state", $state)
-    if ($Medya) { $appArgs += "--fake-media" }
+    if ($Medya -or $Sozler -ne "") { $appArgs += "--fake-media" }
+    if ($Sozler -ne "") { $appArgs += @("--fake-lyrics", $Sozler, "--lyrics") }
     $p = Start-Process -FilePath $Exe -ArgumentList $appArgs -PassThru
     Pump 1800
-    $prefix = if ($Medya) { "medya" } else { "kabuk" }
+    $prefix = if ($Sozler -ne "") { "soz-$Sozler" } elseif ($Medya) { "medya" } else { "kabuk" }
     $name = "$prefix-$($themes[$t])-$($shapes[$s])-$($tones[$Tone])-$Durum.png"
     $bmp = New-Object System.Drawing.Bitmap $W, $H
     $g = [System.Drawing.Graphics]::FromImage($bmp)

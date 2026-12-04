@@ -51,6 +51,13 @@ pub struct Surface {
     _target: IDCompositionTarget,
     root: IDCompositionVisual,
     body: IDCompositionVisual,
+    /// Gövdenin opaklığı (içerik geçişte söner ve belirir; dolgu katmanı etkilenmez).
+    content_fx: IDCompositionEffectGroup,
+    /// Gövde dolgusu (yüzey rengi, gren, metin perdesi): içeriğin altında, aynı clip'le.
+    /// İçerik geçişte solup belirirken panel dolu görünsün (kullanıcı denemesi 2026-11-29).
+    fill: Option<IDCompositionVisual>,
+    /// Ortak öğe geçişinin katmanı (geçiş sürerken; bkz. `transition`).
+    transition: Option<IDCompositionVisual>,
     /// Kök visual'ın opaklığı (gölge akışı, gizlenirken solma; ADR 0010 eki).
     fx: IDCompositionEffectGroup,
     clip: IDCompositionRectangleClip,
@@ -94,6 +101,8 @@ impl Surface {
             // Spike 03: clip'li visual'da yumuşak kenar.
             body.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
                 .map_err(e("dcomp_border"))?;
+            let content_fx = gpu.dcomp.CreateEffectGroup().map_err(e("dcomp_effect"))?;
+            body.SetEffect(&content_fx).map_err(e("dcomp_effect"))?;
             root.AddVisual(&body, false, None).map_err(e("dcomp_add"))?;
             let fx = gpu.dcomp.CreateEffectGroup().map_err(e("dcomp_effect"))?;
             root.SetEffect(&fx).map_err(e("dcomp_effect"))?;
@@ -114,6 +123,9 @@ impl Surface {
                 _target: target,
                 root,
                 body,
+                content_fx,
+                fill: None,
+                transition: None,
                 fx,
                 clip,
                 swap,
@@ -246,6 +258,7 @@ impl Surface {
             factory: &self.gpu.d2d_factory,
             brush: &self.brush,
             dwrite: &self.gpu.dwrite,
+            fonts: self.gpu.fonts.as_ref().map(|f| &f.collection),
             grain: &self.grain.bmp,
             svg: &self.svg,
             err: None,
@@ -327,8 +340,268 @@ impl Surface {
     /// doğrusal ilerler (M-04). Uygulanması için `Gpu::commit`.
     pub fn set_progress(&mut self, spec: Option<crate::decor::ProgressSpec>) -> Result<()> {
         let s = self.scale();
-        // SAFETY: Cihaz, bağlam ve kapsayıcı bu yüzeye aittir.
-        unsafe { self.decor.set_progress(&self.gpu.dcomp, &self.ctx, s, spec) }
+        // Dalgalı biçim: bir dalga boyu fazla genişlikte sinüs yüzeyi; faz compositor'da akar.
+        let wave = match spec.and_then(|p| p.wave.map(|w| (p, w))) {
+            Some((p, w)) => {
+                let h = w.surface_height();
+                Some(
+                    self.paint_surface(p.track.w + w.wavelength, h, (0.0, 0.0), |painter| {
+                        painter.sine(
+                            0.0,
+                            p.track.w + w.wavelength,
+                            h / 2.0,
+                            w.amplitude,
+                            w.wavelength,
+                            0.0,
+                            p.color,
+                            w.stroke,
+                        );
+                    })?,
+                )
+            }
+            None => None,
+        };
+        // SAFETY: Cihaz, bağlam, yüzey ve kapsayıcı bu yüzeye aittir.
+        unsafe {
+            self.decor
+                .set_progress(&self.gpu.dcomp, &self.ctx, s, spec, wave.as_ref())
+        }
+    }
+
+    /// Kayan içerik katmanını kurar (`None` kaldırır) ve `f` ile içine çizer (M-06 söz
+    /// satırları). Katman süs kapsayıcısındadır: şekil animasyonunda dalga ve ilerlemeyle
+    /// birlikte gizlenir. `slide_from` verilmişse içerik compositor'da yerine kayar; uygulama
+    /// kare üretmez. Uygulanması için `Gpu::commit`.
+    pub fn set_layer(
+        &mut self,
+        spec: Option<crate::decor::LayerSpec>,
+        f: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<()> {
+        let Some(l) = spec else {
+            // SAFETY: Kapsayıcı bu yüzeye aittir.
+            return unsafe { self.decor.replace_layer(None) };
+        };
+        let s = self.scale();
+        // Yukarı kayan içeriğin üstü, aşağı kayanın altı da çizili olmalı.
+        let over = l.slide_from.max(0.0);
+        let extra = l.slide_from.abs();
+        let surf = self.paint_surface(l.rect.w, l.rect.h + extra, (0.0, over), f)?;
+        // SAFETY: Visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
+        // kapsayıcısına bağlanır; yalnızca sayısal değerler yazılır.
+        unsafe {
+            // Kap: görünen alanı kırpar (taşma ve kayma dışarı sızmaz).
+            let holder = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            holder.SetOffsetX2(l.rect.x * s).map_err(e("offset"))?;
+            holder.SetOffsetY2(l.rect.y * s).map_err(e("offset"))?;
+            let clip = self
+                .gpu
+                .dcomp
+                .CreateRectangleClip()
+                .map_err(e("dcomp_clip"))?;
+            clip.SetLeft2(0.0).map_err(e("clip"))?;
+            clip.SetTop2(0.0).map_err(e("clip"))?;
+            clip.SetRight2(l.rect.w * s).map_err(e("clip"))?;
+            clip.SetBottom2(l.rect.h * s).map_err(e("clip"))?;
+            holder.SetClip(&clip).map_err(e("clip"))?;
+            holder
+                .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            let content = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            content.SetContent(&surf).map_err(e("dcomp_content"))?;
+            let rest = -over * s;
+            if l.slide_from == 0.0 {
+                content.SetOffsetY2(rest).map_err(e("offset"))?;
+            } else {
+                let c = crate::decor::ease_out(rest + l.slide_from * s, rest, l.duration);
+                let a = self.gpu.dcomp.CreateAnimation().map_err(e("dcomp_anim"))?;
+                a.AddCubic(0.0, c.c[0], c.c[1], c.c[2], c.c[3])
+                    .map_err(e("dcomp_anim"))?;
+                a.End(l.duration.max(1e-3), rest).map_err(e("dcomp_anim"))?;
+                content.SetOffsetY(&a).map_err(e("offset"))?;
+            }
+            holder
+                .AddVisual(&content, false, None)
+                .map_err(e("dcomp_add"))?;
+            self.decor.replace_layer(Some(holder))
+        }
+    }
+
+    /// `w × h` DIP'lik bir DComp yüzeyi oluşturup `f` ile içine çizer (söz katmanı, dalgalı
+    /// ilerleme). Çizim koordinatlarında `(0, origin_y)` yüzeyin sol üstüdür.
+    fn paint_surface(
+        &mut self,
+        w: f32,
+        h: f32,
+        origin: (f32, f32),
+        f: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<windows::Win32::Graphics::DirectComposition::IDCompositionSurface> {
+        self.gpu.check()?;
+        let s = self.scale();
+        let (w_px, h_px) = (
+            (w * s).ceil().max(1.0) as u32,
+            (h * s).ceil().max(1.0) as u32,
+        );
+        let dpi = self.dpi as f32;
+        // SAFETY: Yüzey bu cihazdan oluşturulur. BeginDraw/EndDraw eşlenir; çizimden sonra
+        // bağlamın hedefi ve dönüşümü gövdeye geri döner.
+        unsafe {
+            let surf = self
+                .gpu
+                .dcomp
+                .CreateSurface(
+                    w_px,
+                    h_px,
+                    DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED,
+                )
+                .map_err(e("dcomp_surface"))?;
+            let mut off = windows::Win32::Foundation::POINT::default();
+            let dxgi: IDXGISurface = surf
+                .BeginDraw(None, &mut off)
+                .map_err(e("dcomp_surface_draw"))?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: dpi,
+                dpiY: dpi,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                ..Default::default()
+            };
+            let drawn = (|| -> Result<()> {
+                let bmp = self
+                    .ctx
+                    .CreateBitmapFromDxgiSurface(&dxgi, Some(&props))
+                    .map_err(e("d2d_target"))?;
+                self.ctx.SetTarget(&bmp);
+                self.ctx.BeginDraw();
+                // Atlas bölgesi `off`'tan (piksel) başlar; çizim koordinatları DIP.
+                let (ox, oy) = (off.x as f32 / s, off.y as f32 / s);
+                self.ctx.PushAxisAlignedClip(
+                    &windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F {
+                        left: ox,
+                        top: oy,
+                        right: ox + w_px as f32 / s,
+                        bottom: oy + h_px as f32 / s,
+                    },
+                    windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED,
+                );
+                self.ctx
+                    .Clear(Some(&d2d_color(ng_theme::Color::rgba(0.0, 0.0, 0.0, 0.0))));
+                self.ctx
+                    .SetTransform(&windows_numerics::Matrix3x2::translation(
+                        ox + origin.0,
+                        oy + origin.1,
+                    ));
+                let mut p = Painter {
+                    ctx: &self.ctx,
+                    factory: &self.gpu.d2d_factory,
+                    brush: &self.brush,
+                    dwrite: &self.gpu.dwrite,
+                    fonts: self.gpu.fonts.as_ref().map(|f| &f.collection),
+                    grain: &self.grain.bmp,
+                    svg: &self.svg,
+                    err: None,
+                };
+                f(&mut p);
+                let painted = p.err.take();
+                self.ctx
+                    .SetTransform(&windows_numerics::Matrix3x2::identity());
+                self.ctx.PopAxisAlignedClip();
+                let r = self.ctx.EndDraw(None, None).map_err(e("d2d_end_draw"));
+                set_target(&self.ctx, self.bmp.as_ref());
+                r?;
+                painted.map_or(Ok(()), Err)
+            })();
+            let ended = surf.EndDraw().map_err(e("dcomp_surface_draw"));
+            drawn?;
+            ended?;
+            Ok(surf)
+        }
+    }
+
+    /// Ortak öğe geçişini başlatır: `old` ve `new` içerikleri pencere boyunda iki yüzeye
+    /// çizilir, öğeler `elements`'e göre `params` yayıyla kayar, ölçeklenir, belirir ya da
+    /// söner (ADR 0010 eki 3). Gövde içeriği geçiş boyunca gizlidir. Clip animasyonuyla aynı
+    /// commit'te başlar; `Gpu::commit` çağrılmalıdır. Bitince [`Surface::end_transition`].
+    pub fn begin_transition(
+        &mut self,
+        params: SpringParams,
+        elements: &[crate::transition::Element],
+        old: impl FnOnce(&mut Painter<'_>),
+        new: impl FnOnce(&mut Painter<'_>),
+    ) -> Result<()> {
+        self.end_transition()?;
+        let s = self.scale();
+        let (w, h) = (self.size_px.0 as f32 / s, self.size_px.1 as f32 / s);
+        let old = self.paint_surface(w, h, (0.0, 0.0), old)?;
+        let new = self.paint_surface(w, h, (0.0, 0.0), new)?;
+        // SAFETY: Visual'lar bu cihazdan oluşturulur ve bu yüzeyin köküne bağlanır; clip
+        // gövdeninkiyle aynıdır.
+        unsafe {
+            let c = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            c.SetClip(&self.clip).map_err(e("dcomp_clip"))?;
+            c.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            crate::transition::build(&self.gpu.dcomp, &c, &old, &new, elements, params, s)?;
+            self.root
+                .AddVisual(&c, true, &self.body)
+                .map_err(e("dcomp_add"))?;
+            self.transition = Some(c);
+        }
+        self.set_content_opacity(0.0)
+    }
+
+    /// Geçiş katmanını bırakır ve gövde içeriğini gösterir.
+    pub fn end_transition(&mut self) -> Result<()> {
+        if let Some(c) = self.transition.take() {
+            // SAFETY: Visual bu yüzeyin kökündedir.
+            unsafe { self.root.RemoveVisual(&c) }.map_err(e("dcomp_remove"))?;
+        }
+        self.set_content_opacity(1.0)
+    }
+
+    /// Gövde dolgusunu kurar: `f` pencerenin tamamı boyunda (DIP) bir DComp yüzeyine çizer;
+    /// görünen kısmı gövdenin clip'i seçer. Tema, ton ya da cam durumu değişince çağrılır.
+    /// Uygulanması için `Gpu::commit`.
+    pub fn set_fill(&mut self, f: impl FnOnce(&mut Painter<'_>)) -> Result<()> {
+        let s = self.scale();
+        let (w, h) = (self.size_px.0 as f32 / s, self.size_px.1 as f32 / s);
+        let surf = self.paint_surface(w, h, (0.0, 0.0), f)?;
+        // SAFETY: Visual bu cihazdan oluşturulur; clip bu yüzeyindir; eski dolgu çıkarılır.
+        unsafe {
+            let v = self.gpu.dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+            v.SetContent(&surf).map_err(e("dcomp_content"))?;
+            v.SetClip(&self.clip).map_err(e("dcomp_clip"))?;
+            v.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                .map_err(e("dcomp_border"))?;
+            if let Some(old) = self.fill.take() {
+                self.root.RemoveVisual(&old).map_err(e("dcomp_remove"))?;
+            }
+            // Gövdenin (içeriğin) altına.
+            self.root
+                .AddVisual(&v, false, &self.body)
+                .map_err(e("dcomp_add"))?;
+            self.fill = Some(v);
+        }
+        Ok(())
+    }
+
+    /// İçeriğin opaklığı (dolgu ve gölge etkilenmez). Uygulanması için `Gpu::commit`.
+    pub fn set_content_opacity(&self, opacity: f32) -> Result<()> {
+        set_opacity(&self.content_fx, opacity)
+    }
+
+    /// İçeriği compositor'da `from`'dan `to`'ya götürür (`delay` sonra, `duration`
+    /// içinde); uygulama kare üretmez.
+    pub fn fade_content(&self, from: f32, to: f32, delay: f64, duration: f64) -> Result<()> {
+        fade(&self.gpu, &self.content_fx, from, to, delay, duration)
+    }
+
+    /// Süsleri (dalga, ilerleme, söz katmanı) `duration` içinde belirtir.
+    pub fn fade_decor_in(&self, duration: f64) -> Result<()> {
+        fade(&self.gpu, self.decor.fx(), 0.0, 1.0, 0.0, duration)
     }
 
     /// Süslerin (dalga, ilerleme) opaklığı: şekil animasyonunda 0, yerleşince 1.
@@ -346,6 +619,20 @@ impl Surface {
     /// çağrıdan sonra `Gpu::commit` yapılır.
     pub fn fade_in(&self, delay: f64, duration: f64) -> Result<()> {
         fade(&self.gpu, &self.fx, 0.0, 1.0, delay, duration)
+    }
+
+    /// Opaklığı compositor'da `from`'dan 0'a indirir. Biten bir belirmeden sonra sabit
+    /// `set_opacity(0.0)` kullanılmaz: DComp onu bazen yok sayıyor (önceki sabit değer de
+    /// 0'dı) ve eski gölge küçülme boyunca ekranda kalıyordu (kare kaydı 2026-12-04).
+    pub fn fade_out(&self, from: f32, duration: f64) -> Result<()> {
+        fade(
+            &self.gpu,
+            &self.fx,
+            from.clamp(0.0, 1.0),
+            0.0,
+            0.0,
+            duration,
+        )
     }
 
     /// Yüzeyin tamamını dikey kaydırır (DIP; negatif = yukarı). Uygulanması için

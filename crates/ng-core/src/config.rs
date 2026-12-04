@@ -25,6 +25,28 @@ pub struct Config {
     pub general: General,
     pub notch: Notch,
     pub media: Media,
+    pub lyrics: Lyrics,
+}
+
+/// Sözlerin varsayılan açılma yeri (M-08). Ayarlar penceresi Faz 2'de.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LyricsPlace {
+    /// Açık notch'un söz görünümü (varsayılan).
+    #[default]
+    Notch,
+    /// Süzülen söz penceresi (M-07).
+    Window,
+    /// Son kullanılan yer.
+    Last,
+}
+
+/// Söz ayarları (M-06..M-08).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lyrics {
+    #[serde(deserialize_with = "lenient")]
+    pub open_in: LyricsPlace,
 }
 
 /// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
@@ -34,11 +56,27 @@ pub struct Config {
 pub struct Media {
     /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
     pub glow: bool,
+    /// İlerleme çubuğunun biçimi (kullanıcı isteği 2026-11-29; ileride başka biçimler).
+    pub progress_style: ProgressStyle,
+}
+
+/// İlerleme çubuğu biçimi (M-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProgressStyle {
+    /// Çalınan kısım akan sinüs çizgisi.
+    Wave,
+    /// Düz çizgi (varsayılan; tasarım v2, 2026-11-30).
+    #[default]
+    Line,
 }
 
 impl Default for Media {
     fn default() -> Self {
-        Self { glow: true }
+        Self {
+            glow: true,
+            progress_style: ProgressStyle::default(),
+        }
     }
 }
 
@@ -51,6 +89,11 @@ impl<'de> Deserialize<'de> for Media {
                 .get("glow")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(def.glow),
+            progress_style: v
+                .get("progress_style")
+                .cloned()
+                .and_then(|x| ProgressStyle::deserialize(x).ok())
+                .unwrap_or(def.progress_style),
         })
     }
 }
@@ -283,6 +326,7 @@ impl Default for Config {
             general: General::default(),
             notch: Notch::default(),
             media: Media::default(),
+            lyrics: Lyrics::default(),
         }
     }
 }
@@ -314,6 +358,12 @@ pub enum LoadOutcome {
 /// `%APPDATA%\NotchGlow`. APPDATA tanımsızsa `None`.
 pub fn app_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join(APP_DIR))
+}
+
+/// `%LOCALAPPDATA%\NotchGlow`: makineye özgü, dolaşmayan veriler (ör. söz önbelleği,
+/// ADR 0013). LOCALAPPDATA tanımsızsa `None`.
+pub fn local_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join(APP_DIR))
 }
 
 pub fn load(path: &Path) -> (Config, LoadOutcome) {
@@ -517,6 +567,38 @@ mod tests {
         cfg.media.glow = false;
         save(&p, &cfg).unwrap();
         assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+    }
+
+    #[test]
+    fn progress_style_defaults_to_line_and_survives_bad_value() {
+        assert_eq!(Media::default().progress_style, ProgressStyle::Line);
+        let d = temp_dir("progress");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[media]\nprogress_style = \"zigzag\"\n").unwrap();
+        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Line);
+        fs::write(&p, "[media]\nprogress_style = \"wave\"\n").unwrap();
+        assert_eq!(load(&p).0.media.progress_style, ProgressStyle::Wave);
+    }
+
+    #[test]
+    fn lyrics_place_defaults_to_notch_and_survives_bad_value() {
+        assert_eq!(
+            Lyrics::default().open_in,
+            LyricsPlace::Notch,
+            "M-08 varsayılan"
+        );
+        let d = temp_dir("lyrics");
+        let p = d.join(FILE_NAME);
+        fs::write(&p, "[lyrics]\nopen_in = \"pencere\"\n").unwrap();
+        let (cfg, out) = load(&p);
+        assert_eq!(out, LoadOutcome::Loaded);
+        assert_eq!(cfg.lyrics.open_in, LyricsPlace::Notch);
+        for place in [LyricsPlace::Window, LyricsPlace::Last] {
+            let mut cfg = Config::default();
+            cfg.lyrics.open_in = place;
+            save(&p, &cfg).unwrap();
+            assert_eq!(load(&p), (cfg, LoadOutcome::Loaded));
+        }
     }
 
     #[test]

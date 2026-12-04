@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 ng-core.workspace = true
+ng-mod-lyrics.workspace = true
 ng-mod-media.workspace = true
 ng-notch.workspace = true
 ng-platform.workspace = true

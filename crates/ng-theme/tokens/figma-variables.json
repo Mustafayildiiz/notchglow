@@ -273,6 +273,43 @@
           }
         },
         {
+          "name": "color/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2 (X-01): medya çalarken gövde.",
+          "values": {
+            "Liquid Glass": {
+              "alias": {
+                "collection": "Ton",
+                "name": "lg/album-tint"
+              }
+            },
+            "Material You": {
+              "alias": {
+                "collection": "Ton",
+                "name": "my/album-tint"
+              }
+            },
+            "Buzlu Cam": {
+              "alias": {
+                "collection": "Ton",
+                "name": "bc/album-tint"
+              }
+            },
+            "Düz": {
+              "alias": {
+                "collection": "Ton",
+                "name": "duz/album-tint"
+              }
+            },
+            "Yüksek Kontrast": {
+              "alias": {
+                "collection": "Ton",
+                "name": "hc/album-tint"
+              }
+            }
+          }
+        },
+        {
           "name": "color/danger",
           "type": "COLOR",
           "description": "",
@@ -946,6 +983,28 @@
           }
         },
         {
+          "name": "fx/album-tint-strength",
+          "type": "FLOAT",
+          "description": "Tasarım v2: albüm tonunun temanın yüzey rengine karışma oranı (%).",
+          "values": {
+            "Liquid Glass": {
+              "number": 85
+            },
+            "Material You": {
+              "number": 55
+            },
+            "Buzlu Cam": {
+              "number": 50
+            },
+            "Düz": {
+              "number": 35
+            },
+            "Yüksek Kontrast": {
+              "number": 0
+            }
+          }
+        },
+        {
           "name": "fx/glass",
           "type": "BOOLEAN",
           "description": "",
@@ -973,16 +1032,16 @@
           "description": "Parıltı katman opaklığı (yüzde, 0–100).",
           "values": {
             "Liquid Glass": {
-              "number": 70
+              "number": 0
             },
             "Material You": {
-              "number": 50
+              "number": 25
             },
             "Buzlu Cam": {
-              "number": 55
+              "number": 28
             },
             "Düz": {
-              "number": 40
+              "number": 20
             },
             "Yüksek Kontrast": {
               "number": 0
@@ -1039,7 +1098,7 @@
           "description": "",
           "values": {
             "Liquid Glass": {
-              "bool": true
+              "bool": false
             },
             "Material You": {
               "bool": false
@@ -1155,22 +1214,45 @@
         {
           "name": "bc/accent",
           "type": "COLOR",
-          "description": "",
+          "description": "Nötr (mavi kaldırıldı, kullanıcı isteği 2026-11-29).",
           "values": {
             "Koyu": {
               "color": [
-                0.3765,
-                0.8039,
-                1,
+                0.898,
+                0.898,
+                0.9176,
                 1
               ]
             },
             "Açık": {
               "color": [
-                0,
-                0.3725,
-                0.7216,
+                0.2275,
+                0.2275,
+                0.2353,
                 1
+              ]
+            }
+          }
+        },
+        {
+          "name": "bc/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2275,
+                0.1098,
+                0.1804,
+                0.74
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9569,
+                0.8863,
+                0.9255,
+                0.8
               ]
             }
           }
@@ -1270,9 +1352,9 @@
           "values": {
             "Koyu": {
               "color": [
-                0,
-                0,
-                0,
+                0.1098,
+                0.1098,
+                0.1176,
                 1
               ]
             },
@@ -1362,10 +1444,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.13,
-                0.13,
-                0.14,
-                0.78
+                0.1176,
+                0.1176,
+                0.1412,
+                0.72
               ]
             },
             "Açık": {
@@ -2209,21 +2291,44 @@
         {
           "name": "duz/accent",
           "type": "COLOR",
-          "description": "",
+          "description": "Nötr (mavi kaldırıldı, kullanıcı isteği 2026-11-29).",
           "values": {
             "Koyu": {
               "color": [
-                0.19,
-                0.82,
-                0.35,
+                0.898,
+                0.898,
+                0.9176,
                 1
               ]
             },
             "Açık": {
               "color": [
-                0.05,
-                0.55,
-                0.2,
+                0.2275,
+                0.2275,
+                0.2353,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "duz/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.1647,
+                0.0392,
+                0.1176,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9843,
+                0.9176,
+                0.9529,
                 1
               ]
             }
@@ -2324,9 +2429,9 @@
           "values": {
             "Koyu": {
               "color": [
-                0,
-                0,
-                0,
+                0.1098,
+                0.1098,
+                0.1176,
                 1
               ]
             },
@@ -2634,6 +2739,29 @@
                 0.22,
                 0,
                 0.43,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "hc/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.0,
+                0.0,
+                0.0,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                1.0,
+                1.0,
+                1.0,
                 1
               ]
             }
@@ -3033,22 +3161,45 @@
         {
           "name": "lg/accent",
           "type": "COLOR",
-          "description": "",
+          "description": "Nötr (mavi kaldırıldı, kullanıcı isteği 2026-11-29).",
           "values": {
             "Koyu": {
               "color": [
-                0.48,
-                0.72,
-                1,
+                0.898,
+                0.898,
+                0.9176,
                 1
               ]
             },
             "Açık": {
               "color": [
-                0,
-                0.42,
-                0.88,
+                0.2275,
+                0.2275,
+                0.2353,
                 1
+              ]
+            }
+          }
+        },
+        {
+          "name": "lg/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2078,
+                0.051,
+                0.149,
+                0.72
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9686,
+                0.8941,
+                0.9373,
+                0.62
               ]
             }
           }
@@ -3086,7 +3237,7 @@
                 1,
                 1,
                 1,
-                0.12
+                0.08
               ]
             },
             "Açık": {
@@ -3148,9 +3299,9 @@
           "values": {
             "Koyu": {
               "color": [
-                0.02,
-                0.1,
-                0.2,
+                0.1098,
+                0.1098,
+                0.1176,
                 1
               ]
             },
@@ -3197,7 +3348,7 @@
                 1,
                 1,
                 1,
-                0.35
+                0.06
               ]
             },
             "Açık": {
@@ -3240,10 +3391,10 @@
           "values": {
             "Koyu": {
               "color": [
-                0.1,
-                0.1,
-                0.14,
-                0.45
+                0,
+                0,
+                0,
+                0.7
               ]
             },
             "Açık": {
@@ -3289,7 +3440,7 @@
                 1,
                 1,
                 1,
-                0.1
+                0.08
               ]
             },
             "Açık": {
@@ -3312,7 +3463,7 @@
                 1,
                 1,
                 1,
-                0.38
+                0.35
               ]
             },
             "Açık": {
@@ -3358,7 +3509,7 @@
                 0,
                 0,
                 0,
-                0.22
+                0
               ]
             },
             "Açık": {
@@ -3381,7 +3532,7 @@
                 1,
                 1,
                 1,
-                0.74
+                0.6
               ]
             },
             "Açık": {
@@ -3404,7 +3555,7 @@
                 1,
                 1,
                 1,
-                0.22
+                0.2
               ]
             },
             "Açık": {
@@ -3458,6 +3609,29 @@
                 0.4039,
                 0.3137,
                 0.6431,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "name": "my/album-tint",
+          "type": "COLOR",
+          "description": "Tasarım v2: medya çalarken gövde rengi.",
+          "values": {
+            "Koyu": {
+              "color": [
+                0.2314,
+                0.1373,
+                0.251,
+                1
+              ]
+            },
+            "Açık": {
+              "color": [
+                0.9608,
+                0.8667,
+                0.9373,
                 1
               ]
             }
@@ -4072,10 +4246,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 34
+              "number": 36
             },
             "Yüzen Ada": {
-              "number": 34
+              "number": 36
             }
           }
         },
@@ -4088,7 +4262,7 @@
               "number": 14
             },
             "Yüzen Ada": {
-              "number": 17
+              "number": 18
             }
           }
         },
@@ -4101,7 +4275,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 17
+              "number": 18
             }
           }
         },
@@ -4111,10 +4285,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 190
+              "number": 220
             },
             "Yüzen Ada": {
-              "number": 190
+              "number": 220
             }
           }
         },
@@ -4124,10 +4298,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 38
+              "number": 40
             },
             "Yüzen Ada": {
-              "number": 38
+              "number": 40
             }
           }
         },
@@ -4140,7 +4314,7 @@
               "number": 16
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 20
             }
           }
         },
@@ -4153,7 +4327,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 19
+              "number": 20
             }
           }
         },
@@ -4163,10 +4337,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 206
+              "number": 236
             },
             "Yüzen Ada": {
-              "number": 206
+              "number": 236
             }
           }
         },
@@ -4179,7 +4353,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 14
+              "number": 8
             }
           }
         },
@@ -4205,7 +4379,7 @@
               "number": 28
             },
             "Yüzen Ada": {
-              "number": 32
+              "number": 28
             }
           }
         },
@@ -4218,7 +4392,7 @@
               "number": 0
             },
             "Yüzen Ada": {
-              "number": 32
+              "number": 28
             }
           }
         },
@@ -4228,10 +4402,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 420
+              "number": 400
             },
             "Yüzen Ada": {
-              "number": 420
+              "number": 400
             }
           }
         },
@@ -4241,10 +4415,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 14
+              "number": 16
             },
             "Yüzen Ada": {
-              "number": 14
+              "number": 16
             }
           }
         },
@@ -4267,10 +4441,10 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 260
+              "number": 240
             },
             "Yüzen Ada": {
-              "number": 260
+              "number": 240
             }
           }
         },
@@ -4280,7 +4454,7 @@
           "description": "",
           "values": {
             "Notch": {
-              "number": 18
+              "number": 16
             },
             "Yüzen Ada": {
               "number": 20
@@ -4351,7 +4525,7 @@
         {
           "name": "spring/close-damping",
           "type": "FLOAT",
-          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
               "number": 34
@@ -4361,20 +4535,20 @@
         {
           "name": "spring/close-stiffness",
           "type": "FLOAT",
-          "description": "Kapanış yayı (Açık → kapalı), Figma 09",
+          "description": "Kapanış yayı (Açık → kapalı), Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 380
+              "number": 340
             }
           }
         },
         {
           "name": "spring/damping",
           "type": "FLOAT",
-          "description": "",
+          "description": "(aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 26
+              "number": 30
             }
           }
         },
@@ -4389,32 +4563,52 @@
           }
         },
         {
-          "name": "spring/short-damping",
+          "name": "spring/reveal-damping",
           "type": "FLOAT",
-          "description": "Kısa genişleme yayı, Figma 09",
+          "description": "Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş",
           "values": {
             "Değer": {
-              "number": 30
+              "number": 24
+            }
+          }
+        },
+        {
+          "name": "spring/reveal-stiffness",
+          "type": "FLOAT",
+          "description": "Notch'un ekrana inişi (gizliden görünür), kullanıcı isteği 2026-11-29: biraz daha yavaş",
+          "values": {
+            "Değer": {
+              "number": 200
+            }
+          }
+        },
+        {
+          "name": "spring/short-damping",
+          "type": "FLOAT",
+          "description": "Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
+          "values": {
+            "Değer": {
+              "number": 34
             }
           }
         },
         {
           "name": "spring/short-stiffness",
           "type": "FLOAT",
-          "description": "Kısa genişleme yayı, Figma 09",
+          "description": "Kısa genişleme yayı, Figma 09 (aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 420
+              "number": 380
             }
           }
         },
         {
           "name": "spring/stiffness",
           "type": "FLOAT",
-          "description": "",
+          "description": "(aşımsız, kullanıcı isteği 2026-11-29)",
           "values": {
             "Değer": {
-              "number": 300
+              "number": 260
             }
           }
         }
@@ -4753,6 +4947,26 @@
           "values": {
             "Değer": {
               "number": 15
+            }
+          }
+        },
+        {
+          "name": "type/16",
+          "type": "FLOAT",
+          "description": "Yeni tasarım (216:2) ×1,6: şarkı adı 10→16",
+          "values": {
+            "Değer": {
+              "number": 16
+            }
+          }
+        },
+        {
+          "name": "type/18",
+          "type": "FLOAT",
+          "description": "Yeni tasarım (216:2) ×1,6: süre 11→18",
+          "values": {
+            "Değer": {
+              "number": 18
             }
           }
         },

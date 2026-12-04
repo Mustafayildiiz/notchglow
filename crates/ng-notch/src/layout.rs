@@ -48,6 +48,7 @@ pub fn spring(kind: SpringKind) -> SpringParams {
         SpringKind::Open => (STIFFNESS, DAMPING),
         SpringKind::Close => (CLOSE_STIFFNESS, CLOSE_DAMPING),
         SpringKind::Short => (SHORT_STIFFNESS, SHORT_DAMPING),
+        SpringKind::Reveal => (REVEAL_STIFFNESS, REVEAL_DAMPING),
     };
     SpringParams {
         stiffness: f64::from(k),
@@ -189,12 +190,12 @@ mod tests {
     #[test]
     fn window_is_centered_and_fits_open_shape() {
         let l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.bounds.width(), (420.0 + 16.0) as i32);
-        assert_eq!(l.bounds.left, (1920 - 436) / 2);
+        assert_eq!(l.bounds.width(), (400.0 + 16.0) as i32);
+        assert_eq!(l.bounds.left, (1920 - 416) / 2);
         let open = l.shape(Phase::Open);
         assert!(open.rect.right() <= l.win_w && open.rect.bottom() <= l.win_h);
-        // Yüzen ada üstten 14 DIP boşluklu; notch üste yapışık.
-        assert_eq!(open.rect.y, 14.0);
+        // Yüzen ada üstten 8 DIP boşluklu (tasarım v2); notch üste yapışık.
+        assert_eq!(open.rect.y, 8.0);
         assert_eq!(
             Layout::new(look(Shape::Notch), &mon(0, 96))
                 .shape(Phase::Open)
@@ -211,10 +212,11 @@ mod tests {
             let r = l.shape(p).rect;
             (r.w, r.h)
         };
-        assert_eq!(s(Phase::Closed), (190.0, 34.0));
-        assert_eq!(s(Phase::Hover), (206.0, 38.0));
-        assert_eq!(s(Phase::Short), (260.0, 40.0));
-        assert_eq!(s(Phase::Open), (420.0, 168.0));
+        // Tasarım v2 (`231:2`, docs/tasarim/arayuz.md).
+        assert_eq!(s(Phase::Closed), (220.0, 36.0));
+        assert_eq!(s(Phase::Hover), (236.0, 40.0));
+        assert_eq!(s(Phase::Short), (240.0, 40.0));
+        assert_eq!(s(Phase::Open), (400.0, 168.0));
         // Hepsi yatayda ortalı.
         for p in [Phase::Closed, Phase::Hover, Phase::Short, Phase::Open] {
             let r = l.shape(p).rect;
@@ -228,31 +230,31 @@ mod tests {
         l.set_short_content(320.0);
         assert_eq!(l.shape(Phase::Short).rect.w, 320.0);
         l.set_short_content(10.0);
-        assert_eq!(l.shape(Phase::Short).rect.w, 260.0);
+        assert_eq!(l.shape(Phase::Short).rect.w, 240.0);
         l.set_short_content(9999.0);
-        assert_eq!(l.shape(Phase::Short).rect.w, 420.0);
+        assert_eq!(l.shape(Phase::Short).rect.w, 400.0);
     }
 
     #[test]
     fn open_height_follows_content_and_window_fits_largest() {
         let mut l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.win_h, 14.0 + 368.0 + OPEN_MARGIN);
-        l.set_open_height(224.0);
-        assert_eq!(l.shape(Phase::Open).rect.h, 224.0);
-        l.set_open_height(368.0);
+        assert_eq!(l.win_h, 8.0 + 374.0 + OPEN_MARGIN);
+        l.set_open_height(230.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 230.0);
+        l.set_open_height(374.0);
         let open = l.shape(Phase::Open);
         assert!(open.rect.bottom() + OPEN_MARGIN <= l.win_h + 1e-3);
         l.set_open_height(10.0);
         assert_eq!(l.shape(Phase::Open).rect.h, 168.0, "token en küçük");
         l.set_open_height(9999.0);
-        assert_eq!(l.shape(Phase::Open).rect.h, 368.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, 374.0);
     }
 
     #[test]
     fn second_monitor_and_dpi() {
         let l = Layout::new(look(Shape::YuzenAda), &mon(1920, 144));
         assert_eq!(l.scale, 1.5);
-        assert_eq!(l.bounds.width(), (436.0f32 * 1.5).round() as i32);
+        assert_eq!(l.bounds.width(), (416.0f32 * 1.5).round() as i32);
         let center = (l.bounds.left + l.bounds.right) / 2;
         assert!((center - (1920 + 2880 / 2)).abs() <= 1);
     }
@@ -278,8 +280,13 @@ mod tests {
     fn springs_follow_figma() {
         assert_eq!(spring(SpringKind::Open), SpringParams::DEFAULT);
         let c = spring(SpringKind::Close);
-        assert_eq!((c.stiffness, c.damping), (380.0, 34.0));
+        assert_eq!((c.stiffness, c.damping), (340.0, 34.0));
         let s = spring(SpringKind::Short);
-        assert_eq!((s.stiffness, s.damping), (420.0, 30.0));
+        assert_eq!((s.stiffness, s.damping), (380.0, 34.0));
+        let r = spring(SpringKind::Reveal);
+        assert_eq!((r.stiffness, r.damping), (200.0, 24.0));
+        // İniş açılıştan yavaş ama aşımsız (sönüm oranı ≥ 0,8).
+        assert!(r.stiffness < SpringParams::DEFAULT.stiffness);
+        assert!(r.damping / (2.0 * (r.stiffness * r.mass).sqrt()) >= 0.8);
     }
 }

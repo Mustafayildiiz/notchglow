@@ -35,6 +35,8 @@ pub struct Timeline {
 /// Bir SMTC oturumunun okunmuş hali. Metinler veridir; log'a yazılmaz.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snapshot {
+    /// Seçici satırının ikonu (iş parçacığı doldurur; bkz. `SessionItem::icon`).
+    pub icon: Option<ImageHandle>,
     /// Modülün verdiği kimlik (oturum nesnesinin kimliğinden; AUMID'den değil).
     pub key: u64,
     /// Oynatıcının görünen adı; bilinmiyorsa boş (notch i18n yer tutucusunu çizer).
@@ -124,6 +126,7 @@ pub fn view(
             title: x.title.clone(),
             playing: x.status == PlayStatus::Playing,
             active: i == chosen,
+            icon: x.icon.clone(),
         })
         .collect();
     ViewState {
@@ -140,6 +143,7 @@ pub fn view(
         detail: Some(Box::new(Detail::Media(MediaDetail {
             player: s.app.clone(),
             artist: s.artist.clone(),
+            album: s.album.clone(),
             status: s.status,
             can_prev: s.caps.prev,
             can_next: s.caps.next,
@@ -185,11 +189,97 @@ pub fn app_name_from_aumid(aumid: &str) -> String {
     s.to_owned()
 }
 
+/// Apple Music (Windows) sanatçı alanına "Sanatçı — Albüm" yazar, albüm alanını boş
+/// bırakır. Ayrılır: hem sanatçı satırı doğru görünür hem sözler bulunur.
+pub fn split_artist_album(artist: String, album: String) -> (String, String) {
+    match artist.split_once(" — ") {
+        Some((a, b))
+            if !a.trim().is_empty() && (album.trim().is_empty() || b.trim() == album.trim()) =>
+        {
+            (a.trim().to_owned(), b.trim().to_owned())
+        }
+        _ => (artist, album),
+    }
+}
+
 /// Kapak baytlarının özeti: aynıysa yeniden çözülmez, aynı `Arc` gönderilir.
 pub fn bytes_hash(bytes: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
     bytes.hash(&mut h);
     h.finish()
+}
+
+/// "Önceki" tuşunun adımı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrevStep {
+    /// Başa sar.
+    SeekStart,
+    /// Önceki parçaya geç (`TrySkipPreviousAsync`).
+    Skip,
+}
+
+/// Oynatıcılar (Spotify, tarayıcılar) konum ~3 s'yi geçtiyse "önceki"yi başa sarma olarak
+/// uygular; kullanıcı önceki şarkıya geçmek istiyor (kullanıcı denemesi 2026-11-29: "geri
+/// gitmiyor, gidip geri geliyor"). Konum eşiği aşmışsa önce başa sarılır ya da sarma
+/// desteklenmiyorsa iki kez geçilir.
+pub fn previous_plan(position: Option<Duration>, can_seek: bool) -> &'static [PrevStep] {
+    const RESTART_WINDOW: Duration = Duration::from_millis(2500);
+    match position {
+        Some(p) if p > RESTART_WINDOW && can_seek => &[PrevStep::SeekStart, PrevStep::Skip],
+        Some(p) if p > RESTART_WINDOW => &[PrevStep::Skip, PrevStep::Skip],
+        _ => &[PrevStep::Skip],
+    }
+}
+
+/// Tarayıcı oturumu mu (uygulama kimliğinden). Tarayıcı satırında site ikonu yerine
+/// oturumun kendi kapağı gösterilir.
+pub fn is_browser(aumid: &str) -> bool {
+    const BROWSERS: [&str; 6] = ["edge", "chrome", "firefox", "opera", "brave", "vivaldi"];
+    let a = aumid.to_ascii_lowercase();
+    BROWSERS.iter().any(|b| a.contains(b))
+}
+
+/// Geri çekme ertelemesi: SMTC oturum değişirken (oynat/duraklat, sonraki parça) bir an
+/// "uygun oturum yok" verebiliyor. Hemen `Withdraw` gönderilirse açık panel "çalan bir
+/// şey yok" boyuna küçülüp geri büyüyor (kullanıcı denemesi 2026-11-29). Boşluk `GRACE`
+/// boyunca sürerse geri çekilir; arada oturum dönerse hiçbir şey gönderilmez.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawGate {
+    at: Option<Instant>,
+}
+
+impl WithdrawGate {
+    pub const GRACE: Duration = Duration::from_millis(1500);
+
+    /// Sunulacak oturum kalmadı. Ertelemenin yeni başladığını döner (log için).
+    pub fn empty(&mut self, now: Instant) -> bool {
+        if self.at.is_some() {
+            return false;
+        }
+        self.at = Some(now + Self::GRACE);
+        true
+    }
+
+    /// Oturum yeniden sunulabilir: erteleme iptal.
+    pub fn present(&mut self) {
+        self.at = None;
+    }
+
+    /// Bekleme sonu (iş parçacığı `recv_timeout` ile bu ana kadar bekler).
+    pub fn deadline(&self) -> Option<Instant> {
+        self.at
+    }
+
+    /// Süre doldu mu; dolduysa erteleme biter, çağıran `Withdraw` gönderir.
+    pub fn due(&mut self, now: Instant) -> bool {
+        match self.at {
+            Some(at) if now >= at => {
+                self.at = None;
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -205,6 +295,16 @@ mod tests {
             rate: 1.0,
             ..Snapshot::default()
         }
+    }
+
+    #[test]
+    fn apple_music_artist_is_split_from_album() {
+        let f = |a: &str, b: &str| split_artist_album(a.into(), b.into());
+        let want = ("Ada Kıyı".to_owned(), "Kıyı".to_owned());
+        assert_eq!(f("Ada Kıyı — Kıyı", ""), want);
+        assert_eq!(f("Ada Kıyı — Kıyı", "Kıyı"), want);
+        assert_eq!(f("Ada Kıyı", "Kıyı"), want);
+        assert_eq!(f("A — B", "Kıyı"), ("A — B".into(), "Kıyı".into()));
     }
 
     #[test]
@@ -332,5 +432,45 @@ mod tests {
         assert_ne!(a.meta_key(), b.meta_key());
         assert_eq!(bytes_hash(b"x"), bytes_hash(b"x"));
         assert_ne!(bytes_hash(b"x"), bytes_hash(b"y"));
+    }
+
+    #[test]
+    fn withdraw_waits_for_grace_and_cancels_on_return() {
+        let t0 = Instant::now();
+        let mut g = WithdrawGate::default();
+        assert!(g.empty(t0), "erteleme başladı");
+        assert!(!g.empty(t0 + Duration::from_millis(100)), "zaten bekliyor");
+        assert_eq!(g.deadline(), Some(t0 + WithdrawGate::GRACE));
+        assert!(!g.due(t0 + Duration::from_millis(1000)));
+        // Geçici boşluk: oturum döndü, geri çekme yok.
+        g.present();
+        assert_eq!(g.deadline(), None);
+        assert!(!g.due(t0 + Duration::from_secs(5)));
+        // Kalıcı boşluk: süre dolunca bir kez.
+        assert!(g.empty(t0));
+        assert!(g.due(t0 + WithdrawGate::GRACE));
+        assert!(!g.due(t0 + WithdrawGate::GRACE * 2), "yalnızca bir kez");
+    }
+
+    #[test]
+    fn browsers_are_recognised_from_aumid() {
+        assert!(is_browser("MSEdge"));
+        assert!(is_browser("Chrome"));
+        assert!(!is_browser("Spotify.exe"));
+        assert!(is_browser("Opera.exe"));
+    }
+
+    #[test]
+    fn previous_goes_to_previous_track_not_restart() {
+        use PrevStep::*;
+        let s = Duration::from_secs;
+        assert_eq!(
+            previous_plan(Some(s(1)), true),
+            &[Skip],
+            "başta: doğrudan önceki"
+        );
+        assert_eq!(previous_plan(None, true), &[Skip]);
+        assert_eq!(previous_plan(Some(s(42)), true), &[SeekStart, Skip]);
+        assert_eq!(previous_plan(Some(s(42)), false), &[Skip, Skip]);
     }
 }

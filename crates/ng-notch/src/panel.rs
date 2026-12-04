@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
-//! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır:
-//! - 02 "Medya çalıyor" (`24:148`): kapalı hap 190×34
-//! - hover önizlemesi (`24:551`): 206×38
-//! - 04 "Medya — varsayılan" (`44:666`): 420×224
+//! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır.
+//!
+//! Tasarım v2 (2026-11-30, docs/tasarim/arayuz.md): kapalı 220×36, hover 236×40, açık
+//! panel 400 genişlik; açık panel düzenleri eski 420'lik ekranlardan 20 dar.
+//! - 02 "Medya çalıyor" (`24:148`): solda dalga, ortada yazı, sağda kapak
+//! - hover önizlemesi (`24:551`)
+//! - 04 "Medya — varsayılan" (`44:666`): 400×224
 //! - 04 "oynatıcı seçici" (`44:1138`): 420×368
 //! - 04 "ilerleme sürükleniyor" (`44:1018`)
 //! - 08 "Medya yok": 420×168
+//! - 04 "Medya + şarkı sözleri" (`44:1286`): 420×336
+//! - 04 "Medya — söz bulunamadı" (`44:1409`): 420×266
+//! - 08 "Söz servisi yanıt vermedi" (`70:811`): 420×266
 //!
 //! Bütün dikdörtgenler şeklin sol üst köşesine göredir (DIP); çizim ve isabet aynı
 //! fonksiyonları kullanır. Saf kod: test edilir.
@@ -14,15 +20,17 @@ use ng_render::RectDip;
 
 /// Açık panel yükseklikleri.
 pub const OPEN_EMPTY_H: f32 = 168.0;
-pub const OPEN_MEDIA_H: f32 = 224.0;
+pub const OPEN_MEDIA_H: f32 = 230.0;
+/// Seçicinin altında ses düğmesine kalan yer.
+const LIST_FOOT: f32 = 22.0;
 /// Seçicide en fazla bu kadar satır (Figma'da 3; daha fazlası gösterilmez).
 pub const MAX_ROWS: usize = 3;
 /// Seçici açıkken en büyük panel yüksekliği (pencere buna göre ölçülür).
-pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + 16.0;
+pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + LIST_FOOT;
 
-/// Modül sekmeleri: x 40'tan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri").
+/// Modül sekmeleri: x 30'dan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri"; v2: 400 genişlik).
 pub const TAB_COUNT: usize = 9;
-const TAB_X: f32 = 40.0;
+const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
 const TAB_H: f32 = 28.0;
@@ -46,6 +54,12 @@ pub enum Hit {
     Progress(f32),
     /// Seçici satırı (sıra).
     Row(usize),
+    /// Söz görünümü: "Pencereye al" (M-07).
+    PopOut,
+    /// Söz servisi hatası: "Tekrar dene".
+    Retry,
+    /// Ses çubuğunun tutamacı.
+    Volume,
 }
 
 impl Hit {
@@ -62,22 +76,53 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
 }
 
-// ---- Kapalı (190×34) ve hover (206×38) ----
+// ---- Kapalı ve hover (tasarım v2, Figma `231:2`; docs/tasarim/arayuz.md) ----
+//
+// Kapalı 220×36: solda dalga 18×14 (x14), ortada yazı, sağda kapak 22 (sağdan 14).
+// Hover 236×40: kapak 24 (sağdan 16), dalga x16. Öğeler şeklin genişliğine ve
+// yüksekliğine göre yerleşir.
 
-pub fn closed_cover() -> RectDip {
-    r(14.0, 6.0, 22.0, 22.0)
+/// Dalga kutusu (DIP; v2 "Dalga" bileşeni).
+const PILL_WAVE: (f32, f32) = (18.0, 14.0);
+
+fn pill_inset(h: f32) -> f32 {
+    if h > 38.0 { 16.0 } else { 14.0 }
 }
-pub fn closed_wave() -> RectDip {
-    r(146.0, 10.0, 30.0, 14.0)
+fn pill_cover_side(h: f32) -> f32 {
+    if h > 38.0 { 24.0 } else { 22.0 }
 }
-pub fn hover_cover() -> RectDip {
-    r(16.0, 8.0, 22.0, 22.0)
+fn pill_cover(w: f32, h: f32) -> RectDip {
+    let (c, i) = (pill_cover_side(h), pill_inset(h));
+    r(w - i - c, (h - c) / 2.0, c, c)
 }
-pub fn hover_wave() -> RectDip {
-    r(160.0, 12.0, 30.0, 14.0)
+fn pill_wave(h: f32) -> RectDip {
+    let (ww, wh) = PILL_WAVE;
+    r(pill_inset(h), (h - wh) / 2.0, ww, wh)
 }
-pub fn hover_title() -> RectDip {
-    r(46.0, 0.0, 106.0, 38.0)
+/// Orta yazı: hapın ortasına göre simetrik, kapağa ve dalgaya değmeyen genişlikte.
+fn pill_title(w: f32, h: f32) -> RectDip {
+    let side = pill_inset(h) + pill_cover_side(h) + 8.0;
+    let half = (w / 2.0 - side).max(0.0);
+    r(w / 2.0 - half, 0.0, 2.0 * half, h)
+}
+
+pub fn closed_cover(w: f32, h: f32) -> RectDip {
+    pill_cover(w, h)
+}
+pub fn closed_title(w: f32, h: f32) -> RectDip {
+    pill_title(w, h)
+}
+pub fn closed_wave(_w: f32, h: f32) -> RectDip {
+    pill_wave(h)
+}
+pub fn hover_cover(w: f32, h: f32) -> RectDip {
+    pill_cover(w, h)
+}
+pub fn hover_wave(_w: f32, h: f32) -> RectDip {
+    pill_wave(h)
+}
+pub fn hover_title(w: f32, h: f32) -> RectDip {
+    pill_title(w, h)
 }
 
 // ---- Açık panel ----
@@ -93,59 +138,67 @@ pub fn cover() -> RectDip {
     r(20.0, 56.0, 64.0, 64.0)
 }
 pub fn title() -> RectDip {
-    r(98.0, 69.0, 258.0, 20.0)
+    r(98.0, 69.0, 238.0, 20.0)
 }
 pub fn subtitle() -> RectDip {
-    r(98.0, 91.0, 258.0, 16.0)
+    r(98.0, 91.0, 238.0, 16.0)
 }
 pub fn wave() -> RectDip {
-    r(370.0, 77.0, 30.0, 22.0)
+    r(350.0, 77.0, 30.0, 22.0)
 }
 pub fn time_left() -> RectDip {
     r(20.0, 135.0, 30.0, 14.0)
 }
 pub fn time_right() -> RectDip {
-    r(360.0, 135.0, 40.0, 14.0)
+    r(340.0, 135.0, 40.0, 14.0)
 }
 /// İlerleme izi (dinlenme: 4 yüksek).
 pub fn track() -> RectDip {
-    r(51.0, 140.0, 314.0, 4.0)
+    r(51.0, 140.0, 294.0, 4.0)
 }
 /// İlerleme izi (hover/sürükleme: 6 yüksek, Figma `44:1018`).
 pub fn track_active() -> RectDip {
-    r(55.0, 139.0, 310.0, 6.0)
+    r(55.0, 139.0, 290.0, 6.0)
 }
 /// İlerleme isabet alanı: izin çevresindeki satır.
 fn progress_hit() -> RectDip {
-    r(45.0, 128.0, 326.0, 28.0)
+    r(45.0, 128.0, 306.0, 28.0)
 }
 /// Sürükleme düğmesi (24,8×16) ve zaman balonu (37×18, düğmenin üstünde).
 pub const KNOB: (f32, f32) = (24.8, 16.0);
 pub const BUBBLE: (f32, f32) = (37.0, 18.0);
 
+/// Oynatıcı seçici: harf kutusu + ok (kullanıcı isteği 2026-11-29: küçük; ad listede).
 pub fn chip() -> RectDip {
-    r(20.0, 172.0, 127.0, 28.0)
+    r(20.0, 172.0, 56.0, 28.0)
 }
 pub fn chip_tile() -> RectDip {
     r(28.0, 176.0, 20.0, 20.0)
 }
-pub fn chip_text() -> RectDip {
-    r(54.0, 178.0, 65.0, 16.0)
-}
 pub fn chip_arrow() -> RectDip {
-    r(125.0, 179.0, 14.0, 14.0)
+    r(54.0, 179.0, 14.0, 14.0)
 }
+/// Kontroller panelin ortasında (merkez x200; kullanıcı isteği 2026-11-29, v2 genişliği).
 pub fn prev() -> RectDip {
-    r(197.5, 170.0, 32.0, 32.0)
+    r(140.0, 170.0, 32.0, 32.0)
 }
 pub fn toggle() -> RectDip {
-    r(235.5, 164.0, 44.0, 44.0)
+    r(178.0, 164.0, 44.0, 44.0)
 }
 pub fn next() -> RectDip {
-    r(285.5, 170.0, 32.0, 32.0)
+    r(228.0, 170.0, 32.0, 32.0)
 }
 pub fn lyrics() -> RectDip {
-    r(368.0, 170.0, 32.0, 32.0)
+    r(348.0, 170.0, 32.0, 32.0)
+}
+/// Ses düğmesi: hoparlör ve o anki düzeyi gösteren ince çizgi (Figma `268:32503`: 93
+/// geniş, panelin altında ortalı). `h`: panelin yüksekliği.
+pub fn volume_handle(h: f32) -> RectDip {
+    r((400.0 - 93.0) / 2.0, h - 19.0, 93.0, 14.0)
+}
+/// Ses düğmesinin isabet alanı: alt kenar payına kadar.
+fn volume_hit(h: f32) -> RectDip {
+    r(140.0, h - 21.0, 120.0, 29.0)
 }
 /// Düğmenin içindeki ikon (32'lik düğmede 20, 44'lükte 24; ortalı).
 pub fn icon_in(b: RectDip) -> RectDip {
@@ -159,12 +212,12 @@ pub fn list(rows: usize) -> RectDip {
     r(
         20.0,
         LIST_Y,
-        380.0,
+        360.0,
         6.0 + ROW_STEP * rows.min(MAX_ROWS) as f32,
     )
 }
 pub fn row(i: usize) -> RectDip {
-    r(24.0, LIST_Y + 4.0 + ROW_STEP * i as f32, 372.0, 40.0)
+    r(24.0, LIST_Y + 4.0 + ROW_STEP * i as f32, 352.0, 40.0)
 }
 pub fn row_icon(i: usize) -> RectDip {
     let b = row(i);
@@ -172,15 +225,15 @@ pub fn row_icon(i: usize) -> RectDip {
 }
 pub fn row_title(i: usize) -> RectDip {
     let b = row(i);
-    r(68.0, b.y + 3.0, 275.0, 18.0)
+    r(68.0, b.y + 3.0, 255.0, 18.0)
 }
 pub fn row_sub(i: usize) -> RectDip {
     let b = row(i);
-    r(68.0, b.y + 21.0, 275.0, 16.0)
+    r(68.0, b.y + 21.0, 255.0, 16.0)
 }
 pub fn row_right(i: usize) -> RectDip {
     let b = row(i);
-    r(343.0, b.y + 12.0, 41.0, 16.0)
+    r(323.0, b.y + 12.0, 41.0, 16.0)
 }
 
 /// Açık panelin yüksekliği: medya yoksa boş durum, seçici açıksa satır sayısına göre.
@@ -190,7 +243,7 @@ pub fn open_height(has_media: bool, selector_rows: Option<usize>) -> f32 {
         (true, None) => OPEN_MEDIA_H,
         (true, Some(n)) => {
             let n = n.clamp(1, MAX_ROWS);
-            LIST_Y + 6.0 + ROW_STEP * n as f32 + 16.0
+            LIST_Y + 6.0 + ROW_STEP * n as f32 + LIST_FOOT
         }
     }
 }
@@ -198,13 +251,154 @@ pub fn open_height(has_media: bool, selector_rows: Option<usize>) -> f32 {
 // ---- Boş durum (Figma 08) ----
 
 pub fn empty_icon() -> RectDip {
-    r(196.0, 62.0, 28.0, 28.0)
+    r(186.0, 62.0, 28.0, 28.0)
 }
 pub fn empty_title() -> RectDip {
-    r(20.0, 98.0, 380.0, 20.0)
+    r(20.0, 98.0, 360.0, 20.0)
 }
 pub fn empty_body() -> RectDip {
-    r(20.0, 126.0, 380.0, 16.0)
+    r(20.0, 126.0, 360.0, 16.0)
+}
+
+// ---- Söz görünümü (M-06) ----
+
+/// Söz görünümünün yerleşimi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsLayout {
+    /// Senkron ya da düz satırlar (Figma `44:1286`, 420×336).
+    Lines,
+    /// Yükleniyor, bulunamadı, enstrümantal (Figma `44:1409`, 420×266).
+    Status,
+    /// Servis yanıt vermedi (Figma 08 `70:811`, 420×266; kontrol satırı yok).
+    Error,
+}
+
+impl LyricsLayout {
+    pub fn height(self) -> f32 {
+        match self {
+            LyricsLayout::Lines => 342.0,
+            LyricsLayout::Status | LyricsLayout::Error => 272.0,
+        }
+    }
+
+    /// Medya görünümündeki ilerleme ve kontrol satırlarının bu yerleşimdeki kayması
+    /// (Figma: söz ekranında 112, bulunamadı ekranında 42). Hata ekranında kontrol yok.
+    pub fn controls_dy(self) -> Option<f32> {
+        match self {
+            LyricsLayout::Lines => Some(112.0),
+            LyricsLayout::Status => Some(42.0),
+            LyricsLayout::Error => None,
+        }
+    }
+}
+
+/// Dikdörtgeni dikey kaydırır.
+pub fn down(b: RectDip, dy: f32) -> RectDip {
+    r(b.x, b.y + dy, b.w, b.h)
+}
+
+pub fn lyr_cover() -> RectDip {
+    r(20.0, 56.0, 40.0, 40.0)
+}
+/// Başlık: "Pencereye al" düğmesi varsa dar (Figma 236), yoksa geniş (282).
+pub fn lyr_title(popout: bool) -> RectDip {
+    r(74.0, 57.0, if popout { 216.0 } else { 262.0 }, 20.0)
+}
+pub fn lyr_subtitle(popout: bool) -> RectDip {
+    r(74.0, 79.0, if popout { 216.0 } else { 262.0 }, 16.0)
+}
+pub fn lyr_wave(popout: bool) -> RectDip {
+    r(if popout { 304.0 } else { 350.0 }, 65.0, 30.0, 22.0)
+}
+pub fn popout() -> RectDip {
+    r(348.0, 60.0, 32.0, 32.0)
+}
+/// Söz satırlarının görünen alanı (kayan katman). Figma 108–232; altına "Sözler: LRCLIB"
+/// yazısı sığsın diye 112'ye indi (kullanıcı kararı 2026-11-29).
+pub fn lines_area() -> RectDip {
+    r(20.0, 108.0, 360.0, 112.0)
+}
+/// Kaynak yazısı (SRS 8.1 #13; Figma'da yok, yeri kullanıcı kararı).
+pub fn source() -> RectDip {
+    r(20.0, 220.0, 360.0, 14.0)
+}
+/// Satır alanında etkin satırın merkezi ve satır adımı (Figma: komşu 18, etkin 20 yüksek).
+pub const LINE_ACTIVE_Y: f32 = 54.0;
+/// Adım eşittir: satırlar kayarken aralıkları değişmez (Figma 23 + 22).
+pub const LINE_STEP: f32 = 22.5;
+/// Görünen satır sayısı.
+pub const LINE_ROWS: usize = 5;
+
+pub fn status_icon() -> RectDip {
+    r(188.0, 116.0, 24.0, 24.0)
+}
+pub fn status_title() -> RectDip {
+    r(20.0, 146.0, 360.0, 18.0)
+}
+pub fn status_body() -> RectDip {
+    r(20.0, 170.0, 360.0, 16.0)
+}
+pub fn error_icon() -> RectDip {
+    r(186.0, 114.0, 28.0, 28.0)
+}
+pub fn error_title() -> RectDip {
+    r(20.0, 150.0, 360.0, 20.0)
+}
+pub fn error_body() -> RectDip {
+    r(20.0, 178.0, 360.0, 32.0)
+}
+pub fn retry() -> RectDip {
+    r(139.0, 218.0, 122.0, 28.0)
+}
+pub fn retry_icon() -> RectDip {
+    r(152.0, 224.0, 16.0, 16.0)
+}
+pub fn retry_text() -> RectDip {
+    r(172.0, 223.0, 76.0, 18.0)
+}
+
+/// Söz görünümünde isabet testi.
+pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
+    let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    if let Some(i) = (0..TAB_COUNT).find(|&i| inside(tab(i))) {
+        return Hit::Tab(i);
+    }
+    match layout {
+        LyricsLayout::Lines => {
+            if inside(popout()) {
+                return Hit::PopOut;
+            }
+            if let Some(dy) = layout.controls_dy()
+                && inside(down(progress_hit(), dy))
+            {
+                let t = track();
+                return Hit::Progress(((x - t.x) / t.w).clamp(0.0, 1.0));
+            }
+        }
+        LyricsLayout::Error => {
+            if inside(retry()) {
+                return Hit::Retry;
+            }
+        }
+        LyricsLayout::Status => {}
+    }
+    if let Some(dy) = layout.controls_dy() {
+        for (b, h) in [
+            (prev(), Hit::Prev),
+            (toggle(), Hit::Toggle),
+            (next(), Hit::Next),
+            (lyrics(), Hit::Lyrics),
+            (chip(), Hit::Chip),
+        ] {
+            if inside(down(b, dy)) {
+                return h;
+            }
+        }
+    }
+    if inside(volume_hit(layout.height())) {
+        return Hit::Volume;
+    }
+    Hit::None
 }
 
 /// İsabet testi (şeklin sol üstüne göre DIP). `media` yoksa yalnızca sekmeler; seçici
@@ -236,6 +430,9 @@ pub fn hit_test(x: f32, y: f32, media: bool, selector_rows: Option<usize>) -> Hi
         && let Some(i) = (0..n.min(MAX_ROWS)).find(|&i| inside(row(i)))
     {
         return Hit::Row(i);
+    }
+    if inside(volume_hit(open_height(media, selector_rows))) {
+        return Hit::Volume;
     }
     Hit::None
 }
@@ -274,6 +471,23 @@ mod tests {
             let (x, y) = center(b);
             assert_eq!(hit_test(x, y, true, None), h, "{h:?}");
         }
+        // Ses düğmesi kontrollere ve seçici listesine değmez.
+        assert!(volume_hit(OPEN_MEDIA_H).y >= toggle().y + toggle().h);
+        for n in 1..=MAX_ROWS {
+            let l = list(n);
+            assert!(volume_handle(open_height(true, Some(n))).y >= l.y + l.h);
+        }
+        let (x, y) = center(volume_handle(OPEN_MEDIA_H));
+        assert_eq!(hit_test(x, y, true, None), Hit::Volume);
+        assert_eq!(hit_test(x, y, false, None), Hit::None, "medya yokken yok");
+        for l in [
+            LyricsLayout::Lines,
+            LyricsLayout::Status,
+            LyricsLayout::Error,
+        ] {
+            let (x, y) = center(volume_handle(l.height()));
+            assert_eq!(hit_test_lyrics(x, y, l), Hit::Volume);
+        }
         // Boşluklar: kapak, başlık, kenar.
         for (x, y) in [center(cover()), center(title()), (5.0, 5.0), (410.0, 220.0)] {
             assert_eq!(hit_test(x, y, true, None), Hit::None, "({x}, {y})");
@@ -297,9 +511,8 @@ mod tests {
         let (x, y) = center(row(1));
         assert_eq!(hit_test(x, y, true, None), Hit::None);
         assert_eq!(hit_test(x, y, true, Some(3)), Hit::Row(1));
-        assert_eq!(
-            hit_test(x, y, true, Some(1)),
-            Hit::None,
+        assert!(
+            !matches!(hit_test(x, y, true, Some(1)), Hit::Row(_)),
             "yalnız bir satır var"
         );
         // Medya yokken yalnızca sekmeler.
@@ -310,10 +523,14 @@ mod tests {
     #[test]
     fn heights_follow_figma() {
         assert_eq!(open_height(false, None), 168.0);
-        assert_eq!(open_height(true, None), 224.0);
-        assert_eq!(open_height(true, Some(3)), 368.0, "Figma 44:1138");
+        assert_eq!(open_height(true, None), 230.0);
+        assert_eq!(
+            open_height(true, Some(3)),
+            374.0,
+            "Figma 44:1138 + ses düğmesi"
+        );
         assert_eq!(open_height(true, Some(9)), OPEN_MAX_H);
-        assert_eq!(OPEN_MAX_H, 368.0);
+        assert_eq!(OPEN_MAX_H, 374.0);
         assert_eq!(list(3).h, 132.0);
         assert_eq!(row(2).y, 308.0);
         // Satırlar listenin içinde.
@@ -321,11 +538,72 @@ mod tests {
     }
 
     #[test]
+    fn controls_are_centered() {
+        let (p, n) = (prev(), next());
+        assert_eq!((p.x + n.x + n.w) / 2.0, 200.0, "grup panelin ortasında");
+        let t = toggle();
+        assert_eq!(t.x + t.w / 2.0, 200.0);
+        assert!(chip().x + chip().w < p.x, "seçici kontrollerle çakışmaz");
+    }
+
+    #[test]
     fn layout_fits_panel_width() {
         for b in [lyrics(), wave(), time_right(), tab(TAB_COUNT - 1), track()] {
             assert!(b.x + b.w <= 400.0 + 1e-3, "{b:?}");
         }
-        assert_eq!(tab(8).x + tab(8).w, 380.0, "9 sekme 340 DIP");
+        assert_eq!(tab(8).x + tab(8).w, 370.0, "9 sekme 340 DIP, ortalı");
+    }
+
+    #[test]
+    fn lyrics_layout_follows_figma() {
+        use LyricsLayout::*;
+        assert_eq!(Lines.height(), 342.0, "Figma 44:1286 + ses düğmesi");
+        assert_eq!(Status.height(), 272.0, "Figma 44:1409 + ses düğmesi");
+        assert!(Lines.height() <= OPEN_MAX_H, "pencere 374'e göre ölçülü");
+        // Figma 44:1286: ilerleme y244 (bileşen; iz +8), kontroller y276.
+        assert_eq!(down(track(), 112.0).y, 252.0);
+        assert_eq!(down(toggle(), 112.0).y, 276.0);
+        assert_eq!(down(lyrics(), 112.0).y, 282.0);
+        // Figma 44:1409: kontroller y206.
+        assert_eq!(down(toggle(), 42.0).y, 206.0);
+        assert!(down(toggle(), 42.0).bottom() <= Status.height());
+        // Satırlar, kaynak yazısı ve ilerleme üst üste binmez.
+        assert!(lines_area().bottom() <= source().y);
+        assert!(source().bottom() <= down(progress_hit(), 112.0).y + 8.0);
+        // Uzak satırlar alanın içinde.
+        let half = 9.0;
+        assert!(LINE_ACTIVE_Y - 2.0 * LINE_STEP - half >= 0.0);
+        assert!(LINE_ACTIVE_Y + 2.0 * LINE_STEP + half <= lines_area().h);
+    }
+
+    #[test]
+    fn lyrics_hits() {
+        use LyricsLayout::*;
+        let c = |b: RectDip| center(b);
+        let (x, y) = c(popout());
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::PopOut);
+        assert_eq!(hit_test_lyrics(x, y, Status), Hit::None);
+        let (x, y) = c(down(toggle(), 112.0));
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::Toggle);
+        let (x, y) = c(down(lyrics(), 42.0));
+        assert_eq!(hit_test_lyrics(x, y, Status), Hit::Lyrics);
+        assert_eq!(
+            hit_test_lyrics(x, y, Error),
+            Hit::None,
+            "hata ekranında kontrol yok"
+        );
+        let (x, y) = c(retry());
+        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Retry);
+        let t = down(track(), 112.0);
+        assert_eq!(
+            hit_test_lyrics(t.x + t.w / 2.0, t.y + 1.0, Lines),
+            Hit::Progress(0.5)
+        );
+        let (x, y) = c(tab(0));
+        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Tab(0));
+        // Satır alanı tıklanamaz.
+        let (x, y) = c(lines_area());
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::None);
     }
 
     #[test]

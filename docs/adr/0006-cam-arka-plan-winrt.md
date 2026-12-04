@@ -33,3 +33,14 @@ SRS 2.3 ve 3'teki "Çizim Direct2D, DirectWrite ve DirectComposition ile yapıl�
 ## Sonuçlar
 - Çizim yığınına ikinci bir kompozitör API'si girer, ama yalnızca tek bir katman için.
 - Spike 02b, D3D gerektirmeyen kompozitörle boşta belleğin 1–2 MB olduğunu gösterdi. Bu yönün araştırılması ayrıca onay gerektirir; şimdilik yalnızca not edildi.
+
+## Ek 1 (2026-12-04): cam katmanı yalnızca bulanıklık, renk dolguda
+Kullanıcı isteği: yüzen ada tamamen opak görünüyordu, süzülen söz penceresinin saydamlığı ve Apple Music'in bulanıklığı istendi.
+
+**Neden opaktı:** camın kendi tonu (%92 siyah) ile medya çalarken gövde dolgusu (%94 albüm tonu) üst üste biniyordu; arkadaki masaüstünden ~%0,5 kalıyordu.
+
+**Karar:**
+- WinRT katmanında ton yok; yalnızca HostBackdropBrush. Gövde rengi ve saydamlığı tek yerde, DComp dolgusunda (`Style::body`) çizilir.
+- Liquid Glass Koyu: `color/surface` %92 → %70, `color/album-tint` %94 → %72. Açık tonda albüm tonu %80 → %62. Figma değişkenleri de değişti. Buzlu Cam zaten %72–78'di.
+- Süzülen söz penceresi de aynı cam katmanını ve aynı dolguyu kullanır.
+- Saydamlık efektleri kapalıysa iki pencere de tam opaktır.

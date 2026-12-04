@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
     D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_PROPERTY_TYPE_FLOAT,
     D2D1_PROPERTY_TYPE_VECTOR4, D2D1_ROUNDED_RECT, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, ID2D1DeviceContext, ID2D1Effect,
-    ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
+    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+    ID2D1DeviceContext, ID2D1Effect, ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
@@ -28,16 +29,13 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    IDWriteFactory,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory,
 };
 use windows::core::{GUID, Interface, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::error::{RenderError, e};
 use crate::geom::{Radii, RectDip, ShapeDip};
-
-/// Yazı tipi ailesi (Figma'da Inter; ürün Windows 11 sistem yazı tipini kullanır).
-const FONT_FAMILY: windows::core::PCWSTR = w!("Segoe UI Variable");
 
 /// Yatay hizalama.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -85,6 +83,8 @@ pub struct Painter<'a> {
     pub(crate) factory: &'a ID2D1Factory1,
     pub(crate) brush: &'a ID2D1SolidColorBrush,
     pub(crate) dwrite: &'a IDWriteFactory,
+    /// Gömülü yazı tipi koleksiyonu (ADR 0014); yoksa sistem yazı tipi.
+    pub(crate) fonts: Option<&'a windows::Win32::Graphics::DirectWrite::IDWriteFontCollection>,
     pub(crate) grain: &'a ID2D1Bitmap1,
     pub(crate) svg: &'a crate::icon::SvgCache,
     pub(crate) err: Option<RenderError>,
@@ -163,6 +163,95 @@ impl Painter<'_> {
         self.set_color(c);
         let brush: ID2D1Brush = self.brush.clone().into();
         self.stroke_with(s, &brush, width);
+    }
+
+    /// `rect`'in sol üstünü başlangıç kabul edip `rect`'e kırparak çizer (ör. söz katmanının
+    /// içeriğini geçiş yüzeyine çizmek için).
+    pub fn clipped(&mut self, rect: RectDip, f: impl FnOnce(&mut Painter<'_>)) {
+        if self.err.is_some() {
+            return;
+        }
+        let mut old = Matrix3x2::default();
+        // SAFETY: BeginDraw/EndDraw arasında; dönüşüm ve kırpma eşlenip geri alınır.
+        unsafe {
+            self.ctx.GetTransform(&mut old);
+            self.ctx.PushAxisAlignedClip(
+                &D2D_RECT_F {
+                    left: rect.x,
+                    top: rect.y,
+                    right: rect.right(),
+                    bottom: rect.bottom(),
+                },
+                windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            );
+            self.ctx
+                .SetTransform(&(Matrix3x2::translation(rect.x, rect.y) * old));
+        }
+        f(self);
+        // SAFETY: Yukarıdakinin eşi.
+        unsafe {
+            self.ctx.SetTransform(&old);
+            self.ctx.PopAxisAlignedClip();
+        }
+    }
+
+    /// Yatay sinüs çizgisi, yuvarlak uçlu (dalgalı ilerleme çubuğu, M-04). `x0..x1` arası,
+    /// merkez `cy`; `phase` DIP cinsinden kayma (dalga sağa akar).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sine(
+        &mut self,
+        x0: f32,
+        x1: f32,
+        cy: f32,
+        amplitude: f32,
+        wavelength: f32,
+        phase: f32,
+        c: Color,
+        width: f32,
+    ) {
+        if self.err.is_some() || c.a <= 0.0 || x1 <= x0 || wavelength <= 0.0 {
+            return;
+        }
+        self.set_color(c);
+        let k = std::f32::consts::TAU / wavelength;
+        let y = |x: f32| cy - amplitude * ((x - phase) * k).sin();
+        // SAFETY: Geometri, sink ve çizgi biçimi bu fabrikadan oluşturulur; sink kapatılır;
+        // çizim BeginDraw/EndDraw arasında.
+        let r = unsafe {
+            (|| -> Result<(), RenderError> {
+                let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
+                let sink = g.Open().map_err(e("d2d_path_open"))?;
+                sink.BeginFigure(
+                    Vector2 { X: x0, Y: y(x0) },
+                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW,
+                );
+                let mut x = x0;
+                while x < x1 {
+                    x = (x + 0.75).min(x1);
+                    sink.AddLine(Vector2 { X: x, Y: y(x) });
+                }
+                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
+                sink.Close().map_err(e("d2d_path_close"))?;
+                let round = windows::Win32::Graphics::Direct2D::D2D1_CAP_STYLE_ROUND;
+                let style = self
+                    .factory
+                    .CreateStrokeStyle(
+                        &windows::Win32::Graphics::Direct2D::D2D1_STROKE_STYLE_PROPERTIES1 {
+                            startCap: round,
+                            endCap: round,
+                            dashCap: round,
+                            lineJoin: windows::Win32::Graphics::Direct2D::D2D1_LINE_JOIN_ROUND,
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .map_err(e("d2d_stroke_style"))?;
+                let brush: ID2D1Brush = self.brush.clone().into();
+                self.ctx.DrawGeometry(&g, &brush, width, &style);
+                Ok(())
+            })()
+        };
+        self.record(r);
     }
 
     /// Dikey doğrusal gradyanla kenar (Figma "Kenar ışığı": üst parlak, alt sönük).
@@ -323,6 +412,55 @@ impl Painter<'_> {
         unsafe { self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER) };
     }
 
+    /// Notch'un üst kenara bağlandığı iç bükey "kulaklar" (tasarım v2): gövdenin sol ve sağ
+    /// üst köşesinin dışında, `r` boyunda kare eksi çeyrek daire. Gövde ekranın üst
+    /// kenarına yapışık olmalıdır (`body.y` üst kenar).
+    pub fn notch_ears(&mut self, body: RectDip, r: f32, c: Color) {
+        if self.err.is_some() || c.a <= 0.0 || r <= 0.0 {
+            return;
+        }
+        let (l, rt, t) = (body.x, body.right(), body.y);
+        let arc = |x: f32, y: f32, dir| D2D1_ARC_SEGMENT {
+            point: v(x, y),
+            size: D2D_SIZE_F {
+                width: r,
+                height: r,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: dir,
+            arcSize: D2D1_ARC_SIZE_SMALL,
+        };
+        self.set_color(c);
+        let brush: ID2D1Brush = self.brush.clone().into();
+        // SAFETY: Geometriler bu fabrikadan oluşturulur, sink'ler kapatılır; BeginDraw/
+        // EndDraw arasında çizilir.
+        let res = unsafe {
+            (|| -> Result<(), RenderError> {
+                for left in [true, false] {
+                    let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
+                    let sink = g.Open().map_err(e("d2d_path_open"))?;
+                    if left {
+                        // Kare [l-r, l] × [t, t+r] eksi (l-r, t+r) merkezli daire.
+                        sink.BeginFigure(v(l - r, t), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLine(v(l, t));
+                        sink.AddLine(v(l, t + r));
+                        sink.AddArc(&arc(l - r, t, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE));
+                    } else {
+                        sink.BeginFigure(v(rt + r, t), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddLine(v(rt, t));
+                        sink.AddLine(v(rt, t + r));
+                        sink.AddArc(&arc(rt + r, t, D2D1_SWEEP_DIRECTION_CLOCKWISE));
+                    }
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close().map_err(e("d2d_path_close"))?;
+                    self.ctx.FillGeometry(&g, &brush, None);
+                }
+                Ok(())
+            })()
+        };
+        self.record(res);
+    }
+
     /// Dış gölge (Figma DROP_SHADOW): `radius` Figma bulanıklık yarıçapıdır (σ = r/2),
     /// `offset_y` aşağı kayma (DIP). Renk alfası gölgenin opaklığıdır.
     pub fn drop_shadow(&mut self, s: ShapeDip, c: Color, radius: f32, offset_y: f32) {
@@ -477,6 +615,22 @@ impl Painter<'_> {
         self.record(r);
     }
 
+    /// Satır kaydırmalı metin (ör. iki satırlık açıklama); sığmayan kısım kırpılır.
+    pub fn text_wrapped(&mut self, text: &str, rect: RectDip, style: TextStyle) {
+        if self.err.is_some() || text.is_empty() || style.color.a <= 0.0 {
+            return;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let align: DWRITE_TEXT_ALIGNMENT = match style.align {
+            Align::Start => DWRITE_TEXT_ALIGNMENT_LEADING,
+            Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+            Align::End => DWRITE_TEXT_ALIGNMENT_TRAILING,
+        };
+        self.set_color(style.color);
+        let r = self.draw_text_with(&wide, rect, style, align, true);
+        self.record(r);
+    }
+
     fn draw_text(
         &self,
         wide: &[u16],
@@ -484,14 +638,29 @@ impl Painter<'_> {
         style: TextStyle,
         align: DWRITE_TEXT_ALIGNMENT,
     ) -> Result<(), RenderError> {
+        self.draw_text_with(wide, rect, style, align, false)
+    }
+
+    fn draw_text_with(
+        &self,
+        wide: &[u16],
+        rect: RectDip,
+        style: TextStyle,
+        align: DWRITE_TEXT_ALIGNMENT,
+        wrap: bool,
+    ) -> Result<(), RenderError> {
         // SAFETY: Biçim ve kısaltma işareti bu çağrıda oluşturulur; metin tamponu çağrı
         // boyunca yaşar; BeginDraw/EndDraw arasında.
         unsafe {
             let fmt = self
                 .dwrite
                 .CreateTextFormat(
-                    FONT_FAMILY,
-                    None,
+                    if self.fonts.is_some() {
+                        crate::font::FAMILY
+                    } else {
+                        crate::font::FALLBACK
+                    },
+                    self.fonts,
                     DWRITE_FONT_WEIGHT(i32::from(style.weight)),
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
@@ -502,8 +671,12 @@ impl Painter<'_> {
             fmt.SetTextAlignment(align).map_err(e("dwrite_format"))?;
             fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
                 .map_err(e("dwrite_format"))?;
-            fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)
-                .map_err(e("dwrite_format"))?;
+            fmt.SetWordWrapping(if wrap {
+                DWRITE_WORD_WRAPPING_WRAP
+            } else {
+                DWRITE_WORD_WRAPPING_NO_WRAP
+            })
+            .map_err(e("dwrite_format"))?;
             let sign = self
                 .dwrite
                 .CreateEllipsisTrimmingSign(&fmt)

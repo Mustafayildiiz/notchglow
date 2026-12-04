@@ -50,25 +50,27 @@ fn spring_matches_ng_anim_default() {
 
 #[test]
 fn close_and_short_springs() {
-    // Figma 09: kapanış k 380 / c 34, kısa genişleme k 420 / c 30; kütle ortak.
+    // Figma Hareket: kapanış k 340 / c 34, kısa genişleme k 380 / c 34; kütle ortak.
     use tokens::spring::*;
-    assert_eq!((CLOSE_STIFFNESS, CLOSE_DAMPING), (380.0, 34.0));
-    assert_eq!((SHORT_STIFFNESS, SHORT_DAMPING), (420.0, 30.0));
-    // İkisi de az sönümlü ama aşmaya yakın (ζ ≈ 0,87 ve 0,73; Figma 09 kesitleri).
+    assert_eq!((CLOSE_STIFFNESS, CLOSE_DAMPING), (340.0, 34.0));
+    assert_eq!((SHORT_STIFFNESS, SHORT_DAMPING), (380.0, 34.0));
     let zeta = |k: f32, c: f32| c / (2.0 * (k * MASS).sqrt());
-    assert!((zeta(CLOSE_STIFFNESS, CLOSE_DAMPING) - 0.87).abs() < 0.01);
-    assert!((zeta(SHORT_STIFFNESS, SHORT_DAMPING) - 0.73).abs() < 0.01);
+    // Aşımsıza yakın (kullanıcı isteği 2026-11-29: geçişler "gidip gelmesin").
+    assert!((zeta(CLOSE_STIFFNESS, CLOSE_DAMPING) - 0.92).abs() < 0.01);
+    assert!((zeta(SHORT_STIFFNESS, SHORT_DAMPING) - 0.87).abs() < 0.01);
+    assert!(zeta(STIFFNESS, DAMPING) > 0.9);
 }
 
 #[test]
 fn shape_sizes() {
     use tokens::shape::*;
+    // Tasarım v2 (`231:2`, docs/tasarim/arayuz.md).
     for s in Shape::ALL {
-        assert_eq!((CLOSED_WIDTH.get(s), CLOSED_HEIGHT.get(s)), (190.0, 34.0));
-        assert_eq!((OPEN_WIDTH.get(s), OPEN_HEIGHT.get(s)), (420.0, 168.0));
+        assert_eq!((CLOSED_WIDTH.get(s), CLOSED_HEIGHT.get(s)), (220.0, 36.0));
+        assert_eq!((OPEN_WIDTH.get(s), OPEN_HEIGHT.get(s)), (400.0, 168.0));
     }
     assert_eq!(MARGIN_TOP.get(Shape::Notch), 0.0);
-    assert_eq!(MARGIN_TOP.get(Shape::YuzenAda), 14.0);
+    assert_eq!(MARGIN_TOP.get(Shape::YuzenAda), 8.0);
     // Notch üst kenara yapışık: üst köşeler düz.
     assert_eq!(CLOSED_RADIUS_TOP.get(Shape::Notch), 0.0);
     assert!(CLOSED_RADIUS_TOP.get(Shape::YuzenAda) > 0.0);
@@ -85,7 +87,8 @@ fn alias_chains_resolve() {
     // Tema → Ton ilkeli.
     assert_eq!(
         SURFACE.at(lg(Tone::Koyu)),
-        Color::rgba(0.1, 0.1, 0.14, 0.45)
+        // Siyah cam, arkası bulanık görünür (kullanıcı kararı 2026-12-04).
+        Color::rgba(0.0, 0.0, 0.0, 0.7)
     );
     // Tema → Ton → Ton (`lg/focus-ring` → `lg/accent`).
     assert_eq!(FOCUS_RING.at(lg(Tone::Koyu)), ACCENT.at(lg(Tone::Koyu)));

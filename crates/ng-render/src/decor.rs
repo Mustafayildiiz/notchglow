@@ -36,6 +36,36 @@ use crate::painter::d2d_color;
 pub const WAVE_BARS: [f32; 7] = [0.4, 0.9, 0.6, 1.0, 0.5, 0.8, 0.35];
 pub const WAVE_BAR_W: f32 = 2.5;
 pub const WAVE_STEP: f32 = 4.5;
+/// Bileşenin doğal genişliği (7 çubuk). Daha geniş kutuda çubuk ve adım aynı oranda büyür
+/// (yeni tasarım ×1,6: 48 genişlikte 4 / 7,2).
+pub const WAVE_NATIVE_W: f32 = WAVE_STEP * 6.0 + WAVE_BAR_W;
+
+/// Kutu genişliğine göre çubuk genişliği ve adımı (DIP).
+pub fn wave_metrics(box_w: f32) -> (f32, f32) {
+    let k = (box_w / WAVE_NATIVE_W).max(1.0);
+    (WAVE_BAR_W * k, WAVE_STEP * k)
+}
+
+/// Kayan içerik katmanı (M-06 söz satırları): `rect` görünen alan (DIP, gövdeye göre).
+/// Çizim koordinatlarında görünen alan `(0, 0)`'dan başlar. `slide_from` sıfır değilse
+/// yüzey o kadar taşar (artıysa yukarı, eksiyse aşağı) ve içerik o kadar kaymış başlayıp `duration` saniyede yerine kayar (yavaşlayan kübik, compositor'da).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerSpec {
+    pub rect: RectDip,
+    pub slide_from: f32,
+    pub duration: f64,
+}
+
+/// Yavaşlayan kübik (`1 − (1 − u)³`) ile `from`'dan `to`'ya: `t` saniye cinsinden
+/// katsayılar.
+pub(crate) fn ease_out(from: f32, to: f32, duration: f64) -> Cubic {
+    let d = to - from;
+    let t = duration.max(1e-3) as f32;
+    Cubic {
+        begin: 0.0,
+        c: [from, 3.0 * d / t, -3.0 * d / (t * t), d / (t * t * t)],
+    }
+}
 
 /// Ses dalgası: kutu (DIP), renk ve canlı mı (canlıysa oynar, değilse Figma'daki sabit
 /// yükseklikler).
@@ -48,6 +78,7 @@ pub struct WaveSpec {
 
 /// İlerleme dolgusu: iz dikdörtgeni (DIP), dolgu rengi, şimdiki oran ve saniyedeki oran
 /// artışı (0 = duraklatılmış). `knob`: düğme çapı (DIP); `None` ise düğme yok.
+/// `wave`: dalgalı biçim (çalınan kısım sinüs çizgisi, kalan kısım `rest` renginde düz iz).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProgressSpec {
     pub track: RectDip,
@@ -55,6 +86,33 @@ pub struct ProgressSpec {
     pub ratio: f32,
     pub per_sec: f32,
     pub knob: Option<(f32, Color)>,
+    pub wave: Option<ProgressWave>,
+    /// Kalan kısmın rengi (dalgalı biçimde iz süstür, içerik yüzeyine çizilmez).
+    pub rest: Option<Color>,
+}
+
+/// Dalgalı ilerleme (kullanıcı isteği 2026-11-29; Figma "Bileşen/İlerleme" Biçim=Dalga).
+/// Çalarken dalga `period` saniyede bir dalga boyu sağa akar (compositor, `AddRepeat`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProgressWave {
+    pub amplitude: f32,
+    pub wavelength: f32,
+    pub stroke: f32,
+    pub period: f64,
+}
+
+impl ProgressWave {
+    pub const DEFAULT: Self = Self {
+        amplitude: 2.5,
+        wavelength: 16.0,
+        stroke: 3.0,
+        period: 1.2,
+    };
+
+    /// Sinüs yüzeyinin yüksekliği (DIP): iki genlik + çizgi + kenar payı.
+    pub fn surface_height(&self) -> f32 {
+        2.0 * self.amplitude + self.stroke + 2.0
+    }
 }
 
 /// Kübik parça: `begin` anından itibaren `c0 + c1·t + c2·t² + c3·t³` (t saniye).
@@ -112,6 +170,7 @@ pub(crate) struct Decor {
     fx: IDCompositionEffectGroup,
     wave: Option<IDCompositionVisual>,
     progress: Option<IDCompositionVisual>,
+    layer: Option<IDCompositionVisual>,
 }
 
 impl Decor {
@@ -132,12 +191,33 @@ impl Decor {
                 fx,
                 wave: None,
                 progress: None,
+                layer: None,
             })
         }
     }
 
     pub(crate) fn fx(&self) -> &IDCompositionEffectGroup {
         &self.fx
+    }
+
+    /// Kayan katmanı değiştirir (`None` kaldırır).
+    ///
+    /// # Safety
+    /// `v` bu kapsayıcının cihazından olmalıdır.
+    pub(crate) unsafe fn replace_layer(&mut self, v: Option<IDCompositionVisual>) -> Result<()> {
+        // SAFETY: Çağıranın sözleşmesi; visual'lar bu kapsayıcının köküne eklenir/çıkarılır.
+        unsafe {
+            if let Some(old) = self.layer.take() {
+                self.root.RemoveVisual(&old).map_err(e("dcomp_remove"))?;
+            }
+            if let Some(v) = v {
+                self.root
+                    .AddVisual(&v, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.layer = Some(v);
+            }
+        }
+        Ok(())
     }
 
     /// # Safety
@@ -158,7 +238,8 @@ impl Decor {
                 return Ok(());
             };
             let group = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
-            let bar_w = (WAVE_BAR_W * scale).max(1.0);
+            let (bar_dip, step) = wave_metrics(w.rect.w);
+            let bar_w = (bar_dip * scale).max(1.0);
             let h = w.rect.h * scale;
             let solid = solid_surface(
                 dcomp,
@@ -171,7 +252,7 @@ impl Decor {
             for (i, &base) in WAVE_BARS.iter().enumerate() {
                 let v = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
                 v.SetContent(&solid).map_err(e("dcomp_content"))?;
-                v.SetOffsetX2((w.rect.x + WAVE_STEP * i as f32) * scale)
+                v.SetOffsetX2((w.rect.x + step * i as f32) * scale)
                     .map_err(e("offset"))?;
                 v.SetOffsetY2(w.rect.y * scale).map_err(e("offset"))?;
                 let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;
@@ -210,6 +291,7 @@ impl Decor {
         ctx: &ID2D1DeviceContext,
         scale: f32,
         spec: Option<ProgressSpec>,
+        wave: Option<&IDCompositionSurface>,
     ) -> Result<()> {
         // SAFETY: Çağıranın sözleşmesi.
         unsafe {
@@ -240,6 +322,82 @@ impl Decor {
                 a.End(remain, at + w).map_err(e("dcomp_anim"))?;
                 Ok(Some(a))
             };
+
+            // Dalgalı biçim: kalan kısım (sol kenarı dolgunun ucunu izler) ve akan sinüs.
+            if let (Some(wv), Some(surf)) = (p.wave, wave) {
+                if let Some(rest) = p.rest {
+                    let solid = solid_surface(
+                        dcomp,
+                        ctx,
+                        w.ceil().max(1.0) as u32,
+                        h.ceil().max(1.0) as u32,
+                        rest,
+                    )?;
+                    let rv = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                    rv.SetContent(&solid).map_err(e("dcomp_content"))?;
+                    rv.SetOffsetX2(x0).map_err(e("offset"))?;
+                    rv.SetOffsetY2(y).map_err(e("offset"))?;
+                    let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;
+                    clip.SetTop2(0.0).map_err(e("clip"))?;
+                    clip.SetBottom2(h).map_err(e("clip"))?;
+                    clip.SetRight2(w).map_err(e("clip"))?;
+                    round(&clip, h / 2.0)?;
+                    match edge(0.0)? {
+                        Some(a) => clip.SetLeft(&a).map_err(e("clip"))?,
+                        None => clip.SetLeft2(ratio * w).map_err(e("clip"))?,
+                    }
+                    rv.SetClip(&clip).map_err(e("clip"))?;
+                    rv.SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                        .map_err(e("dcomp_border"))?;
+                    group.AddVisual(&rv, false, None).map_err(e("dcomp_add"))?;
+                }
+                let wh = wv.surface_height() * scale;
+                let wl = wv.wavelength * scale;
+                let holder = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                holder.SetOffsetX2(x0).map_err(e("offset"))?;
+                holder
+                    .SetOffsetY2(y + h / 2.0 - wh / 2.0)
+                    .map_err(e("offset"))?;
+                let clip = dcomp.CreateRectangleClip().map_err(e("dcomp_clip"))?;
+                clip.SetLeft2(0.0).map_err(e("clip"))?;
+                clip.SetTop2(0.0).map_err(e("clip"))?;
+                clip.SetBottom2(wh).map_err(e("clip"))?;
+                match edge(0.0)? {
+                    Some(a) => clip.SetRight(&a).map_err(e("clip"))?,
+                    None => clip.SetRight2(ratio * w).map_err(e("clip"))?,
+                }
+                holder.SetClip(&clip).map_err(e("clip"))?;
+                holder
+                    .SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)
+                    .map_err(e("dcomp_border"))?;
+                let content = dcomp.CreateVisual().map_err(e("dcomp_visual"))?;
+                content.SetContent(surf).map_err(e("dcomp_content"))?;
+                if p.per_sec > 0.0 {
+                    // Faz akışı: −dalga boyu → 0, sonsuz (çalarken; DWM kare üretir).
+                    let a = anim(
+                        dcomp,
+                        &[Cubic {
+                            begin: 0.0,
+                            c: [-wl, wl / wv.period as f32, 0.0, 0.0],
+                        }],
+                        wv.period,
+                    )?;
+                    content.SetOffsetX(&a).map_err(e("offset"))?;
+                } else {
+                    content.SetOffsetX2(-wl / 2.0).map_err(e("offset"))?;
+                }
+                holder
+                    .AddVisual(&content, false, None)
+                    .map_err(e("dcomp_add"))?;
+                group
+                    .AddVisual(&holder, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.root
+                    .AddVisual(&group, false, None)
+                    .map_err(e("dcomp_add"))?;
+                self.progress = Some(group);
+                return Ok(());
+            }
 
             // Dolgu: iz genişliğinde düz yüzey; sağ clip kenarı ilerler.
             let solid = solid_surface(
@@ -433,6 +591,18 @@ mod tests {
         }
         // Periyodun başı ve sonu aynı: tekrar dikişsiz.
         assert!((eval(&segs, 0.0) - eval(&segs, 0.9 - 1e-9)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn ease_out_starts_ends_and_decelerates() {
+        let c = ease_out(30.0, 0.0, 0.24);
+        let at = |t: f64| eval(&[c], t);
+        assert!((at(0.0) - 30.0).abs() < 1e-3);
+        assert!(at(0.24).abs() < 1e-3);
+        // İlk yarıda yolun çoğu alınır (yavaşlayan).
+        assert!(at(0.12) < 10.0, "{}", at(0.12));
+        // Son anda hız ~0: sıçrama olmadan oturur.
+        assert!((at(0.239) - at(0.24)).abs() < 1e-2);
     }
 
     #[test]
