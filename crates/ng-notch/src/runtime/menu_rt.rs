@@ -64,7 +64,8 @@ impl Notch {
     /// Tepsi simgesine tıklama; `x`, `y` simgenin ekran noktası.
     pub fn open_menu(&mut self, x: i32, y: i32) {
         self.close_menu();
-        self.show_menu(Page::Main, (x, y), None);
+        let update = self.update.is_some();
+        self.show_menu(Page::Main { update }, (x, y), None);
     }
 
     /// Açık menüyü görünüm sayfasına geçirir (görsel karşılaştırma).
@@ -204,7 +205,7 @@ impl Notch {
         self.menu = None;
     }
 
-    fn redraw_menu(&mut self) {
+    pub(super) fn redraw_menu(&mut self) {
         let body = self.style().body(None);
         let (look, dismissed) = (self.look, self.dismissed);
         let (theme, tone, form) = (self.cfg.theme, self.cfg.tone, self.cfg.shape);
@@ -217,6 +218,7 @@ impl Notch {
             look,
             body,
             dismissed,
+            update: self.update.as_ref(),
             hover: m.hover,
             texts: &self.texts,
         };
@@ -243,7 +245,12 @@ impl Notch {
                 let _ = self.events.send(Event::Shutdown);
             }
             Item::Appearance => self.show_menu(Page::Look, anchor, kept(Item::Theme(theme))),
-            Item::Back => self.show_menu(Page::Main, anchor, kept(Item::Appearance)),
+            Item::Back => {
+                let update = self.update.is_some();
+                self.show_menu(Page::Main { update }, anchor, kept(Item::Appearance));
+            }
+            // Menü açık kalır: ilerleme satırda görünür.
+            Item::Update => self.update_pick(),
             Item::Theme(t) if t != theme => {
                 self.pick_look(page, anchor, (t, tone, form), kept(item));
             }
@@ -277,7 +284,18 @@ impl Notch {
         };
         let (s, page, current) = (m.scale, m.page, m.hover);
         let anchor = m.anchor;
-        let at = |x: i32, y: i32| menu::hit(page, x as f32 / s, y as f32 / s);
+        let busy = self.update_busy();
+        let has_update = self.update.is_some();
+        // Süren güncelleme satırı seçilemez: üstünde vurgu yok, klavye atlar.
+        let open = move |i: &Item| !(busy && *i == Item::Update);
+        let at = |x: i32, y: i32| menu::hit(page, x as f32 / s, y as f32 / s).filter(open);
+        let step = |from, forward| {
+            let to = menu::next(page, from, forward);
+            match to {
+                Some(i) if !open(&i) => menu::next(page, to, forward),
+                _ => to,
+            }
+        };
         let hover = match msg {
             WindowMsg::MouseMove { x, y } => at(x, y),
             WindowMsg::MouseLeave => None,
@@ -287,10 +305,10 @@ impl Notch {
                 }
                 return;
             }
-            WindowMsg::Key(MenuKey::Down) => menu::next(page, current, true),
-            WindowMsg::Key(MenuKey::Up) => menu::next(page, current, false),
-            WindowMsg::Key(MenuKey::Home) => menu::next(page, None, true),
-            WindowMsg::Key(MenuKey::End) => menu::next(page, None, false),
+            WindowMsg::Key(MenuKey::Down) => step(current, true),
+            WindowMsg::Key(MenuKey::Up) => step(current, false),
+            WindowMsg::Key(MenuKey::Home) => step(None, true),
+            WindowMsg::Key(MenuKey::End) => step(None, false),
             WindowMsg::Key(MenuKey::Activate) => {
                 if let Some(i) = current {
                     self.menu_pick(i, true);
@@ -312,8 +330,12 @@ impl Notch {
             // Esc bir sayfa geri gider; ana sayfada menüyü kapatır.
             WindowMsg::Key(MenuKey::Escape) => {
                 return match page {
-                    Page::Look => self.show_menu(Page::Main, anchor, Some(Item::Appearance)),
-                    Page::Main => self.close_menu(),
+                    Page::Look => self.show_menu(
+                        Page::Main { update: has_update },
+                        anchor,
+                        Some(Item::Appearance),
+                    ),
+                    Page::Main { .. } => self.close_menu(),
                 };
             }
             // Görsel karşılaştırmada odak yakalama betiğine geçer; menü açık kalmalı.

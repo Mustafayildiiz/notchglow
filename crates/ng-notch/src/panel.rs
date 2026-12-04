@@ -60,6 +60,8 @@ pub enum Hit {
     Retry,
     /// Ses çubuğunun tutamacı.
     Volume,
+    /// Güncelleme bildiriminin düğmesi (kısa genişleme).
+    Notice,
 }
 
 impl Hit {

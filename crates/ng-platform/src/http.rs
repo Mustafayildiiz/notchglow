@@ -13,10 +13,11 @@ use windows::Win32::Networking::WinHttp::{
     WINHTTP_FLAG_SECURE, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_DECOMPRESSION, WINHTTP_OPTION_DISABLE_FEATURE,
     WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, WINHTTP_OPTION_SECURE_PROTOCOLS,
-    WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RETRY_AFTER,
-    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
+    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_RETRY_AFTER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
+    WinHttpSetTimeouts,
 };
 use windows::core::{HRESULT, PCWSTR};
 
@@ -34,6 +35,8 @@ pub enum HttpError {
     Timeout,
     /// Gövde üst sınırı aştı.
     TooLarge,
+    /// İndirilen veri diske yazılamadı.
+    Write,
     /// Diğer ağ hataları (bağlantı yok, TLS, vekil).
     Network,
 }
@@ -44,6 +47,7 @@ impl HttpError {
             Self::BadUrl => "http_bad_url",
             Self::Timeout => "http_timeout",
             Self::TooLarge => "http_too_large",
+            Self::Write => "http_write",
             Self::Network => "http_network",
         }
     }
@@ -210,6 +214,57 @@ impl HttpClient {
 
     /// `GET` isteği gönderir ve yanıtın tamamını okur.
     pub fn get(&self, url: &Url) -> Result<Response, HttpError> {
+        let (_connect, request) = self.send(url)?;
+        let status = query_number(&request, WINHTTP_QUERY_STATUS_CODE).ok_or(HttpError::Network)?;
+        let content_type = query_string(&request, WINHTTP_QUERY_CONTENT_TYPE).unwrap_or_default();
+        let retry_after = query_string(&request, WINHTTP_QUERY_RETRY_AFTER)
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .map(Duration::from_secs);
+        let mut body = Vec::new();
+        read_body(&request, self.max_body, |chunk| {
+            body.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(Response {
+            status: u16::try_from(status).unwrap_or(0),
+            content_type,
+            retry_after,
+            body,
+        })
+    }
+
+    /// `GET` yanıtının gövdesini belleğe almadan `out`'a yazar (S-09 indirme). Yalnızca
+    /// 200 yanıtının gövdesi yazılır; durum kodu döner. `progress` her parçadan sonra
+    /// okunan ve (sunucu bildirdiyse) toplam baytla çağrılır. Üst sınır `max_body`.
+    pub fn download(
+        &self,
+        url: &Url,
+        out: &mut dyn std::io::Write,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<u16, HttpError> {
+        let (_connect, request) = self.send(url)?;
+        let status = query_number(&request, WINHTTP_QUERY_STATUS_CODE).ok_or(HttpError::Network)?;
+        let status = u16::try_from(status).unwrap_or(0);
+        if status != 200 {
+            return Ok(status);
+        }
+        let total = query_number(&request, WINHTTP_QUERY_CONTENT_LENGTH).map(u64::from);
+        let mut done = 0u64;
+        read_body(&request, self.max_body, |chunk| {
+            out.write_all(chunk).map_err(|_| HttpError::Write)?;
+            done += chunk.len() as u64;
+            progress(done, total);
+            Ok(())
+        })?;
+        // Yarıda kesilen gövde başarı sayılmaz.
+        if total.is_some_and(|t| t != done) {
+            return Err(HttpError::Network);
+        }
+        Ok(status)
+    }
+
+    /// İsteği gönderir ve yanıt başlıklarını bekler. Dönen bağlantı istekten uzun yaşamalı.
+    fn send(&self, url: &Url) -> Result<(Handle, Handle), HttpError> {
         let host = wide(&url.host);
         // SAFETY: Geçerli oturum tutamacı; `host` çağrı boyunca yaşayan NUL sonlu tampon.
         let connect = Handle::new(unsafe {
@@ -249,19 +304,7 @@ impl HttpClient {
         // SAFETY: Geçerli istek tutamacı; ayrılmış parametre null.
         unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
             .map_err(|e| map_error(&e))?;
-
-        let status = query_number(&request, WINHTTP_QUERY_STATUS_CODE).ok_or(HttpError::Network)?;
-        let content_type = query_string(&request, WINHTTP_QUERY_CONTENT_TYPE).unwrap_or_default();
-        let retry_after = query_string(&request, WINHTTP_QUERY_RETRY_AFTER)
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .map(Duration::from_secs);
-        let body = read_body(&request, self.max_body)?;
-        Ok(Response {
-            status: u16::try_from(status).unwrap_or(0),
-            content_type,
-            retry_after,
-            body,
-        })
+        Ok((connect, request))
     }
 }
 
@@ -303,35 +346,33 @@ fn query_string(request: &Handle, info: u32) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..chars]))
 }
 
-fn read_body(request: &Handle, max: usize) -> Result<Vec<u8>, HttpError> {
-    let mut body = Vec::new();
+fn read_body(
+    request: &Handle,
+    max: usize,
+    mut sink: impl FnMut(&[u8]) -> Result<(), HttpError>,
+) -> Result<(), HttpError> {
+    let mut chunk = Vec::new();
+    let mut total = 0usize;
     loop {
         let mut avail: u32 = 0;
         // SAFETY: Geçerli istek tutamacı; `avail` yazılabilir bir u32.
         unsafe { WinHttpQueryDataAvailable(request.0, &mut avail) }.map_err(|e| map_error(&e))?;
         if avail == 0 {
-            return Ok(body);
+            return Ok(());
         }
-        if body.len() + avail as usize > max {
+        if total + avail as usize > max {
             return Err(HttpError::TooLarge);
         }
-        let start = body.len();
-        body.resize(start + avail as usize, 0);
+        chunk.resize(avail as usize, 0);
         let mut read: u32 = 0;
-        // SAFETY: Tampon `body[start..]` en az `avail` bayt yazılabilir; `read` yazılabilir.
-        unsafe {
-            WinHttpReadData(
-                request.0,
-                body[start..].as_mut_ptr().cast(),
-                avail,
-                &mut read,
-            )
-        }
-        .map_err(|e| map_error(&e))?;
-        body.truncate(start + read as usize);
+        // SAFETY: Tampon en az `avail` bayt yazılabilir; `read` yazılabilir.
+        unsafe { WinHttpReadData(request.0, chunk.as_mut_ptr().cast(), avail, &mut read) }
+            .map_err(|e| map_error(&e))?;
         if read == 0 {
-            return Ok(body);
+            return Ok(());
         }
+        total += read as usize;
+        sink(&chunk[..read as usize])?;
     }
 }
 

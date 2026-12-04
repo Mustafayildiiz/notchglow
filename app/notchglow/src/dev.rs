@@ -17,6 +17,9 @@
 //!   `state.toml`'a yazılmaz)
 //! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
+//! - `--update-key <hex> --update-feed <taban adres> --update-dir <yol>`: güncellemeyi sınama
+//!   anahtarı, yerel sunucu ve ayrı kayıt klasörüyle dene. Üçü birden verilmezse `dev`
+//!   derlemesinde güncelleme kapalıdır: geliştirme exe'si kendini yayınla değiştirmesin
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,6 +39,15 @@ pub struct Dev {
     pub notch: DevOptions,
     pub fake_media: bool,
     pub fake_lyrics: Option<LyricsState>,
+    pub update: DevUpdate,
+}
+
+/// Güncelleme sınaması (`--update-*`).
+#[derive(Debug, Default)]
+pub struct DevUpdate {
+    pub key: Option<String>,
+    pub feed: Option<String>,
+    pub dir: Option<PathBuf>,
 }
 
 pub fn parse(args: impl Iterator<Item = String>) -> Dev {
@@ -43,6 +55,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
     let mut fake_media = false;
     let mut fake_lyrics = None;
     let mut o = DevOptions::default();
+    let mut update = DevUpdate::default();
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -56,6 +69,9 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             }
             "--no-glass" => o.no_glass = true,
             "--fake-media" => fake_media = true,
+            "--update-key" => update.key = args.next(),
+            "--update-feed" => update.feed = args.next(),
+            "--update-dir" => update.dir = args.next().map(PathBuf::from),
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
             "--volume" => o.volume = true,
@@ -85,6 +101,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
         notch: o,
         fake_media,
         fake_lyrics,
+        update,
     }
 }
 

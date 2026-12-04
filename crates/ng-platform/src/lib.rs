@@ -5,6 +5,8 @@
 //!
 //! - [`app_icon`]: uygulama ikonu (Shell; M-05 seçici)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
+//! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
+//! - [`crypto`]: CNG; SHA-256, ECDSA P-256, parola ile saklama (S-09, ADR 0018)
 //! - [`dpi`]: Per-Monitor V2 DPI farkındalığı (N-06, NF-07)
 //! - [`event_loop`]: `GetMessageW` döngüsü ve birleştirilmiş uyandırma (NF-04)
 //! - [`guard`]: WndProc için panik yalıtımı (NF-06)
@@ -22,6 +24,8 @@ pub mod app_icon;
 pub mod audio;
 pub mod clock;
 pub mod com;
+pub mod console;
+pub mod crypto;
 pub mod dpi;
 pub mod event_loop;
 pub mod geom;

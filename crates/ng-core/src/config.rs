@@ -26,6 +26,7 @@ pub struct Config {
     pub notch: Notch,
     pub media: Media,
     pub lyrics: Lyrics,
+    pub update: Update,
 }
 
 /// Sözlerin varsayılan açılma yeri (M-08). Ayarlar penceresi Faz 2'de.
@@ -47,6 +48,32 @@ pub enum LyricsPlace {
 pub struct Lyrics {
     #[serde(deserialize_with = "lenient")]
     pub open_in: LyricsPlace,
+}
+
+/// Güncelleme ayarları (S-09, NF-08). Ayarlar penceresi Faz 2'de.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Update {
+    /// Günde bir kendiliğinden denetle ve yeni sürümü indir. Kapalıyken ağ isteği yalnızca
+    /// kullanıcı menüden istediğinde gider.
+    pub check: bool,
+}
+
+impl Default for Update {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
+impl<'de> Deserialize<'de> for Update {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        Ok(Self {
+            // Yazım hatası denetimi açmaz: alan varsa ve bool değilse kapalı sayılır.
+            check: v
+                .get("check")
+                .map_or(Self::default().check, |x| x.as_bool().unwrap_or(false)),
+        })
+    }
 }
 
 /// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
@@ -327,6 +354,7 @@ impl Default for Config {
             notch: Notch::default(),
             media: Media::default(),
             lyrics: Lyrics::default(),
+            update: Update::default(),
         }
     }
 }
@@ -449,12 +477,13 @@ mod tests {
         // Açılıştan sonra elle değiştirilen ayar korunur.
         fs::write(
             &p,
-            "[general]\nhide_from_capture = true\n[notch]\nvisibility = \"fixed\"\n",
+            "[general]\nhide_from_capture = true\n[notch]\nvisibility = \"fixed\"\n[update]\ncheck = false\n",
         )
         .unwrap();
         assert!(write());
         let saved = load(&p).0;
         assert!(saved.general.hide_from_capture);
+        assert!(!saved.update.check);
         let n = saved.notch;
         assert_eq!((n.theme, n.tone), look);
         assert_eq!(n.shape, ShapeChoice::Notch);
@@ -465,6 +494,15 @@ mod tests {
         assert!(!write());
         assert_eq!(fs::read_to_string(&p).unwrap(), newer);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn update_check_defaults_on_and_a_typo_turns_it_off() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().update.check;
+        assert!(read(""));
+        assert!(read("[update]\n"));
+        assert!(!read("[update]\ncheck = false\n"));
+        assert!(!read("[update]\ncheck = \"hayır\"\n"));
     }
 
     #[test]

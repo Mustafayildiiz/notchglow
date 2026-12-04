@@ -2,18 +2,20 @@
 //! Tepsi simgesi menüsünün yerleşimi ve çizimi (T-24; Figma v2 `250:132408`, ana bileşen
 //! `149:27348`). Saf kod: test edilir.
 //!
-//! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı,
-//! Odak modu ve güncelleme özellikleri yazılınca [`MAIN`]'e eklenir. Görünüm sayfası (tema,
-//! ton, şekil) Figma `291:31209`.
+//! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı ve
+//! Odak modu yazılınca [`MAIN`]'e eklenir. Güncelleme satırı (S-09, Figma `293:31294`)
+//! yalnızca güncelleme modülü varken görünür. Görünüm sayfası (tema, ton, şekil) Figma
+//! `291:31209`.
 
+use ng_core::UpdateStatus;
 use ng_core::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use ng_platform::geom::RectPx;
 use ng_render::{Align, Icon, Painter, Radii, RectDip, ShapeDip, TextStyle};
 use ng_theme::{Color, Look, tokens};
 
-use crate::firefly;
 use crate::paint::Texts;
 use crate::view::Body;
+use crate::{firefly, update};
 
 pub(crate) const WIDTH: f32 = 260.0;
 /// İç boşluk 6 ve kenar çizgisi 1.
@@ -29,6 +31,11 @@ const VALUE_LABEL: f32 = 76.0;
 const ICON: f32 = 16.0;
 /// Menü ile simge noktası arası.
 const OFFSET: f32 = 8.0;
+/// Süren güncelleme satırının opaklığı.
+const BUSY_ALPHA: f32 = 0.6;
+/// "Hazır" noktasının çapı ve satırdaki üst boşluğu.
+const DOT: f32 = 6.0;
+const DOT_Y: f32 = 14.0;
 
 pub(crate) const THEMES: [ThemeChoice; 5] = [
     ThemeChoice::LiquidGlass,
@@ -42,10 +49,12 @@ pub(crate) const TONES: [ToneChoice; 2] = [ToneChoice::Koyu, ToneChoice::Acik];
 pub(crate) const SHAPES: [ShapeChoice; 2] = [ShapeChoice::YuzenAda, ShapeChoice::Notch];
 
 /// Menünün sayfaları. Görünüm sayfası aynı pencerede açılır; yana açılan alt menü yoktur.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
-    #[default]
-    Main,
+    /// `update`: güncelleme satırı var.
+    Main {
+        update: bool,
+    },
     Look,
 }
 
@@ -55,6 +64,8 @@ pub(crate) enum Item {
     Toggle,
     /// Görünüm sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
     Appearance,
+    /// Güncelleme satırı: ne yaptığı duruma bağlı.
+    Update,
     Exit,
     /// Görünüm sayfasından ana sayfaya.
     Back,
@@ -80,6 +91,16 @@ const MAIN: &[Part] = &[
     Part::Item(Item::Exit),
 ];
 
+const MAIN_UPDATE: &[Part] = &[
+    Part::Header,
+    Part::Divider,
+    Part::Item(Item::Toggle),
+    Part::Item(Item::Appearance),
+    Part::Item(Item::Update),
+    Part::Divider,
+    Part::Item(Item::Exit),
+];
+
 const LOOK: &[Part] = &[
     Part::Item(Item::Back),
     Part::Divider,
@@ -98,7 +119,8 @@ const LOOK: &[Part] = &[
 
 fn parts(page: Page) -> impl Iterator<Item = (Part, RectDip)> {
     let list = match page {
-        Page::Main => MAIN,
+        Page::Main { update: false } => MAIN,
+        Page::Main { update: true } => MAIN_UPDATE,
         Page::Look => LOOK,
     };
     let mut y = INSET;
@@ -180,6 +202,8 @@ pub(crate) struct MenuCtx<'a> {
     pub body: Body,
     /// Notch kullanıcı tarafından gizli: madde "göster" olur.
     pub dismissed: bool,
+    /// Güncelleme satırının durumu.
+    pub update: Option<&'a UpdateStatus>,
     pub hover: Option<Item>,
     pub texts: &'a Texts,
 }
@@ -248,7 +272,18 @@ fn paint_header(p: &mut Painter<'_>, c: &MenuCtx<'_>, b: RectDip) {
 }
 
 fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
-    let primary = tokens::color::TEXT_PRIMARY.at(c.look);
+    let row = c
+        .update
+        .filter(|_| item == Item::Update)
+        .map(|s| update::row(s, c.texts));
+    let fade = |color: Color| match &row {
+        Some(r) if r.busy => Color {
+            a: color.a * BUSY_ALPHA,
+            ..color
+        },
+        _ => color,
+    };
+    let primary = fade(tokens::color::TEXT_PRIMARY.at(c.look));
     if c.hover == Some(item) {
         // Üstüne gelme bu menüde çizili değil: hızlı düğmenin kuralı (birincil %6).
         let r = tokens::radius::CONTROL.at(c.look);
@@ -266,6 +301,11 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         Item::Toggle if c.dismissed => (Some(Icon::Goz), &c.texts.tray_show, 400),
         Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
         Item::Appearance => (Some(Icon::Palet), &c.texts.tray_appearance, 400),
+        Item::Update => (
+            Some(Icon::Yenile),
+            row.as_ref().map_or(&c.texts.update.check, |r| &r.label),
+            400,
+        ),
         Item::Exit => (Some(Icon::Guc), &c.texts.tray_exit, 400),
         Item::Back => (Some(Icon::Sol), &c.texts.tray_appearance, 600),
         Item::Theme(t) => ((t == c.theme).then_some(Icon::Onay), theme_name(t), 400),
@@ -282,8 +322,14 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
     };
     let icon_at = |x: f32| RectDip::new(x, b.y + (b.h - ICON) / 2.0, ICON, ICON);
     let ix = b.x + ROW_PAD;
+    let ready = row.as_ref().is_some_and(|r| r.ready);
     if let Some(icon) = icon {
-        p.icon(icon, icon_at(ix), primary);
+        let color = if ready {
+            tokens::color::ACCENT.at(c.look)
+        } else {
+            primary
+        };
+        p.icon(icon, icon_at(ix), color);
     }
     let tx = ix + ICON + ROW_PAD;
     let mut end = b.right() - ROW_PAD;
@@ -312,6 +358,29 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         );
         end = left;
     }
+    if ready {
+        end -= DOT;
+        let dot = RectDip::new(end, b.y + DOT_Y, DOT, DOT);
+        p.fill_shape(
+            ShapeDip {
+                rect: dot,
+                radii: Radii::new(DOT / 2.0, DOT / 2.0),
+            },
+            tokens::color::ACCENT.at(c.look),
+        );
+        end -= ROW_PAD;
+    }
+    if let Some(value) = row.as_ref().and_then(|r| r.value.as_deref()) {
+        let style = TextStyle {
+            size: tokens::r#type::TYPE_11,
+            weight: 500,
+            color: fade(tokens::color::TEXT_SECONDARY.at(c.look)),
+            align: Align::End,
+        };
+        let w = p.text_width(value, style.size, style.weight).ceil() + 1.0;
+        p.text(value, RectDip::new(end - w, b.y + 10.0, w, 14.0), style);
+        end -= w + ROW_PAD / 2.0;
+    }
     text(
         p,
         label,
@@ -326,12 +395,14 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
 mod tests {
     use super::*;
 
+    const MAIN_PAGE: Page = Page::Main { update: false };
+
     #[test]
     fn layout_follows_figma() {
         let ys = |page| items(page).map(|(_, r)| r.y).collect::<Vec<_>>();
         // Figma `286:31234`: başlık 7–55, satırlar 60, 96, 135.
-        assert_eq!(ys(Page::Main), [60.0, 96.0, 135.0]);
-        assert_eq!(height(Page::Main), 176.0);
+        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 135.0]);
+        assert_eq!(height(MAIN_PAGE), 176.0);
         // Figma `291:31350`: geri 7, temalar 46..190, tonlar 229 ve 265, şekiller 304 ve 340.
         assert_eq!(
             ys(Page::Look),
@@ -340,6 +411,17 @@ mod tests {
             ]
         );
         assert_eq!(height(Page::Look), 381.0);
+    }
+
+    #[test]
+    fn update_row_sits_under_appearance() {
+        // Figma `293:31294`: menü 212, satır "Görünüm"ün altında.
+        let page = Page::Main { update: true };
+        let ys: Vec<f32> = items(page).map(|(_, r)| r.y).collect();
+        assert_eq!(ys, [60.0, 96.0, 132.0, 171.0]);
+        assert_eq!(height(page), 212.0);
+        assert_eq!(hit(page, 100.0, 150.0), Some(Item::Update));
+        assert_eq!(next(page, Some(Item::Update), true), Some(Item::Exit));
     }
 
     #[test]
@@ -359,19 +441,19 @@ mod tests {
 
     #[test]
     fn hits_and_keyboard() {
-        let main = |y| hit(Page::Main, 100.0, y);
+        let main = |y| hit(MAIN_PAGE, 100.0, y);
         assert_eq!(main(70.0), Some(Item::Toggle));
         assert_eq!(main(110.0), Some(Item::Appearance));
         assert_eq!(main(150.0), Some(Item::Exit));
         for (x, y) in [(100.0, 30.0), (100.0, 132.0), (3.0, 70.0), (100.0, 175.0)] {
-            assert_eq!(hit(Page::Main, x, y), None);
+            assert_eq!(hit(MAIN_PAGE, x, y), None);
         }
         assert_eq!(hit(Page::Look, 100.0, 20.0), Some(Item::Back));
         assert_eq!(
             hit(Page::Look, 100.0, 345.0),
             Some(Item::Shape(ShapeChoice::Notch))
         );
-        let step = |from, forward| next(Page::Main, from, forward);
+        let step = |from, forward| next(MAIN_PAGE, from, forward);
         assert_eq!(step(None, true), Some(Item::Toggle));
         assert_eq!(step(None, false), Some(Item::Exit));
         assert_eq!(step(Some(Item::Exit), true), Some(Item::Toggle));
@@ -396,7 +478,7 @@ mod tests {
         ] {
             for (s, page) in [1.0, 1.5, 2.0]
                 .into_iter()
-                .flat_map(|s| [(s, Page::Main), (s, Page::Look)])
+                .flat_map(|s| [(s, MAIN_PAGE), (s, Page::Look)])
             {
                 let r = place(page, at, work, s);
                 assert!(
@@ -409,11 +491,11 @@ mod tests {
             }
         }
         // Altta: menü çubuğun 8 üstünde ve simgeye ortalı.
-        let r = place(Page::Main, (1700, 1056), RectPx::new(0, 0, 1920, 1032), 1.0);
+        let r = place(MAIN_PAGE, (1700, 1056), RectPx::new(0, 0, 1920, 1032), 1.0);
         assert_eq!((r.left, r.bottom), (1570, 1024));
         // Üstte: çubuğun 8 altında.
         assert_eq!(
-            place(Page::Main, (1700, 24), RectPx::new(0, 48, 1920, 1080), 1.0).top,
+            place(MAIN_PAGE, (1700, 24), RectPx::new(0, 48, 1920, 1080), 1.0).top,
             56
         );
     }

@@ -12,11 +12,12 @@ publish.workspace = true
 ng-core.workspace = true
 ng-mod-lyrics.workspace = true
 ng-mod-media.workspace = true
+ng-mod-update.workspace = true
 ng-notch.workspace = true
 ng-platform.workspace = true
 
 # Geliştirici seçenekleri (ölçüm ve görsel karşılaştırma): --config, --debug-toggles,
-# --simulate-device-lost, --no-glass, --state. Üründe kapalıdır; SRS'te karşılıkları yok.
+# --simulate-device-lost, --no-glass, --state, --update-*. Üründe kapalıdır; SRS'te karşılıkları yok.
 [features]
 dev = []
 

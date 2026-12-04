@@ -16,14 +16,15 @@ Kullanıcı her sürümde exe'nin GitHub Releases'ta, sürüm numarasıyla yayı
 **Yayın:**
 1. Sürüm numarası ve `docs/surum-notlari/<sürüm>.md` aynı PR'da `main`'e girer.
 2. `main`'deki commit `v<sürüm>` ile etiketlenir. CI etiketi Cargo sürümüyle karşılaştırır, exe'yi derler ve taslak sürüm açar.
-3. Taslak yayımlanır; `-` içeren sürümler "pre-release" işaretlenir.
+3. Taslaktaki exe kullanıcının bilgisayarında imzalanır ve `.sig` dosyası taslağa yüklenir (ADR 0018). İmzasız sürümü kurulu uygulamalar görmez.
+4. Taslak yayımlanır; `-` içeren sürümler "pre-release" işaretlenir.
 - Her yayın (etiket ve yayımlama) ayrıca kullanıcı onayı ister.
 
-**Dosyalar:** `NotchGlow-<sürüm>-x64.exe`, aynı adla `.sha256`, `LICENSE.txt`, `Inter-OFL.txt`.
+**Dosyalar:** `NotchGlow-<sürüm>-x64.exe`, aynı adla `.sha256` ve `.sig`, `LICENSE.txt`, `Inter-OFL.txt`.
 
 **Taşınabilirlik:** Yayın derlemesi C çalışma zamanını exe'ye gömer (`crt-static`); CI `vcruntime` bağlantısı görürse durur.
 
 ## Sonuçlar
-- Exe imzasızdır; SmartScreen uyarır. İmza düzeni S-09 ile kararlaştırılacak.
-- GitHub'ın `releases/latest` adresi ön sürümleri vermez; güncelleme denetimi (S-09) sürüm listesini okumalıdır.
+- Exe Authenticode imzasızdır; SmartScreen uyarır. Güncelleme imzası ayrıdır (ADR 0018).
+- GitHub'ın `releases/latest` adresi ön sürümleri vermez; güncelleme denetimi sürüm listesini okur.
 - Bağımlılıkların lisans metinlerini toplayan bir bildirim dosyası henüz yok; eklenmelidir.
