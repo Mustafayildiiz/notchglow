@@ -6,3 +6,6 @@
 .idea/
 *.log
 Thumbs.db
+
+# İmzalama özel anahtarı depoya girmez (ADR 0018).
+*.key

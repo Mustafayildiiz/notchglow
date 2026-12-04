@@ -189,11 +189,44 @@ pub struct SessionItem {
     pub icon: Option<ImageHandle>,
 }
 
+/// Güncelleme komutları (S-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateCommand {
+    /// Şimdi denetle.
+    Check,
+    /// Bulunan sürümü indir.
+    Download,
+}
+
+/// Güncellemenin durumu (S-09, ADR 0018). Güncelleme modülü bildirir; menü ve bildirim gösterir.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateStatus {
+    /// Bu oturumda henüz denetlenmedi.
+    Idle,
+    Checking,
+    Current,
+    Available {
+        version: String,
+    },
+    Downloading {
+        percent: u8,
+    },
+    /// İndirildi ve doğrulandı; yeniden başlatınca uygulanır. `announce`: bu sürüm için
+    /// notch bildirimi henüz gösterilmedi.
+    Ready {
+        version: String,
+        announce: bool,
+    },
+    Failed,
+}
+
 /// Notch'tan modüle giden komut (ADR 0008: komutlar da olaydır, notch modülü çağırmaz).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Media(MediaCommand),
     Lyrics(LyricsCommand),
+    /// Güncelleme modülüne (S-09).
+    Update(UpdateCommand),
 }
 
 /// Söz komutları (M-06, ADR 0013).

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-tokens", "spikes/*"]
+members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-sign", "tools/ng-tokens", "spikes/*"]
 
 [workspace.package]
 version = "0.1.0-alpha.1"
@@ -20,6 +20,7 @@ ng-render = { path = "crates/ng-render" }
 ng-notch = { path = "crates/ng-notch" }
 ng-mod-media = { path = "crates/ng-mod-media" }
 ng-mod-lyrics = { path = "crates/ng-mod-lyrics" }
+ng-mod-update = { path = "crates/ng-mod-update" }
 windows = "0.62"
 windows-numerics = "0.3"
 serde = { version = "1", features = ["derive"] }

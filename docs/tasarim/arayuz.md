@@ -105,17 +105,36 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Notch gizliyken (kullanıcı seçimi 2026-12-04, Figma `288:215061` A "Işığı sönük"):** kuyruk %25 opaklıkta, gövde ve kanatlar aynı. Yalnızca kullanıcının gizlemesinde; tam ekran gibi kendiliğinden saklanmada simge değişmez.
 - **Sol tık ve sağ tık:** menüyü açar (kullanıcı isteği 2026-12-04). Gizleme ve gösterme menüden yapılır.
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
-  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
+  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster", "Görünüm", güncelleme satırı ve "Çıkış". Figma'daki diğer üçü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu) özellikleri yazılınca eklenir.
   - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
 - **Görünüm (kullanıcı onayı 2026-12-04, Figma `286:31126` ve `291:31209`):** gizle/göster satırının altında "Görünüm" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
   - Görünüm sayfası 260×381: geri satırı ("Görünüm", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık", ayırıcı, "Yüzen ada" ve "Notch". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
   - Seçim hemen uygulanır ve kaydedilir; menü açık kalır ve yeni temanın görünümünü alır. 5 tema × 2 ton temanın değişkenlerinden türetildi (taslakta yalnızca Liquid Glass koyu çizili).
 
+### Güncelleme (S-09; kullanıcı onayı 2026-12-04, Figma `293:31294` ve `250:137810`/`250:137811`)
+
+- **Menü satırı:** "Görünüm"ün altında, ikon `yenile`; ana sayfa 260×212 (güncelleme özelliği olmayan derlemede 176).
+
+| Durum | Yazı | Sağda | Tıklama |
+|---|---|---|---|
+| Henüz denetlenmedi | Güncellemeleri denetle | | denetler |
+| Denetleniyor | Denetleniyor… (%60 opaklık) | | yok |
+| Güncel | Güncellemeleri denetle | Güncel | yeniden denetler |
+| Yeni sürüm | Yeni sürüm | sürüm numarası | indirir |
+| İndiriliyor | İndiriliyor… (%60) | %40 | yok |
+| Hazır | Yeniden başlat ve güncelle (ikon vurgu renginde) | 6×6 vurgu noktası (üstten 14) | yeniden başlatır |
+| Hata | Denetlenemedi | Yeniden dene | yeniden denetler |
+
+- Sağdaki değer 11, ikincil renk. Menü denetim ve indirme sırasında açık kalır.
+- **"Hazır" bildirimi:** kısa genişleme, yükseklik 40, genişlik yazıya göre (kısa sürümde 311): logo 16 (x 14, y 12), ileti 13 yarı kalın (x 40, y 11), 10 boşluk, düğme "Yeniden başlat" (yükseklik 28, y 6, iç boşluk 12, köşe 10, vurgu dolgulu), sağda 8.
+- 6 s kalır; üstüne gelince bekler ve panele açılmaz. Düğme dışına tıklama paneli açar. Sürüm başına bir kez.
+- Yalnızca Liquid Glass koyu çizili; diğer tema ve tonlar temanın değişkenlerinden türetildi. Üstüne gelme zemini ve İngilizce metinler de türetildi.
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
-- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda henüz kısa genişleme üreten modül yok.
+- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi şimdilik yalnızca güncelleme bildirimi kullanıyor (S-09, 3. bölüm).
 
 | Olay | Görünüm (v2) |
 |---|---|

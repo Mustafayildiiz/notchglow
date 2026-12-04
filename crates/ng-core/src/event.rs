@@ -12,7 +12,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
-use crate::present::{Command, LyricsState, PriorityClass, TrackKey, ViewState, Volume};
+use crate::present::{
+    Command, LyricsState, PriorityClass, TrackKey, UpdateStatus, ViewState, Volume,
+};
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -67,6 +69,12 @@ pub enum Event {
         tone: ToneChoice,
         shape: ShapeChoice,
     },
+    /// Güncelleme durumu değişti (S-09). Bu olayı hiç almayan arayüz güncelleme
+    /// özelliğini göstermez (anahtarsız derleme).
+    Update(UpdateStatus),
+    /// Kullanıcı hazır güncellemeyi uygulamak istedi: uygulama kapanır, exe'yi değiştirir
+    /// ve yeniden başlar.
+    RestartForUpdate,
     /// Uygulama kapanıyor.
     Shutdown,
 }

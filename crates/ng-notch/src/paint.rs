@@ -18,6 +18,23 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
+use crate::{firefly, update};
+
+/// Güncelleme satırı ve bildirimi (S-09).
+#[derive(Debug, Clone, Default)]
+pub struct UpdateTexts {
+    pub check: String,
+    pub checking: String,
+    pub current: String,
+    pub available: String,
+    pub downloading: String,
+    pub restart: String,
+    pub failed: String,
+    pub retry: String,
+    /// "NotchGlow … hazır" metninin sürümden önceki ve sonraki parçaları.
+    pub ready: (String, String),
+    pub notice_button: String,
+}
 
 /// Arayüz metinleri (yalnızca `i18n/*.ftl`'den; NF-10).
 #[derive(Debug, Clone, Default)]
@@ -52,6 +69,8 @@ pub struct Texts {
     pub tray_show: String,
     pub tray_exit: String,
     pub tray_appearance: String,
+    /// Güncelleme metinleri (S-09).
+    pub update: UpdateTexts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -67,6 +86,7 @@ impl Texts {
         let mut args = ng_core::i18n::FluentArgs::new();
         args.set("secs", MARK);
         args.set("value", MARK);
+        args.set("release", MARK);
         args.set("version", env!("CARGO_PKG_VERSION"));
         let split = |key: &str| {
             let t = i.t_args(key, Some(&args));
@@ -95,6 +115,18 @@ impl Texts {
             tray_show: i.t("tray-show"),
             tray_exit: i.t("tray-exit"),
             tray_appearance: i.t("tray-appearance"),
+            update: UpdateTexts {
+                check: i.t("update-check"),
+                checking: i.t("update-checking"),
+                current: i.t("update-current"),
+                available: i.t("update-available"),
+                downloading: i.t("update-downloading"),
+                restart: i.t("update-restart"),
+                failed: i.t("update-failed"),
+                retry: i.t("update-retry"),
+                ready: split("update-ready"),
+                notice_button: i.t("update-notice-button"),
+            },
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -318,6 +350,7 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let r = c.shape.rect;
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     match c.phase {
+        Phase::Short if v.icon == update::NOTICE => notice(p, c, v),
         Phase::Short => p.text(
             &v.primary,
             RectDip::new(r.x + pad, r.y, r.w - 2.0 * pad, r.h),
@@ -784,6 +817,31 @@ fn open_lyrics(
             );
         }
     }
+}
+
+/// Güncelleme bildirimi (S-09; Figma `250:137810`): logo, ileti, "Yeniden başlat".
+fn notice(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState) {
+    let width = |s: &str| p.text_width(s, tokens::r#type::TYPE_13, 600);
+    let n = update::notice(width(&v.primary), width(&v.secondary));
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    firefly::paint_logo(p, c.look, c.at(n.logo));
+    p.text(
+        &v.primary,
+        c.at(n.text),
+        style(tokens::r#type::TYPE_13, 600, primary, Align::Start),
+    );
+    // Birincil düğme: vurgu dolgusu.
+    let b = rounded(c.at(n.button), update::BUTTON_RADIUS);
+    let on = c.c(tokens::color::ON_ACCENT);
+    p.fill_shape(b, c.c(tokens::color::ACCENT));
+    if c.ui.hover == Hit::Notice {
+        p.fill_shape(b, hover_layer(on));
+    }
+    p.text(
+        &v.secondary,
+        c.at(n.button),
+        style(tokens::r#type::TYPE_13, 600, on, Align::Center),
+    );
 }
 
 /// Söz satırlarının katmanı: görünen alan (gövdeye göre DIP) ve kimliği. Yalnızca açık

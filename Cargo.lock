@@ -143,6 +143,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-update"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "ng-notch"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -174,6 +185,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-sign"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "ng-mod-update",
+ "ng-platform",
+]
+
+[[package]]
 name = "ng-theme"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -196,6 +215,7 @@ dependencies = [
  "ng-core",
  "ng-mod-lyrics",
  "ng-mod-media",
+ "ng-mod-update",
  "ng-notch",
  "ng-platform",
 ]

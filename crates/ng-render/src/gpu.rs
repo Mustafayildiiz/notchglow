@@ -21,7 +21,8 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice};
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
+    IDWriteFontCollection,
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter,
@@ -74,6 +75,31 @@ fn create_d3d(adapter: Option<&IDXGIAdapter>, driver: D3D_DRIVER_TYPE) -> Result
         .map_err(e("d3d_device"))?;
     }
     d3d.ok_or(RenderError::new("d3d_device_null", 0))
+}
+
+/// Metin genişliği. Ölçülemezse kaba bir tahmin döner: yazı üç noktayla kısalır ama
+/// yerleşim bozulmaz.
+pub(crate) fn measure(
+    dwrite: &IDWriteFactory,
+    fonts: Option<&IDWriteFontCollection>,
+    text: &str,
+    size: f32,
+    weight: u16,
+) -> f32 {
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let exact = || -> Result<f32> {
+        let format = crate::painter::text_format(dwrite, fonts, size, weight)?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // SAFETY: Biçim geçerli; metin ve çıkış yapısı çağrı boyunca yaşar.
+        unsafe {
+            let layout = dwrite
+                .CreateTextLayout(&wide, &format, 10_000.0, 100.0)
+                .map_err(e("dwrite_layout"))?;
+            layout.GetMetrics(&mut m).map_err(e("dwrite_layout"))?;
+        }
+        Ok(m.widthIncludingTrailingWhitespace)
+    };
+    exact().unwrap_or_else(|_| text.chars().count() as f32 * size * 0.6)
 }
 
 impl Gpu {
@@ -131,6 +157,12 @@ impl Gpu {
                 simulate_lost: Cell::new(false),
             }))
         }
+    }
+
+    /// Tek satır metnin genişliği (DIP); yerleşimi yazıya göre kurmak için.
+    pub fn text_width(&self, text: &str, size: f32, weight: u16) -> f32 {
+        let fonts = self.fonts.as_ref().map(|f| &f.collection);
+        measure(&self.dwrite, fonts, text, size, weight)
     }
 
     pub fn backend(&self) -> Backend {

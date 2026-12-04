@@ -1,0 +1,16 @@
+[package]
+name = "ng-sign"
+description = "NotchGlow sürüm imzalama aracı: anahtar üretme ve exe imzalama (S-09, ADR 0018)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-mod-update.workspace = true
+ng-platform.workspace = true
+
+[lints]
+workspace = true

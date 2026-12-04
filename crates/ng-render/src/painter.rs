@@ -29,7 +29,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
 };
 use windows::core::{GUID, Interface, w};
 use windows_numerics::{Matrix3x2, Vector2};
@@ -599,6 +599,11 @@ impl Painter<'_> {
         }
     }
 
+    /// Tek satır metnin genişliği (DIP); [`crate::Gpu::text_width`] ile aynı ölçü.
+    pub fn text_width(&self, text: &str, size: f32, weight: u16) -> f32 {
+        crate::gpu::measure(self.dwrite, self.fonts, text, size, weight)
+    }
+
     /// Tek satır metin; sığmazsa üç noktayla kısaltılır, dikeyde ortalanır.
     pub fn text(&mut self, text: &str, rect: RectDip, style: TextStyle) {
         if self.err.is_some() || text.is_empty() || style.color.a <= 0.0 {
@@ -652,22 +657,7 @@ impl Painter<'_> {
         // SAFETY: Biçim ve kısaltma işareti bu çağrıda oluşturulur; metin tamponu çağrı
         // boyunca yaşar; BeginDraw/EndDraw arasında.
         unsafe {
-            let fmt = self
-                .dwrite
-                .CreateTextFormat(
-                    if self.fonts.is_some() {
-                        crate::font::FAMILY
-                    } else {
-                        crate::font::FALLBACK
-                    },
-                    self.fonts,
-                    DWRITE_FONT_WEIGHT(i32::from(style.weight)),
-                    DWRITE_FONT_STYLE_NORMAL,
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    style.size,
-                    w!("tr-tr"),
-                )
-                .map_err(e("dwrite_format"))?;
+            let fmt = text_format(self.dwrite, self.fonts, style.size, style.weight)?;
             fmt.SetTextAlignment(align).map_err(e("dwrite_format"))?;
             fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
                 .map_err(e("dwrite_format"))?;
@@ -850,5 +840,32 @@ fn path(
         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         sink.Close().map_err(e("d2d_path_close"))?;
         Ok(g)
+    }
+}
+
+/// Gömülü yazı tipiyle (yoksa yedekle) metin biçimi.
+pub(crate) fn text_format(
+    dwrite: &IDWriteFactory,
+    fonts: Option<&IDWriteFontCollection>,
+    size: f32,
+    weight: u16,
+) -> Result<IDWriteTextFormat, RenderError> {
+    // SAFETY: Fabrika ve (varsa) koleksiyon geçerli; aile ve dil adları `'static`.
+    unsafe {
+        dwrite
+            .CreateTextFormat(
+                if fonts.is_some() {
+                    crate::font::FAMILY
+                } else {
+                    crate::font::FALLBACK
+                },
+                fonts,
+                DWRITE_FONT_WEIGHT(i32::from(weight)),
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("tr-tr"),
+            )
+            .map_err(e("dwrite_format"))
     }
 }

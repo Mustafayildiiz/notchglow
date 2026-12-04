@@ -8,8 +8,9 @@
 
 #[cfg(feature = "dev")]
 mod dev;
+mod update;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -67,7 +68,7 @@ fn with_notch(notch: &mut Option<Notch>, f: impl FnOnce(&mut Notch)) {
 }
 
 fn main() {
-    let Some(_instance) = SingleInstance::acquire(INSTANCE_LOCK) else {
+    let Some(instance) = SingleInstance::acquire(INSTANCE_LOCK) else {
         return;
     };
 
@@ -79,6 +80,15 @@ fn main() {
         logging::init(&d.join("logs"));
     }
     install_panic_hook();
+    // Bekleyen güncelleme açılışta uygulanır (S-09). Kilit, yeni exe başlamadan bırakılır.
+    let updater = update::settings();
+    if let Some(s) = &updater
+        && update::apply(s)
+    {
+        drop(instance);
+        update::relaunch(s);
+        return;
+    }
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
     let (mut cfg, outcome) = match &cfg_path {
@@ -115,6 +125,12 @@ fn main() {
     if fake_lyrics.is_none() {
         host.borrow_mut()
             .register(Box::new(ng_mod_lyrics::LyricsModule::new()));
+    }
+    // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
+    if let Some(mut s) = updater.clone() {
+        s.auto = cfg.update.check;
+        host.borrow_mut()
+            .register(Box::new(ng_mod_update::UpdateModule::new(s)));
     }
     host.borrow_mut().start_all();
 
@@ -169,6 +185,8 @@ fn main() {
 
     let tx = bus.sender();
     let loop_host = Rc::clone(&host);
+    let restart = Rc::new(Cell::new(false));
+    let loop_restart = Rc::clone(&restart);
     let code = event_loop.run(move |signal| {
         match signal {
             Signal::EndSession => return Control::Quit,
@@ -193,7 +211,10 @@ fn main() {
         }
         let mut quit = false;
         bus.drain(|ev| {
-            quit |= ev == Event::Shutdown;
+            quit |= matches!(ev, Event::Shutdown | Event::RestartForUpdate);
+            if ev == Event::RestartForUpdate {
+                loop_restart.set(true);
+            }
             if let Event::LookChanged { theme, tone, shape } = ev {
                 cfg.notch.theme = theme;
                 cfg.notch.tone = tone;
@@ -227,6 +248,14 @@ fn main() {
 
     host.borrow_mut().shutdown_all();
     logging::info("app", "stopped");
+    if restart.get()
+        && let Some(s) = &updater
+    {
+        // Uygulanamazsa eski sürüm geri açılır: kullanıcı uygulamasız kalmasın.
+        update::apply(s);
+        drop(instance);
+        update::relaunch(s);
+    }
     std::process::exit(code);
 }
 

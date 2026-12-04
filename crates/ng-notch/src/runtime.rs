@@ -35,10 +35,12 @@ use crate::placement;
 use crate::priority::Selector;
 use crate::scroll::{BROWSE_BACK, Scroll};
 use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
+use crate::update::NOTICE_HOLD;
 use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
 mod menu_rt;
+mod update_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
@@ -229,6 +231,8 @@ pub struct Notch {
     // Bırakma sırası: süzülen pencere ve görünümler (pencereler, yüzeyler, cam) → GPU →
     // kompozitör.
     menu: Option<MenuView>,
+    /// Güncelleme modülünün son durumu; hiç gelmediyse menüde satır yoktur (S-09).
+    update: Option<ng_core::UpdateStatus>,
     bar: Option<VolumeBar>,
     float: Option<FloatView>,
     views: Vec<View>,
@@ -306,6 +310,7 @@ impl Notch {
                 .unwrap_or_default(),
             state_path: ng_core::state::path().filter(|_| !dev.float),
             menu: None,
+            update: None,
             bar: None,
             float: None,
             views: Vec::new(),
@@ -522,7 +527,18 @@ impl Notch {
         for e in fx {
             match e {
                 Effect::Animate { to, spring } => animate = Some((to, spring)),
-                Effect::Start(t, d) => self.timers.start(ViewTimer::Machine(t).id(i), d),
+                Effect::Start(t, d) => {
+                    // Düğmeli bildirim üstüne gelince panele açılmaz ve daha uzun kalır.
+                    let notice = self.shows_notice(i);
+                    if !(notice && t == Timer::Dwell) {
+                        let d = if notice && t == Timer::Pulse {
+                            NOTICE_HOLD
+                        } else {
+                            d
+                        };
+                        self.timers.start(ViewTimer::Machine(t).id(i), d);
+                    }
+                }
                 Effect::Stop(t) => self.timers.stop(ViewTimer::Machine(t).id(i)),
                 Effect::NextPulse => {
                     let v = &mut self.views[i];
@@ -610,6 +626,11 @@ impl Notch {
             self.close_volume();
         } else if to != Phase::Open {
             self.bar_again = false;
+        }
+        if to == Phase::Short {
+            // Bildirim yazısına göre genişler; diğer kısa genişlemeler en küçük genişlikte.
+            let w = self.notice_of(i).map_or(0.0, |n| n.width);
+            self.views[i].layout.set_short_content(w);
         }
         let style = self.style();
         let content = self.content_for(i);
@@ -855,6 +876,14 @@ impl Notch {
     /// Pencere pikselinden açık panel öğesi; panel açık ve yerleşmiş değilse `None`.
     fn panel_hit(&self, i: usize, x: i32, y: i32) -> Option<Hit> {
         let v = &self.views[i];
+        if let Some(n) = self.notice_of(i).filter(|_| !v.animating) {
+            let s = v.layout.scale;
+            let r = v.layout.shape(Phase::Short).rect;
+            let (dx, dy) = (x as f32 / s - r.x, y as f32 / s - r.y);
+            let b = n.button;
+            let on = dx >= b.x && dx < b.right() && dy >= b.y && dy < b.bottom();
+            return Some(if on { Hit::Notice } else { Hit::None });
+        }
         if v.machine.phase() != Phase::Open || v.animating {
             return None;
         }
@@ -911,6 +940,10 @@ impl Notch {
         let Some(hit) = self.panel_hit(i, x, y) else {
             return false;
         };
+        if hit == Hit::Notice {
+            self.restart_for_update();
+            return true;
+        }
         let content = self.content_for(i);
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
@@ -919,7 +952,8 @@ impl Notch {
         };
         let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
-            Hit::None => return false,
+            // Bildirim düğmesi yukarıda işlendi.
+            Hit::None | Hit::Notice => return false,
             // Söz görünümünde medya sekmesi medya görünümüne döner.
             Hit::Tab(0) if lyrics_on => self.set_lyrics_view(i, false),
             Hit::Tab(_) => {}
@@ -1172,9 +1206,13 @@ impl Notch {
                 // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
                 (Src::Notch, WindowMsg::MouseLeave) if self.views[i].ui.drag.is_none() => {
                     let owner = Owner::View(self.views[i].id);
-                    if std::mem::take(&mut self.views[i].ui.hover) == Hit::Volume {
-                        self.volume_handle(owner, false);
-                        self.redraw(i);
+                    match std::mem::take(&mut self.views[i].ui.hover) {
+                        Hit::Volume => {
+                            self.volume_handle(owner, false);
+                            self.redraw(i);
+                        }
+                        Hit::Notice => self.redraw(i),
+                        _ => {}
                     }
                     // Fare ses çubuğuna geçtiyse panel açık kalır.
                     if self
@@ -1474,25 +1512,29 @@ impl Notch {
                     }
                 }
             }
-            Event::Pulse { module, view } => {
-                if !self.triggers.auto_open {
-                    return;
-                }
-                for i in 0..self.views.len() {
-                    let v = &mut self.views[i];
-                    if v.machine.is_hidden() {
-                        continue;
-                    }
-                    let showing_now = v.machine.phase() == Phase::Closed && !v.pointer_in;
-                    if showing_now {
-                        v.pulse = Some((module, (**view).clone()));
-                    } else {
-                        v.pulses.push_back((module, (**view).clone()));
-                    }
-                    self.step(i, Input::Pulse);
-                }
-            }
+            Event::Pulse { module, view } => self.pulse(module, view),
+            Event::Update(status) => self.on_update(status),
             _ => {}
+        }
+    }
+
+    /// Kısa genişleme (N-04 "olay gelince açılma").
+    fn pulse(&mut self, module: ModuleId, view: &ng_core::ViewState) {
+        if !self.triggers.auto_open {
+            return;
+        }
+        for i in 0..self.views.len() {
+            let v = &mut self.views[i];
+            if v.machine.is_hidden() {
+                continue;
+            }
+            let showing_now = v.machine.phase() == Phase::Closed && !v.pointer_in;
+            if showing_now {
+                v.pulse = Some((module, view.clone()));
+            } else {
+                v.pulses.push_back((module, view.clone()));
+            }
+            self.step(i, Input::Pulse);
         }
     }
 
