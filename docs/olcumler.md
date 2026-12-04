@@ -57,6 +57,12 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-11-29 | ff4917c | **adım 4 kapı 4**: ürün varsayılanı (Akıllı), tarayıcıda video oynuyor, dokunmadan | 0.002 | 402081 | 5.66 | 2.02 | 32.50 | ng-measure 60s |
 | 2026-11-29 | ff4917c | adım 4 dayanıklılık: aynı, sonraki 240 s (kullanıcı bilgisayarı kullanabildi) | 0.001 | 238680 | 7.54 | 2.45 | 32.59 | ng-measure 240s; commit sabit, Private WS +0,4 MB |
 | 2026-11-29 | 8f504c2 | adım 5 erken bellek (NF-02): açık panel söz görünümü, sahte medya, gerçek LRCLIB HTTPS isteğinden sonra (WinHTTP + Schannel yüklü; sonuç bulunamadı) | 0.000 | 22015 | 9.55 | 3.04 | 56.18 | ng-measure 15s; geliştirici derlemesi `--fake-media --lyrics --state open`; önbellek önceden silindi |
+| 2026-12-04 | 06b69a2 | **sözler dalı kapı 1**: ürün derlemesi, varsayılan ayar | 0.000 | 501627 | 6.66 | 2.60 | 41.79 | ng-measure 60s; başlatmadan 18 s sonra; tepe WS 73,08 MB (kırpmadan önce); kullanıcı bilgisayarı kullanabildi |
+| 2026-12-04 | 06b69a2 | **sözler dalı kapı 2**: Liquid Glass görünür (sabit), kapalı, dalga durgun | 0.000 | 191635 | 9.41 | 2.92 | 38.69 | ng-measure 60s; geliştirici derlemesi, sahte medya çalıyor; kullanıcı bilgisayarı kullanabildi |
+| 2026-12-04 | 06b69a2 | açık panel, senkron sözler (satır ve süre zamanlayıcıları) | 0.007 | 3158474 | 8.84 | 2.86 | 41.51 | ng-measure 45s; geliştirici derlemesi, sahte medya çalıyor; kullanıcı bilgisayarı kullanabildi; boşta değil |
+| 2026-12-04 | 06b69a2 | süzülen söz penceresi açık (cam, senkron sözler), notch kapalı | 0.011 | 7505537 | 11.66 | 4.32 | 44.35 | ng-measure 45s; geliştirici derlemesi, sahte medya çalıyor; kullanıcı bilgisayarı kullanabildi; boşta değil |
+| 2026-12-04 | 06b69a2 | süzülen söz penceresi ve ses çubuğu açık | 0.017 | 6974605 | 11.10 | 3.97 | 41.28 | ng-measure 45s; geliştirici derlemesi, sahte medya çalıyor; kullanıcı bilgisayarı kullanabildi; boşta değil |
+| 2026-12-04 | 06b69a2 | 40 aç/kapa sonrası kapalı (birikme denetimi) | 0.000 | 62579 | 1.21 | 0.55 | 41.59 | ng-measure 45s; commit büyümedi |
 
 ## DWM yükü (adım 4, 2026-11-29)
 - **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.
@@ -84,5 +90,17 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 - **Dalga durgunken:** kısa oynama sonrası kapalı notch'ta dalga durgun kalır. Durgun dalgada DWM %0,28'dir (yukarıdaki dokunulmadan ölçüm).
 - **Uygulama sonrası tekrar ölçüm:** sonuç net değil. Arka planda tarayıcı videosu oynarken DWM taban çizgisi notch yokken bile %19–25'ti.
 
-## Not: arayüz v2 sonrası (2026-11-30)
-Yukarıdaki DWM ölçümleri v2'den öncedir. v2'de Liquid Glass'ın kenar ışığı ve dış parıltısı kapandı, notch kulakları ve albüm tonu geldi, yazı tipi Inter oldu (exe ~400 KB gömülü yazı tipi). Boşta CPU, Private WS ve DWM yükü sözler dalının kapı ölçümünde (dilim 8) yeniden ölçülecek.
+## DWM yükü (sözler dalı, 2026-12-04, `06b69a2`)
+Aynı yöntem, 20 örnek, tek çekirdek ölçeği. Kullanıcı bilgisayarı kullanabildiği için değerler kabadır: NotchGlow yokken baştaki taban %10,9 (ortanca 14), sondaki taban %0.
+
+| Durum | Ortalama % | Ortanca % |
+| --- | --- | --- |
+| Ürün derlemesi, varsayılan ayar | 0,4 | 0 |
+| Liquid Glass görünür, cam açık, kapalı, dalga durgun | 0,0 | 0 |
+| Açık panel, sözler (dalga canlı) | 10,9 | 10 |
+| Süzülen söz penceresi (cam) | 2,1 | 0 |
+| Süzülen söz penceresi ve ses çubuğu | 7,2 | 5 |
+| 40 aç/kapa sonrası kapalı | 0,0 | 0 |
+
+- 2026-11-29'da görünür cam, içerik durgunken %6–15 ölçülmüştü; bu ölçümde %0. Cam yükü arkadaki pencere değiştikçe oluşur, bu yüzden arkada video oynarken yine artabilir.
+- Açık panelin yükü canlı ses dalgasındandır ve panel kapanınca biter (kullanıcı kararı 2026-11-29).
