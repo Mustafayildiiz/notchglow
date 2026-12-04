@@ -26,6 +26,7 @@ use ng_theme::{Color, Look, tokens};
 
 use crate::layout::{Layout, spring};
 use crate::paint::{self, LyricsPane, Texts, Ui};
+use crate::scroll::{self, LineLayer, Scroll};
 use crate::state::{Machine, Phase, SpringKind, Triggers};
 
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
@@ -52,8 +53,6 @@ pub(crate) const EFFECT_PAD: f32 = 40.0;
 const EAR_RADIUS: f32 = 8.0;
 /// Gölge yerleşince bu sürede belirir.
 const SHADOW_IN: f64 = 0.14;
-/// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
-const LINE_SLIDE: f64 = 0.24;
 
 /// Son çizilen görünüm: bir sonraki geçişin "eski sahnesi" (ortak öğe geçişi).
 #[derive(Debug, Clone)]
@@ -63,7 +62,7 @@ struct Drawn {
     lyrics: Option<(
         crate::panel::LyricsLayout,
         Option<ng_core::LyricsState>,
-        usize,
+        Scroll,
     )>,
     ui: Ui,
 }
@@ -153,8 +152,8 @@ pub(crate) struct View {
     /// her yeniden çizimde (süre etiketi, hover) baştan başlamasın, ilerleme akmaya devam etsin.
     wave_applied: Option<Option<ng_render::WaveSpec>>,
     progress_applied: Option<Option<paint::ProgressKey>>,
-    /// Son uygulanan söz katmanı (aynı mantık; bir satır ilerleyince kayarak gelir).
-    layer_applied: Option<Option<paint::LayerKey>>,
+    /// Uygulanan söz katmanı (aynı mantık; konum değişince kayarak gelir).
+    lines: LineLayer,
     /// Son kurulan gövde dolgusu (renk, gren, perde); aynıysa yeniden çizilmez.
     fill_applied: Option<(Color, f32, Color)>,
     /// Son çizilen görünüm (bkz. [`Drawn`]).
@@ -253,7 +252,7 @@ impl View {
             icons: Vec::new(),
             wave_applied: None,
             progress_applied: None,
-            layer_applied: None,
+            lines: LineLayer::default(),
             fill_applied: None,
             drawn: None,
             region: closed,
@@ -278,7 +277,7 @@ impl View {
         self.icons.clear();
         self.wave_applied = None;
         self.progress_applied = None;
-        self.layer_applied = None;
+        self.lines = LineLayer::default();
         self.fill_applied = None;
         let b = self.layout.bounds;
         let dpi = self.monitor.dpi;
@@ -660,24 +659,20 @@ impl View {
             g.surface.set_progress(progress.map(|(s, _)| s))?;
             self.progress_applied = Some(key);
         }
-        // Söz satırları (M-06): satır değişince katman yeniden kurulur; bir satır
-        // ilerlediyse aşağıdan kayarak gelir. Compositor oynatır, uygulama kare üretmez.
+        // Söz satırları (M-06): satır ya da konum değişince katman yeniden kurulur ve yeni
+        // yerine kayar. Compositor oynatır, uygulama kare üretmez.
         let layer = paint::layer(&ctx);
-        let key = layer.map(|(_, k)| k);
-        if self.layer_applied != Some(key) {
-            let prev = self.layer_applied.flatten();
-            let spec = layer.map(|(rect, k)| ng_render::LayerSpec {
+        if let Some(slide) =
+            self.lines
+                .update(layer.map(|(_, k)| k), crate::panel::LINE_STEP, ctx.now)
+        {
+            let spec = layer.map(|(rect, _)| ng_render::LayerSpec {
                 rect,
-                overscan: crate::panel::LINE_STEP,
-                slide_from: if k.slides_from(prev) {
-                    crate::panel::LINE_STEP
-                } else {
-                    0.0
-                },
-                duration: LINE_SLIDE,
+                slide_from: slide,
+                duration: scroll::SLIDE,
             });
-            g.surface.set_layer(spec, |p| paint::lyric_lines(p, &ctx))?;
-            self.layer_applied = Some(key);
+            g.surface
+                .set_layer(spec, |p| paint::lyric_lines(p, &ctx, slide))?;
         }
         g.surface.set_decor_opacity(1.0)?;
         Ok(())

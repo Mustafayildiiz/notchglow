@@ -382,8 +382,10 @@ impl Surface {
             return unsafe { self.decor.replace_layer(None) };
         };
         let s = self.scale();
-        let over = l.overscan.max(0.0);
-        let surf = self.paint_surface(l.rect.w, l.rect.h + over, (0.0, over), f)?;
+        // Yukarı kayan içeriğin üstü, aşağı kayanın altı da çizili olmalı.
+        let over = l.slide_from.max(0.0);
+        let extra = l.slide_from.abs();
+        let surf = self.paint_surface(l.rect.w, l.rect.h + extra, (0.0, over), f)?;
         // SAFETY: Visual'lar ve animasyon bu cihazdan oluşturulur ve bu yüzeyin süs
         // kapsayıcısına bağlanır; yalnızca sayısal değerler yazılır.
         unsafe {

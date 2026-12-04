@@ -19,6 +19,7 @@ pub mod panel;
 pub mod placement;
 pub mod priority;
 pub mod runtime;
+mod scroll;
 pub mod state;
 mod view;
 pub mod visibility;

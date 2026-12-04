@@ -122,11 +122,10 @@ mod tests {
             gpu.commit().expect("commit");
         }
         // Söz katmanı: sabit, kayarak ve kaldırma; içine metin ve ikon çizilir.
-        for slide_from in [0.0, 24.0, 24.0] {
+        for slide_from in [0.0, 24.0, -24.0] {
             s.set_layer(
                 Some(LayerSpec {
                     rect: RectDip::new(20.0, 108.0, 380.0, 114.0),
-                    overscan: 24.0,
                     slide_from,
                     duration: 0.24,
                 }),

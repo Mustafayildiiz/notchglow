@@ -16,6 +16,7 @@ use ng_render::{
 use ng_theme::{Color, Look, tokens};
 
 use crate::panel::{self, Hit};
+use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
 
 /// Arayüz metinleri (yalnızca `i18n/*.ftl`'den; NF-10).
@@ -94,7 +95,7 @@ pub(crate) struct Ui {
 pub(crate) struct LyricsPane<'a> {
     pub layout: panel::LyricsLayout,
     pub state: Option<&'a LyricsState>,
-    pub scroll: usize,
+    pub scroll: Scroll,
 }
 
 impl LyricsPane<'_> {
@@ -730,31 +731,6 @@ fn open_lyrics(
     }
 }
 
-/// Söz katmanının kimliği: aynıysa katman yeniden kurulmaz (süre etiketi, hover gibi
-/// yeniden çizimlerde kayma baştan başlamasın).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct LayerKey {
-    /// Satır tamponunun kimliği (yeni sonuç = yeni tampon).
-    pub lines: usize,
-    /// Etkin satır (`-1`: ilk satırdan önce). Düz metinde hep `-1`.
-    pub active: i64,
-    pub scroll: usize,
-    pub rect: RectDip,
-}
-
-impl LayerKey {
-    /// Önceki katmandan bir satır ilerlendiyse içerik aşağıdan kayarak gelir (Figma 04:
-    /// "satır geçişi 240 ms yukarı kaydırma").
-    pub fn slides_from(self, prev: Option<LayerKey>) -> bool {
-        prev.is_some_and(|p| {
-            p.lines == self.lines
-                && p.rect == self.rect
-                && p.scroll == self.scroll
-                && self.active == p.active + 1
-        })
-    }
-}
-
 /// Söz satırlarının katmanı: görünen alan (gövdeye göre DIP) ve kimliği. Yalnızca açık
 /// panelin söz görünümünde, satır varken.
 pub(crate) fn layer(c: &Ctx<'_>) -> Option<(RectDip, LayerKey)> {
@@ -762,55 +738,66 @@ pub(crate) fn layer(c: &Ctx<'_>) -> Option<(RectDip, LayerKey)> {
         return None;
     }
     let l = c.lyrics?;
+    if l.layout != panel::LyricsLayout::Lines {
+        return None;
+    }
     let rect = c.at(panel::lines_area());
-    let (lines, active) = match l.state? {
-        LyricsState::Synced(lines) => (
-            std::sync::Arc::as_ptr(lines).cast::<u8>() as usize,
-            active_line(c, lines),
-        ),
-        LyricsState::Plain(lines) => (std::sync::Arc::as_ptr(lines).cast::<u8>() as usize, -1),
-        _ => return None,
-    };
     Some((
         rect,
-        LayerKey {
-            lines,
-            active,
-            scroll: l.scroll,
-            rect,
-        },
+        layer_key(l.state, l.scroll, progress_of(c), c.now, rect),
     ))
 }
 
-/// Şu anki etkin satır (`-1`: ilk satırdan önce ya da ilerleme yok).
-fn active_line(c: &Ctx<'_>, lines: &[LyricLine]) -> i64 {
-    let Some(pr) = c.content.and_then(|v| v.progress) else {
-        return -1;
+/// Söz durumundan katman kimliği (notch ve süzülen pencere ortak).
+pub(crate) fn layer_key(
+    state: Option<&LyricsState>,
+    scroll: Scroll,
+    progress: Option<ng_core::Progress>,
+    now: Instant,
+    rect: RectDip,
+) -> LayerKey {
+    let (lines, active) = match state {
+        Some(LyricsState::Synced(l)) => (
+            std::sync::Arc::as_ptr(l).cast::<u8>() as usize,
+            active_line(progress, now, l),
+        ),
+        Some(LyricsState::Plain(l)) => (std::sync::Arc::as_ptr(l).cast::<u8>() as usize, -1),
+        _ => (0, -1),
     };
-    LyricLine::active(lines, pr.position_at(c.now)).map_or(-1, |i| i as i64)
+    LayerKey {
+        lines,
+        active,
+        pos: scroll.position(state, active),
+        rect,
+    }
 }
 
-/// Katmanın içi (katman koordinatları: görünen alan `(0, 0)`'dan, `y < 0` taşma).
+fn progress_of(c: &Ctx<'_>) -> Option<ng_core::Progress> {
+    c.content.and_then(|v| v.progress)
+}
+
+/// Şu anki etkin satır (`-1`: ilk satırdan önce ya da ilerleme yok).
+pub(crate) fn active_line(
+    progress: Option<ng_core::Progress>,
+    now: Instant,
+    lines: &[LyricLine],
+) -> i64 {
+    progress
+        .and_then(|pr| LyricLine::active(lines, pr.position_at(now)))
+        .map_or(-1, |i| i as i64)
+}
+
+/// Katmanın içi (katman koordinatları: görünen alan `(0, 0)`'dan). `slide`: içeriğin
+/// başlayacağı kayma; o kadar taşan satırlar da çizilir.
 /// Etkin satır Tip/15 `text-primary`, komşular `text-secondary`, uzaklar `text-disabled`
 /// (Figma `44:1286` açıklaması). Boş satır (ara) küçük bir nota olarak çizilir.
-pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>) {
+pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>, slide: f32) {
     let Some(l) = c.lyrics else { return };
-    let w = panel::lines_area().w;
+    let RectDip { w, h: area_h, .. } = panel::lines_area();
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let secondary = c.c(tokens::color::TEXT_SECONDARY);
     let disabled = c.c(tokens::color::TEXT_DISABLED);
-    let center = |k: i64| -> f32 {
-        let a = panel::LINE_ACTIVE_Y;
-        match k {
-            0 => a,
-            1 => a + panel::LINE_STEP,
-            -1 => a - panel::LINE_STEP,
-            2 => a + panel::LINE_FAR,
-            -2 => a - panel::LINE_FAR,
-            k if k < 0 => a - panel::LINE_FAR - panel::LINE_STEP,
-            _ => a + panel::LINE_FAR + panel::LINE_STEP,
-        }
-    };
+    let center = |k: i64| panel::LINE_ACTIVE_Y + k as f32 * panel::LINE_STEP;
     let row = |p: &mut Painter<'_>, text: &str, k: i64, active: bool, color: Color| {
         let (size, weight, h) = if active {
             (tokens::r#type::TYPE_15, 600, 20.0)
@@ -833,28 +820,36 @@ pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>) {
             );
         }
     };
+    // Görünen alana ve taşmaya değen satırlar (ortadaki satıra göre).
+    let (top, bottom) = (-slide.max(0.0) - 10.0, area_h - slide.min(0.0) + 10.0);
+    let visible = ((top - panel::LINE_ACTIVE_Y) / panel::LINE_STEP).ceil() as i64
+        ..=((bottom - panel::LINE_ACTIVE_Y) / panel::LINE_STEP).floor() as i64;
     match l.state {
         Some(LyricsState::Synced(lines)) => {
-            let a = active_line(c, lines);
+            let a = active_line(progress_of(c), c.now, lines);
+            let pos = l.scroll.position(l.state, a);
             if a < 0 {
-                row(p, "", 0, true, disabled);
+                row(p, "", a - pos, true, disabled);
             }
-            for k in -3..=2i64 {
-                let idx = a + k;
+            for k in visible.clone() {
+                let idx = pos + k;
                 let Some(line) = usize::try_from(idx).ok().and_then(|i| lines.get(i)) else {
                     continue;
                 };
+                // Gezerken etkin satır nerede görünüyorsa orada vurgulu kalır.
                 let color = match k.abs() {
-                    0 => primary,
-                    1 => secondary,
+                    _ if idx == a => primary,
+                    0 | 1 => secondary,
                     _ => disabled,
                 };
-                row(p, &line.text, k, k == 0, color);
+                row(p, &line.text, k, idx == a, color);
             }
         }
         Some(LyricsState::Plain(lines)) => {
-            for (j, k) in (-2..=2i64).enumerate() {
-                if let Some(line) = lines.get(l.scroll + j) {
+            let top = l.scroll.position(l.state, -1);
+            for k in visible.clone() {
+                let idx = top + k + (panel::LINE_ROWS / 2) as i64;
+                if let Some(line) = usize::try_from(idx).ok().and_then(|i| lines.get(i)) {
                     row(p, line, k, false, secondary);
                 }
             }
@@ -1119,7 +1114,7 @@ pub(crate) fn decor_static(p: &mut Painter<'_>, c: &Ctx<'_>) {
         }
     }
     if let Some((rect, _)) = layer(c) {
-        p.clipped(rect, |p| lyric_lines(p, c));
+        p.clipped(rect, |p| lyric_lines(p, c, 0.0));
     }
 }
 
@@ -1338,22 +1333,6 @@ mod tests {
             assert!(!a.is_empty() && !b.is_empty(), "{a:?} {b:?}");
             assert!(!a.contains("987") && !b.contains("987"));
         }
-    }
-
-    #[test]
-    fn layer_slides_only_one_line_forward() {
-        let k = |lines: usize, active: i64| LayerKey {
-            lines,
-            active,
-            scroll: 0,
-            rect: RectDip::new(0.0, 0.0, 10.0, 10.0),
-        };
-        assert!(k(1, 4).slides_from(Some(k(1, 3))));
-        assert!(k(1, 0).slides_from(Some(k(1, -1))));
-        assert!(!k(1, 5).slides_from(Some(k(1, 3))), "sarma: atlama");
-        assert!(!k(1, 2).slides_from(Some(k(1, 3))), "geri sarma");
-        assert!(!k(2, 4).slides_from(Some(k(1, 3))), "yeni şarkı");
-        assert!(!k(1, 4).slides_from(None), "ilk gösterim");
     }
 
     #[test]

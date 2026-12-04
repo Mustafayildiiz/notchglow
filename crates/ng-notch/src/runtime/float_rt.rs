@@ -19,6 +19,8 @@ use ng_render::{Image, Radii, RectDip, ShapeDip, Surface};
 
 use super::{MEDIA, Notch};
 use crate::float::{self, FHit, FloatCtx, FloatLayout};
+use crate::paint;
+use crate::scroll::{self, BROWSE_BACK, LineLayer, Scroll};
 use crate::state::{Input, Phase};
 use crate::view::Src;
 
@@ -39,9 +41,15 @@ pub(super) struct FloatView {
     dpi: u32,
     size_px: (u32, u32),
     hover: FHit,
+    scroll: Scroll,
+    lines: LineLayer,
 }
 
 impl FloatView {
+    pub(super) fn reset_scroll(&mut self) {
+        self.scroll = Scroll::default();
+    }
+
     fn layout(&self) -> FloatLayout {
         let s = self.scale.get();
         FloatLayout::new(self.size_px.0 as f32 / s, self.size_px.1 as f32 / s)
@@ -184,6 +192,8 @@ impl Notch {
             dpi: mon.dpi,
             size_px,
             hover: FHit::None,
+            scroll: Scroll::default(),
+            lines: LineLayer::default(),
         });
         self.redraw_float();
         if let Some(f) = &self.float {
@@ -205,6 +215,7 @@ impl Notch {
         self.save_state();
         drop(f);
         self.timers.stop(super::FLOAT_TIMER);
+        self.timers.stop(super::FLOAT_BROWSE_TIMER);
         self.commit();
         self.sync_want();
     }
@@ -224,7 +235,7 @@ impl Notch {
         self.app_state.lyrics_last = LyricsSpot::Notch;
         self.save_state();
         self.lyrics_view = true;
-        self.lyrics_scroll = 0;
+        self.lyrics_scroll = Scroll::default();
         let i = self
             .views
             .iter()
@@ -276,10 +287,23 @@ impl Notch {
             cover: f.cover.as_ref().map(|(_, i)| i),
             texts: &self.texts,
             hover,
+            scroll: f.scroll,
             tint: float::tint(look, content.as_ref(), glow),
             now: Instant::now(),
         };
-        let r = surface.draw(|p| float::paint(p, &ctx));
+        let mut r = surface.draw(|p| float::paint(p, &ctx));
+        // Satırlar ayrı katmanda: konum değişince yeni yerine kayar (notch ile aynı kural).
+        let layer = float::line_layer(&ctx);
+        let step = layer.map_or(1.0, |l| l.step);
+        if let Some(slide) = f.lines.update(layer.map(|l| l.key), step, ctx.now) {
+            let spec = layer.map(|l| ng_render::LayerSpec {
+                rect: l.key.rect,
+                slide_from: slide,
+                duration: scroll::SLIDE,
+            });
+            r = r.and(surface.set_layer(spec, |p| float::lines(p, &ctx, slide)));
+        }
+        let r = r.and_then(|()| surface.set_decor_opacity(1.0));
         self.report(r);
         self.commit();
     }
@@ -317,7 +341,9 @@ impl Notch {
             .selector
             .get(MEDIA)
             .is_some_and(|p| p.view.media().is_some());
-        let retry = matches!(self.float_lyrics(), Some(LyricsState::Failed { .. }));
+        let progress = self.selector.get(MEDIA).and_then(|p| p.view.progress);
+        let lyrics = self.float_lyrics();
+        let retry = matches!(lyrics, Some(LyricsState::Failed { .. }));
         let Some(f) = self.float.as_mut() else { return };
         let s = f.scale.get().max(0.1);
         match m {
@@ -337,6 +363,22 @@ impl Notch {
             WindowMsg::LButtonDown { x, y } => {
                 let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
                 self.float_click(hit);
+            }
+            WindowMsg::Wheel { delta } => {
+                let Some(lyrics) = lyrics else { return };
+                let active = match &lyrics {
+                    LyricsState::Synced(l) => paint::active_line(progress, Instant::now(), l),
+                    _ => -1,
+                };
+                let rows = f.layout().plain_rows();
+                let moved = f.scroll.wheel(delta, Some(&lyrics), active, rows);
+                let browsing = f.scroll.browsing(Some(&lyrics));
+                if browsing {
+                    self.timers.start(super::FLOAT_BROWSE_TIMER, BROWSE_BACK);
+                }
+                if moved {
+                    self.redraw_float();
+                }
             }
             WindowMsg::Resized { w, h } if w > 0 && h > 0 => {
                 let size = (w as u32, h as u32);
@@ -403,6 +445,7 @@ impl Notch {
     pub(super) fn drop_float_gfx(&mut self) {
         if let Some(f) = self.float.as_mut() {
             f.surface = None;
+            f.lines = LineLayer::default();
             f.cover = None;
         }
     }
@@ -412,6 +455,7 @@ impl Notch {
         let Some(gpu) = self.gpu.clone() else { return };
         let Some(f) = self.float.as_mut() else { return };
         f.surface = None;
+        f.lines = LineLayer::default();
         f.cover = None;
         match Surface::new(&gpu, f.window.hwnd(), f.size_px, f.dpi) {
             Ok(sf) => {

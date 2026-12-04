@@ -47,13 +47,11 @@ pub fn wave_metrics(box_w: f32) -> (f32, f32) {
 }
 
 /// Kayan içerik katmanı (M-06 söz satırları): `rect` görünen alan (DIP, gövdeye göre).
-/// Katman yüzeyi `overscan` kadar yukarı taşar; çizim koordinatlarında görünen alan
-/// `(0, 0)`'dan başlar, `y < 0` taşma bölgesidir. `slide_from` sıfır değilse içerik o kadar
-/// aşağıdan başlayıp `duration` saniyede yerine kayar (yavaşlayan kübik, compositor'da).
+/// Çizim koordinatlarında görünen alan `(0, 0)`'dan başlar. `slide_from` sıfır değilse
+/// yüzey o kadar taşar (artıysa yukarı, eksiyse aşağı) ve içerik o kadar kaymış başlayıp `duration` saniyede yerine kayar (yavaşlayan kübik, compositor'da).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerSpec {
     pub rect: RectDip,
-    pub overscan: f32,
     pub slide_from: f32,
     pub duration: f64,
 }

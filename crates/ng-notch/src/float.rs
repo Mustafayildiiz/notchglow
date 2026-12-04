@@ -7,13 +7,14 @@
 
 use std::time::Instant;
 
-use ng_core::{LyricLine, LyricsState, PlayStatus, ViewState};
+use ng_core::{LyricsState, PlayStatus, ViewState};
 use ng_platform::window::NcHit;
 use ng_render::{Align, Icon, Image, Painter, Radii, RectDip, ShapeDip, TextStyle};
 use ng_theme::{Color, Look, tokens};
 
 use crate::paint::{self, Texts};
 use crate::panel;
+use crate::scroll::{LayerKey, Scroll};
 
 /// Varsayılan ve en küçük boyut (DIP).
 pub const DEFAULT_SIZE: (f32, f32) = (380.0, 296.0);
@@ -26,6 +27,10 @@ const HEAD_Y: f32 = 13.0;
 const HEAD_H: f32 = 32.0;
 /// Sağ alt boyut tutamağının isabet karesi (DIP).
 const GRIP: f32 = 16.0;
+
+/// Satır adımları (DIP).
+const SYNCED_STEP: f32 = 26.0;
+const PLAIN_STEP: f32 = 22.0;
 
 /// Pencerede fare neyin üstünde.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -139,6 +144,22 @@ impl FloatLayout {
             (self.source().y - 8.0 - top).max(0.0),
         )
     }
+    /// Senkron satırların görünen alanı: ortadaki satırın çevresinde tam satırlar (kayarken
+    /// kenarda yarım satır kalmasın).
+    pub fn synced_area(&self) -> RectDip {
+        let a = self.lines();
+        let side = ((a.h / 2.0 - 9.0) / SYNCED_STEP).floor().max(0.0);
+        let h = (2.0 * side * SYNCED_STEP + 18.0).max(SYNCED_STEP);
+        r(a.x, a.y + (a.h - h) / 2.0, a.w, h)
+    }
+    /// Düz metnin görünen alanı ve satır sayısı.
+    pub fn plain_area(&self) -> RectDip {
+        let a = self.lines();
+        r(a.x, a.y, a.w, self.plain_rows() as f32 * PLAIN_STEP)
+    }
+    pub fn plain_rows(&self) -> usize {
+        (self.lines().h / PLAIN_STEP).floor().max(1.0) as usize
+    }
     pub fn retry(&self) -> RectDip {
         let l = self.lines();
         r((self.w - 122.0) / 2.0, l.y + l.h / 2.0 + 30.0, 122.0, 28.0)
@@ -192,7 +213,7 @@ impl FloatLayout {
 }
 
 /// Çizimde kullanılan durum.
-pub struct FloatCtx<'a> {
+pub(crate) struct FloatCtx<'a> {
     pub look: Look,
     pub layout: FloatLayout,
     pub content: Option<&'a ViewState>,
@@ -200,6 +221,7 @@ pub struct FloatCtx<'a> {
     pub cover: Option<&'a Image>,
     pub texts: &'a Texts,
     pub hover: FHit,
+    pub scroll: Scroll,
     pub tint: Option<Color>,
     pub now: Instant,
 }
@@ -227,7 +249,7 @@ fn rounded(b: RectDip, radius: f32) -> ShapeDip {
 }
 
 /// Bütün pencereyi çizer (yüzey pencere boyundadır).
-pub fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
+pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
     let l = c.layout;
     let body = rounded(r(0.0, 0.0, l.w, l.h), RADIUS);
     let surface = tokens::color::SURFACE.at(c.look);
@@ -301,19 +323,8 @@ pub fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
     // Söz alanı.
     let a = l.lines();
     match c.lyrics {
-        Some(LyricsState::Synced(lines)) => {
-            let pos = v.progress.map(|pr| pr.position_at(c.now));
-            let active = pos
-                .and_then(|t| LyricLine::active(lines, t))
-                .map_or(-1, |i| i as i64);
-            synced(p, a, lines, active, primary, secondary, disabled);
-            source(p, l, c, disabled);
-        }
-        Some(LyricsState::Plain(lines)) => {
-            let rows: Vec<&str> = lines.iter().map(String::as_str).collect();
-            plain(p, a, &rows, secondary);
-            source(p, l, c, disabled);
-        }
+        // Satırlar kayan katmanda ([`lines`]).
+        Some(LyricsState::Synced(_) | LyricsState::Plain(_)) => source(p, l, c, disabled),
         Some(LyricsState::NotFound) => status(
             p,
             a,
@@ -438,57 +449,74 @@ fn grip(p: &mut Painter<'_>, l: FloatLayout, color: Color) {
     }
 }
 
-/// Senkron satırlar: etkin satır ortada büyük, komşular ikincil, uzaklar soluk.
-fn synced(
-    p: &mut Painter<'_>,
-    a: RectDip,
-    lines: &[LyricLine],
-    active: i64,
-    primary: Color,
-    secondary: Color,
-    disabled: Color,
-) {
-    let step = 26.0;
-    let cy = a.y + a.h / 2.0;
-    let rows = ((a.h / 2.0) / step).floor() as i64;
-    let center = active.max(0);
-    for k in -rows..=rows {
-        let idx = center + k;
-        let Some(line) = usize::try_from(idx).ok().and_then(|i| lines.get(i)) else {
-            continue;
-        };
-        let is_active = k == 0 && active >= 0;
-        let (size, weight, color, h) = if is_active {
-            (20.0, 600, primary, 26.0)
-        } else if k.abs() == 1 {
-            (15.0, 500, secondary, 20.0)
-        } else {
-            (15.0, 500, disabled, 20.0)
-        };
-        let y = cy + k as f32 * step - h / 2.0;
-        if y < a.y - 2.0 || y + h > a.y + a.h + 2.0 {
-            continue;
-        }
-        p.text(
-            if line.text.is_empty() {
-                "♪"
-            } else {
-                &line.text
-            },
-            r(a.x, y, a.w, h),
-            style(size, weight, color, Align::Start),
-        );
-    }
+/// Satır katmanı: görünen alan, satır adımı ve kimlik.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineArea {
+    pub key: LayerKey,
+    pub step: f32,
 }
 
-fn plain(p: &mut Painter<'_>, a: RectDip, rows: &[&str], color: Color) {
-    let step = 22.0;
-    let n = (a.h / step).floor() as usize;
-    for (k, text) in rows.iter().take(n).enumerate() {
+/// Söz satırlarının katmanı (satır yoksa `None`).
+pub(crate) fn line_layer(c: &FloatCtx<'_>) -> Option<LineArea> {
+    let v = c.content.filter(|v| v.media().is_some())?;
+    let (rect, step) = match c.lyrics? {
+        LyricsState::Synced(_) => (c.layout.synced_area(), SYNCED_STEP),
+        LyricsState::Plain(_) => (c.layout.plain_area(), PLAIN_STEP),
+        _ => return None,
+    };
+    Some(LineArea {
+        key: paint::layer_key(c.lyrics, c.scroll, v.progress, c.now, rect),
+        step,
+    })
+}
+
+/// Katmanın içi (görünen alan `(0, 0)`'dan; `slide` kadar taşan satırlar da çizilir).
+/// Senkron: etkin satır büyük ve kalın, komşular ikincil, uzaklar soluk.
+pub(crate) fn lines(p: &mut Painter<'_>, c: &FloatCtx<'_>, slide: f32) {
+    let Some(LineArea { key, step }) = line_layer(c) else {
+        return;
+    };
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let disabled = c.c(tokens::color::TEXT_DISABLED);
+    let a = key.rect;
+    // Konumdaki satırın merkezi: senkronda ortada, düz metinde üstte.
+    let anchor = match c.lyrics {
+        Some(LyricsState::Plain(_)) => step / 2.0,
+        _ => a.h / 2.0,
+    };
+    let first = ((-slide.max(0.0) - step / 2.0 - anchor) / step).floor() as i64;
+    let last = ((a.h - slide.min(0.0) + step / 2.0 - anchor) / step).ceil() as i64;
+    for k in first..=last {
+        let idx = key.pos + k;
+        let Ok(i) = usize::try_from(idx) else {
+            continue;
+        };
+        let (text, active, color) = match c.lyrics {
+            Some(LyricsState::Synced(l)) => {
+                let Some(line) = l.get(i) else { continue };
+                let color = match k.abs() {
+                    _ if idx == key.active => primary,
+                    0 | 1 => secondary,
+                    _ => disabled,
+                };
+                (line.text.as_str(), idx == key.active, color)
+            }
+            Some(LyricsState::Plain(l)) => {
+                let Some(line) = l.get(i) else { continue };
+                (line.as_str(), false, secondary)
+            }
+            _ => continue,
+        };
+        let (size, weight, h) = if active {
+            (20.0, 600, 26.0)
+        } else {
+            (15.0, 500, 20.0)
+        };
         p.text(
-            text,
-            r(a.x, a.y + k as f32 * step, a.w, 20.0),
-            style(15.0, 500, color, Align::Start),
+            if text.is_empty() { "♪" } else { text },
+            r(0.0, anchor + k as f32 * step - h / 2.0, a.w, h),
+            style(size, weight, color, Align::Start),
         );
     }
 }
@@ -544,6 +572,14 @@ mod tests {
         let m = FloatLayout::new(10.0, 10.0);
         assert_eq!((m.w, m.h), MIN_SIZE);
         assert!(m.lines().h > 0.0);
+        // Satır alanları her boyutta pencerenin söz alanında kalır.
+        for l in [a, b, m] {
+            let s = l.synced_area();
+            assert!(s.y >= l.lines().y - 1.0 && s.bottom() <= l.lines().bottom() + 1.0);
+            assert!(l.plain_area().bottom() <= l.lines().bottom() + 0.01);
+            assert!(l.plain_rows() >= 1);
+        }
+        assert_eq!(a.synced_area().h, 122.0, "varsayılan boyda beş satır");
     }
 
     #[test]

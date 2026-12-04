@@ -33,6 +33,7 @@ use crate::paint::{self, LyricsPane, Texts, Ui};
 use crate::panel::{self, Hit, LyricsLayout};
 use crate::placement;
 use crate::priority::Selector;
+use crate::scroll::{BROWSE_BACK, Scroll};
 use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
 
@@ -59,14 +60,15 @@ const LYRIC_SLACK: Duration = Duration::from_millis(15);
 /// Şarkıyı sunan ve sözleri veren modüller (ADR 0008 eki 2).
 const MEDIA: ModuleId = "media";
 const LYRICS: ModuleId = "lyrics";
-/// Düz metin sözlerde görünen satır sayısı.
-const PLAIN_ROWS: usize = 5;
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
 const REBUILD_TIMER: u32 = APP_TIMER_BASE + 3;
 /// Süzülen söz penceresinin satır ve süre etiketi zamanlayıcısı (M-07).
 const FLOAT_TIMER: u32 = APP_TIMER_BASE + 4;
+/// Tekerlekle gezdikten sonra etkin satıra dönüş (notch ve süzülen pencere).
+const BROWSE_TIMER: u32 = APP_TIMER_BASE + 5;
+const FLOAT_BROWSE_TIMER: u32 = APP_TIMER_BASE + 6;
 /// Görünüm zamanlayıcıları: taban + görünüm sırası × 16 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
@@ -164,8 +166,8 @@ pub struct Notch {
     lyrics: Option<(TrackKey, LyricsState)>,
     /// Açık panel söz görünümünde (oturum boyunca hatırlanır; medya gidince sıfırlanır).
     lyrics_view: bool,
-    /// Düz metin sözlerde ilk görünen satır.
-    lyrics_scroll: usize,
+    /// Sözlerde tekerlekle gezilen yer.
+    lyrics_scroll: Scroll,
     /// Söz modülüne son bildirilen "sözler ekranda" (ADR 0013: istek yalnızca o zaman).
     lyrics_want: bool,
     /// Notch'tan modüllere komutlar (ADR 0008).
@@ -246,7 +248,7 @@ impl Notch {
             last_track: None,
             lyrics: None,
             lyrics_view: dev.lyrics,
-            lyrics_scroll: 0,
+            lyrics_scroll: Scroll::default(),
             lyrics_want: false,
             events,
             look,
@@ -690,7 +692,7 @@ impl Notch {
     /// Söz görünümünü açar/kapar (sözler düğmesi, medya sekmesi).
     fn set_lyrics_view(&mut self, i: usize, on: bool) {
         self.lyrics_view = on;
-        self.lyrics_scroll = 0;
+        self.lyrics_scroll = Scroll::default();
         self.views[i].ui.selector = false;
         self.views[i].ui.hover = Hit::None;
         self.relayout_open(i);
@@ -699,31 +701,28 @@ impl Notch {
         self.sync_want();
     }
 
-    /// Düz metin sözlerde tekerlekle kaydırma.
+    /// Sözlerde tekerlekle gezme; senkron sözlerde bir süre sonra etkin satıra dönülür.
     fn lyrics_wheel(&mut self, i: usize, delta: i16) {
         if self.views[i].machine.phase() != Phase::Open || self.views[i].animating {
             return;
         }
         let c = self.content_for(i);
-        let Some(LyricsPane {
-            state: Some(LyricsState::Plain(lines)),
-            scroll,
-            ..
-        }) = self.pane(c.as_ref())
-        else {
+        let Some(p) = self.pane(c.as_ref()) else {
             return;
         };
-        let max = lines.len().saturating_sub(PLAIN_ROWS) as i64;
-        let steps = -i64::from(delta) / 120;
-        let next = (scroll as i64
-            + if steps == 0 {
-                -i64::from(delta.signum())
-            } else {
-                steps
-            })
-        .clamp(0, max) as usize;
-        if next != scroll {
-            self.lyrics_scroll = next;
+        let active = match p.state {
+            Some(LyricsState::Synced(l)) => {
+                paint::active_line(c.as_ref().and_then(|c| c.progress), Instant::now(), l)
+            }
+            _ => -1,
+        };
+        let mut scroll = p.scroll;
+        let moved = scroll.wheel(delta, p.state, active, panel::LINE_ROWS);
+        if scroll.browsing(p.state) {
+            self.timers.start(BROWSE_TIMER, BROWSE_BACK);
+        }
+        self.lyrics_scroll = scroll;
+        if moved {
             self.redraw(i);
         }
     }
@@ -1095,6 +1094,24 @@ impl Notch {
                 self.float_tick();
                 return true;
             }
+            BROWSE_TIMER => {
+                self.timers.stop(BROWSE_TIMER);
+                self.lyrics_scroll = Scroll::default();
+                for i in 0..self.views.len() {
+                    if self.views[i].machine.phase() == Phase::Open {
+                        self.redraw(i);
+                    }
+                }
+                return true;
+            }
+            FLOAT_BROWSE_TIMER => {
+                self.timers.stop(FLOAT_BROWSE_TIMER);
+                if let Some(f) = self.float.as_mut() {
+                    f.reset_scroll();
+                }
+                self.redraw_float();
+                return true;
+            }
             TRIM_TIMER => {
                 self.timers.stop(TRIM_TIMER);
                 if ng_platform::process::trim_working_set() {
@@ -1249,7 +1266,10 @@ impl Notch {
                     view.live && track.is_some() && (!self.last_live || track != self.last_track);
                 if track.is_some() {
                     if track != self.last_track {
-                        self.lyrics_scroll = 0;
+                        self.lyrics_scroll = Scroll::default();
+                        if let Some(f) = self.float.as_mut() {
+                            f.reset_scroll();
+                        }
                     }
                     self.last_live = view.live;
                     self.last_track = track;
@@ -1396,7 +1416,7 @@ impl Notch {
 fn lyrics_pane<'a>(
     lyrics: &'a Option<(TrackKey, LyricsState)>,
     on: bool,
-    scroll: usize,
+    scroll: Scroll,
     content: Option<&ViewState>,
 ) -> Option<LyricsPane<'a>> {
     if !on {
@@ -1423,6 +1443,8 @@ impl Drop for Notch {
         self.timers.stop(DEBUG_TIMER);
         self.timers.stop(REBUILD_TIMER);
         self.timers.stop(FLOAT_TIMER);
+        self.timers.stop(BROWSE_TIMER);
+        self.timers.stop(FLOAT_BROWSE_TIMER);
         // Pencere kapanırken konum saklanır.
         self.close_float();
     }

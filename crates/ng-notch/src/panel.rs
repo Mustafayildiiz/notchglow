@@ -311,9 +311,10 @@ pub fn source() -> RectDip {
 }
 /// Satır alanında etkin satırın merkezi ve satır adımı (Figma: komşu 18, etkin 20 yüksek).
 pub const LINE_ACTIVE_Y: f32 = 54.0;
-pub const LINE_STEP: f32 = 23.0;
-/// Uzak satırlar (±2) etkin satırdan bu kadar uzakta.
-pub const LINE_FAR: f32 = 45.0;
+/// Adım eşittir: satırlar kayarken aralıkları değişmez (Figma 23 + 22).
+pub const LINE_STEP: f32 = 22.5;
+/// Görünen satır sayısı.
+pub const LINE_ROWS: usize = 5;
 
 pub fn status_icon() -> RectDip {
     r(188.0, 116.0, 24.0, 24.0)
@@ -532,8 +533,8 @@ mod tests {
         assert!(source().bottom() <= down(progress_hit(), 112.0).y + 8.0);
         // Uzak satırlar alanın içinde.
         let half = 9.0;
-        assert!(LINE_ACTIVE_Y - LINE_FAR - half >= 0.0);
-        assert!(LINE_ACTIVE_Y + LINE_FAR + half <= lines_area().h);
+        assert!(LINE_ACTIVE_Y - 2.0 * LINE_STEP - half >= 0.0);
+        assert!(LINE_ACTIVE_Y + 2.0 * LINE_STEP + half <= lines_area().h);
     }
 
     #[test]
