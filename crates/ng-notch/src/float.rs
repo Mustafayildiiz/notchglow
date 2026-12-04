@@ -46,6 +46,8 @@ pub enum FHit {
     /// İlerleme çubuğu; oran 0–1.
     Progress(f32),
     Retry,
+    /// Ses çubuğunun tutamacı.
+    Volume,
 }
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
@@ -165,6 +167,13 @@ impl FloatLayout {
         let l = self.lines();
         r((self.w - 122.0) / 2.0, l.y + l.h / 2.0 + 30.0, 122.0, 28.0)
     }
+    /// Ses çubuğunun tutamacı: kontrollerin altında ortalı.
+    pub fn volume_handle(&self) -> RectDip {
+        r((self.w - 93.0) / 2.0, self.h - 9.0, 93.0, 4.0)
+    }
+    fn volume_hit(&self) -> RectDip {
+        r(self.w / 2.0 - 70.0, self.h - 13.0, 140.0, 13.0)
+    }
     pub fn grip(&self) -> RectDip {
         r(self.w - 20.0, self.h - 20.0, 12.0, 12.0)
     }
@@ -196,6 +205,9 @@ impl FloatLayout {
             let t = self.track();
             return FHit::Progress(((x - t.x) / t.w.max(1.0)).clamp(0.0, 1.0));
         }
+        if inside(self.volume_hit(), x, y) {
+            return FHit::Volume;
+        }
         FHit::None
     }
 
@@ -222,6 +234,8 @@ pub(crate) struct FloatCtx<'a> {
     pub cover: Option<&'a Image>,
     pub texts: &'a Texts,
     pub hover: FHit,
+    /// Ses çubuğu bu pencerenin altında açık.
+    pub volume_open: bool,
     pub scroll: Scroll,
     pub body: Body,
     pub now: Instant,
@@ -413,6 +427,15 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
             if enabled { primary } else { disabled },
         );
     }
+    let over = c.hover == FHit::Volume;
+    let mut h = l.volume_handle();
+    if over {
+        h = r(h.x, h.y - 1.0, h.w, h.h + 2.0);
+    }
+    p.fill_shape(
+        rounded(h, h.h / 2.0),
+        paint::handle_color(c.look, over || c.volume_open),
+    );
     grip(p, l, disabled);
 }
 
@@ -584,6 +607,8 @@ mod tests {
             FHit::None,
             "medya yokken kontrol yok"
         );
+        let (x, y) = at(l.volume_handle());
+        assert_eq!(l.hit(x, y, true, false), FHit::Volume);
         let t = l.track();
         assert_eq!(
             l.hit(t.x + t.w / 2.0, t.y + 2.0, true, false),

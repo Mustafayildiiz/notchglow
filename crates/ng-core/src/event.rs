@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::module::ModuleId;
-use crate::present::{Command, LyricsState, PriorityClass, TrackKey, ViewState};
+use crate::present::{Command, LyricsState, PriorityClass, TrackKey, ViewState, Volume};
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -53,6 +53,12 @@ pub enum Event {
     Lyrics {
         track: TrackKey,
         state: Box<LyricsState>,
+    },
+    /// Gösterilen oynatıcının ses düzeyi (`MediaCommand::ReadVolume` yanıtı ve ayardan
+    /// sonra). `None`: oynatıcının ses oturumu bulunamadı.
+    Volume {
+        module: ModuleId,
+        volume: Option<Volume>,
     },
     /// Uygulama kapanıyor.
     Shutdown,

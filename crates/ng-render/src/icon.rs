@@ -77,6 +77,8 @@ icons! {
     Tutamac => "tutamac",
     WifiKapali => "wifi-kapali",
     Yenile => "yenile",
+    Ses => "ses",
+    SesKapali => "ses-kapali",
 }
 
 /// Yüzey başına SVG belgesi önbelleği. `ID2D1DeviceContext5` yoksa (Windows 10 1703

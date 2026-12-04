@@ -13,6 +13,8 @@ media-playing = playing
 media-paused = paused
 media-unknown-title = Unknown title
 media-unknown-player = Player
+media-volume = { $value }%
+media-volume-none = –
 # Lyrics (M-06)
 lyrics-source = Lyrics: LRCLIB
 lyrics-loading = Looking for lyrics…

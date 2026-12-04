@@ -28,7 +28,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ng_core::logging;
 use ng_core::{
-    Event, EventSender, ImageHandle, MediaCommand, PlayStatus, PriorityClass, ViewState,
+    Event, EventSender, ImageHandle, MediaCommand, PlayStatus, PriorityClass, ViewState, Volume,
 };
 use ng_platform::com::MtaGuard;
 use windows::ApplicationModel::AppInfo;
@@ -110,6 +110,7 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
         };
         let (mut resync, mut full, mut stop) = (false, false, false);
         let mut timelines: Vec<u64> = Vec::new();
+        let (mut level, mut muted, mut volume) = (None, None, false);
         for m in std::iter::once(first).chain(rx.try_iter()) {
             match m {
                 Msg::Sessions => resync = true,
@@ -119,6 +120,11 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
                         timelines.push(k);
                     }
                 }
+                // Sürüklerken art arda gelir: yalnızca sonuncusu uygulanır, oturumlar
+                // yeniden okunmaz.
+                Msg::Command(MediaCommand::SetVolume(v)) => level = Some(v),
+                Msg::Command(MediaCommand::SetMuted(m)) => muted = Some(m),
+                Msg::Command(MediaCommand::ReadVolume) => volume = true,
                 Msg::Command(c) => {
                     w.command(c);
                     full = true;
@@ -131,6 +137,9 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
         }
         if resync {
             w.resync();
+        }
+        if volume || level.is_some() || muted.is_some() {
+            w.volume(level, muted);
         }
         if resync || full {
             w.publish();
@@ -563,19 +572,49 @@ impl Worker {
         }
     }
 
+    /// Notch'ta gösterilen oturum.
+    fn shown(&self) -> Option<&Tracked> {
+        let key = self
+            .last
+            .as_ref()?
+            .media()?
+            .sessions
+            .iter()
+            .find(|s| s.active)?
+            .key;
+        self.tracked.iter().find(|t| t.key == key)
+    }
+
+    /// Gösterilen oynatıcının ses düzeyini ayarlar (verildiyse) ve sonucu bildirir.
+    fn volume(&self, level: Option<u8>, muted: Option<bool>) {
+        let s = self
+            .shown()
+            .map(|t| ng_platform::audio::AppSessions::find(&t.aumid));
+        if let Some(s) = &s {
+            if let Some(p) = level {
+                s.set_level(f32::from(p.min(100)) / 100.0);
+                s.set_muted(false);
+            }
+            if let Some(m) = muted {
+                s.set_muted(m);
+            }
+        }
+        let volume = s.and_then(|s| s.get()).map(|v| Volume {
+            percent: (v.level.clamp(0.0, 1.0) * 100.0).round() as u8,
+            muted: v.muted,
+        });
+        if volume.is_none() {
+            logging::info(ID, "volume_session_missing");
+        }
+        let _ = self.events.send(Event::Volume { module: ID, volume });
+    }
+
     fn command(&mut self, c: MediaCommand) {
         if let MediaCommand::Select(key) = c {
             self.pick = Some(key);
             return;
         }
-        let Some(key) = self.last.as_ref().and_then(|v| {
-            v.media()
-                .and_then(|m| m.sessions.iter().find(|s| s.active))
-                .map(|s| s.key)
-        }) else {
-            return;
-        };
-        let Some(t) = self.tracked.iter().find(|t| t.key == key) else {
+        let Some(t) = self.shown() else {
             return;
         };
         let s = &t.session;
@@ -615,7 +654,10 @@ impl Worker {
                 s.TryChangePlaybackPositionAsync(ticks)
                     .and_then(|o| o.join())
             }
-            MediaCommand::Select(_) => Ok(true),
+            MediaCommand::Select(_)
+            | MediaCommand::ReadVolume
+            | MediaCommand::SetVolume(_)
+            | MediaCommand::SetMuted(_) => Ok(true),
         };
         if !matches!(ok, Ok(true)) {
             logging::info(ID, "smtc_command_refused");

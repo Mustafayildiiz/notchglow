@@ -56,6 +56,8 @@ pub enum Hit {
     PopOut,
     /// Söz servisi hatası: "Tekrar dene".
     Retry,
+    /// Ses çubuğunun tutamacı.
+    Volume,
 }
 
 impl Hit {
@@ -186,6 +188,15 @@ pub fn next() -> RectDip {
 }
 pub fn lyrics() -> RectDip {
     r(348.0, 170.0, 32.0, 32.0)
+}
+/// Ses çubuğunun tutamacı (Figma `268:32503`: 93 geniş, ortalı, panelin altında). `h`:
+/// panelin yüksekliği.
+pub fn volume_handle(h: f32) -> RectDip {
+    r((400.0 - 93.0) / 2.0, h - 12.0, 93.0, 5.0)
+}
+/// Tutamacın isabet alanı: alt kenar payına kadar.
+fn volume_hit(h: f32) -> RectDip {
+    r(130.0, h - 16.0, 140.0, 24.0)
 }
 /// Düğmenin içindeki ikon (32'lik düğmede 20, 44'lükte 24; ortalı).
 pub fn icon_in(b: RectDip) -> RectDip {
@@ -382,6 +393,9 @@ pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
             }
         }
     }
+    if inside(volume_hit(layout.height())) {
+        return Hit::Volume;
+    }
     Hit::None
 }
 
@@ -414,6 +428,9 @@ pub fn hit_test(x: f32, y: f32, media: bool, selector_rows: Option<usize>) -> Hi
         && let Some(i) = (0..n.min(MAX_ROWS)).find(|&i| inside(row(i)))
     {
         return Hit::Row(i);
+    }
+    if inside(volume_hit(open_height(media, selector_rows))) {
+        return Hit::Volume;
     }
     Hit::None
 }
@@ -452,6 +469,17 @@ mod tests {
             let (x, y) = center(b);
             assert_eq!(hit_test(x, y, true, None), h, "{h:?}");
         }
+        let (x, y) = center(volume_handle(OPEN_MEDIA_H));
+        assert_eq!(hit_test(x, y, true, None), Hit::Volume);
+        assert_eq!(hit_test(x, y, false, None), Hit::None, "medya yokken yok");
+        for l in [
+            LyricsLayout::Lines,
+            LyricsLayout::Status,
+            LyricsLayout::Error,
+        ] {
+            let (x, y) = center(volume_handle(l.height()));
+            assert_eq!(hit_test_lyrics(x, y, l), Hit::Volume);
+        }
         // Boşluklar: kapak, başlık, kenar.
         for (x, y) in [center(cover()), center(title()), (5.0, 5.0), (410.0, 220.0)] {
             assert_eq!(hit_test(x, y, true, None), Hit::None, "({x}, {y})");
@@ -475,9 +503,8 @@ mod tests {
         let (x, y) = center(row(1));
         assert_eq!(hit_test(x, y, true, None), Hit::None);
         assert_eq!(hit_test(x, y, true, Some(3)), Hit::Row(1));
-        assert_eq!(
-            hit_test(x, y, true, Some(1)),
-            Hit::None,
+        assert!(
+            !matches!(hit_test(x, y, true, Some(1)), Hit::Row(_)),
             "yalnız bir satır var"
         );
         // Medya yokken yalnızca sekmeler.

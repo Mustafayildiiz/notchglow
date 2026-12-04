@@ -18,6 +18,7 @@ use ng_platform::window::{PopupWindow, WindowMsg};
 use ng_render::backdrop::Backdrop;
 use ng_render::{Image, Radii, RectDip, ShapeDip, Surface};
 
+use super::volume_rt::Owner;
 use super::{MEDIA, Notch};
 use crate::float::{self, FHit, FloatCtx, FloatLayout};
 use crate::paint;
@@ -50,6 +51,11 @@ pub(super) struct FloatView {
 }
 
 impl FloatView {
+    /// Ekran dikdörtgeni, ölçek ve DPI (ses çubuğu buna bağlanır).
+    pub(super) fn frame(&self) -> (RectPx, f32, u32) {
+        (self.window.rect(), self.scale.get().max(0.1), self.dpi)
+    }
+
     pub(super) fn reset_scroll(&mut self) {
         self.scroll = Scroll::default();
     }
@@ -253,6 +259,12 @@ impl Notch {
     /// Pencereyi kapatır; konum ve boyut saklanır.
     pub(super) fn close_float(&mut self) {
         let Some(f) = self.float.take() else { return };
+        if self.bar.as_ref().is_some_and(|b| b.owner == Owner::Float) {
+            self.drop_volume();
+        }
+        if self.bar_hover == Some(Owner::Float) {
+            self.bar_hover = None;
+        }
         let r = f.window.rect();
         self.app_state.lyrics_window = Some([r.left, r.top, r.right, r.bottom]);
         self.save_state();
@@ -305,6 +317,7 @@ impl Notch {
         let lyrics = self.float_lyrics();
         let look = self.look;
         let style = self.style();
+        let volume_open = self.volume_open_for(Owner::Float);
         let Some(f) = self.float.as_mut() else { return };
         let layout = f.layout();
         let hover = f.hover;
@@ -330,6 +343,7 @@ impl Notch {
             cover: f.cover.as_ref().map(|(_, i)| i),
             texts: &self.texts,
             hover,
+            volume_open,
             scroll: f.scroll,
             body: style.body(content.as_ref()),
             now: Instant::now(),
@@ -392,14 +406,21 @@ impl Notch {
         match m {
             WindowMsg::MouseMove { x, y } => {
                 let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
-                if hit != f.hover {
-                    f.hover = hit;
+                let old = std::mem::replace(&mut f.hover, hit);
+                if (old == FHit::Volume) != (hit == FHit::Volume) {
+                    self.volume_handle(Owner::Float, hit == FHit::Volume);
+                }
+                self.volume_pointer_left();
+                if hit != old {
                     self.redraw_float();
                 }
             }
             WindowMsg::MouseLeave => {
-                if f.hover != FHit::None {
-                    f.hover = FHit::None;
+                let old = std::mem::take(&mut f.hover);
+                if old == FHit::Volume {
+                    self.volume_handle(Owner::Float, false);
+                }
+                if old != FHit::None {
                     self.redraw_float();
                 }
             }
@@ -407,6 +428,7 @@ impl Notch {
                 let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
                 self.float_click(hit);
             }
+            WindowMsg::Wheel { delta } if f.hover == FHit::Volume => self.volume_wheel(delta),
             WindowMsg::Wheel { delta } => {
                 let Some(lyrics) = lyrics else { return };
                 let active = match &lyrics {
@@ -441,6 +463,8 @@ impl Notch {
                     self.redraw_float();
                 }
             }
+            // Çubuk pencereyle birlikte sürüklenmez; taşıma başlayınca kapanır.
+            WindowMsg::MoveSizeStart => self.close_volume(),
             WindowMsg::MoveSizeEnd => {
                 let r = f.window.rect();
                 self.app_state.lyrics_window = Some([r.left, r.top, r.right, r.bottom]);
@@ -475,6 +499,7 @@ impl Notch {
         let m = content.as_ref().and_then(|c| c.media().cloned());
         match hit {
             FHit::None => {}
+            FHit::Volume => self.volume_toggle(Owner::Float),
             FHit::Close => self.close_float(),
             FHit::Back => self.back_to_notch(),
             FHit::Retry => self.lyrics_command(LyricsCommand::Retry),

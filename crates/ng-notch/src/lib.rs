@@ -23,6 +23,7 @@ mod scroll;
 pub mod state;
 mod view;
 pub mod visibility;
+mod volume;
 
 pub use paint::Texts;
 pub use runtime::{DevOptions, Notch};

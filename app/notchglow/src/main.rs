@@ -92,6 +92,11 @@ fn main() {
         host.borrow_mut()
             .register(Box::new(ng_mod_media::MediaModule::new()));
     }
+    #[cfg(feature = "dev")]
+    if fake_media {
+        host.borrow_mut()
+            .register(Box::new(dev::FakeVolume::default()));
+    }
     // Sözler (M-06, ADR 0013): istek yalnızca notch sözleri gösterirken gider.
     if fake_lyrics.is_none() {
         host.borrow_mut()

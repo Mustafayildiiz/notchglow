@@ -76,6 +76,8 @@ pub(crate) enum Src {
     Strip,
     /// Süzülen söz penceresi (M-07).
     Float,
+    /// Ses çubuğu.
+    Volume,
 }
 
 pub(crate) type Inbox = Rc<RefCell<VecDeque<(u32, Src, WindowMsg)>>>;

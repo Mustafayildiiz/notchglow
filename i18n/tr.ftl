@@ -13,6 +13,8 @@ media-playing = çalıyor
 media-paused = duraklatıldı
 media-unknown-title = Bilinmeyen içerik
 media-unknown-player = Oynatıcı
+media-volume = %{ $value }
+media-volume-none = –
 # Şarkı sözleri (M-06; Figma 04 "Medya + şarkı sözleri", "söz bulunamadı", 08 "Söz servisi yanıt vermedi")
 lyrics-source = Sözler: LRCLIB
 lyrics-loading = Sözler aranıyor…

@@ -50,7 +50,7 @@ pub fn for_aumid(aumid: &str, size: u32) -> Option<IconPixels> {
     None
 }
 
-fn process_image_path(pid: u32) -> Option<String> {
+pub(crate) fn process_image_path(pid: u32) -> Option<String> {
     // SAFETY: Tanıtıcı yalnızca sorgu hakkıyla açılır ve bu blokta kapatılır; tampon ve
     // uzunluğu yerel.
     unsafe {

@@ -15,6 +15,7 @@
 //! - `--lyrics`: açık panel söz görünümüyle başlasın
 //! - `--float`: süzülen söz penceresi açık başlasın (görsel karşılaştırma; konum
 //!   `state.toml`'a yazılmaz)
+//! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,6 +57,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--fake-media" => fake_media = true,
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
+            "--volume" => o.volume = true,
             "--fake-lyrics" => {
                 let kind = args.next_if(|v| !v.starts_with("--"));
                 fake_lyrics = Some(fake_lyrics_state(kind.as_deref().unwrap_or("synced")));
@@ -119,6 +121,56 @@ pub fn fake_lyrics_state(kind: &str) -> LyricsState {
         },
         _ => LyricsState::Synced(Arc::from(synced())),
     }
+}
+
+/// `--fake-media` ile ses çubuğu: komutları uygular, gerçek ses düzeyine dokunmaz.
+pub struct FakeVolume(ng_core::Volume);
+
+impl Default for FakeVolume {
+    fn default() -> Self {
+        Self(ng_core::Volume {
+            percent: 72,
+            muted: false,
+        })
+    }
+}
+
+impl ng_core::Module for FakeVolume {
+    fn id(&self) -> ng_core::ModuleId {
+        ng_mod_media::ID
+    }
+
+    fn start(&mut self, _ctx: &mut ng_core::Ctx<'_>) -> Result<(), ng_core::ModuleError> {
+        Ok(())
+    }
+
+    fn on_event(&mut self, ev: &ng_core::Event, ctx: &mut ng_core::Ctx<'_>) {
+        use ng_core::{Command, Event, MediaCommand as M};
+        let Event::Command {
+            command: Command::Media(c),
+            ..
+        } = ev
+        else {
+            return;
+        };
+        match *c {
+            M::ReadVolume => {}
+            M::SetVolume(percent) => {
+                self.0 = ng_core::Volume {
+                    percent,
+                    muted: false,
+                };
+            }
+            M::SetMuted(m) => self.0.muted = m,
+            _ => return,
+        }
+        let _ = ctx.events.send(Event::Volume {
+            module: ng_mod_media::ID,
+            volume: Some(self.0),
+        });
+    }
+
+    fn shutdown(&mut self) {}
 }
 
 /// Figma 04 "Medya — varsayılan" örneği: "Gece Treni / Ada Kıyı", 1:12 / 3:45, çalıyor;

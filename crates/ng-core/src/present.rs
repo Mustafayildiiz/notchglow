@@ -296,6 +296,19 @@ pub enum MediaCommand {
     Seek(Duration),
     /// Seçicide [`SessionItem::key`] ile seçilen oturumu göster.
     Select(u64),
+    /// Gösterilen oynatıcının ses düzeyini oku; yanıt `Event::Volume` (ses çubuğu açılınca).
+    ReadVolume,
+    /// Ses düzeyi, yüzde (0–100). Sessizse sessizlik kalkar.
+    SetVolume(u8),
+    SetMuted(bool),
+}
+
+/// Oynatıcının Windows ses karıştırıcısındaki düzeyi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Volume {
+    /// Yüzde, 0–100.
+    pub percent: u8,
+    pub muted: bool,
 }
 
 #[cfg(test)]

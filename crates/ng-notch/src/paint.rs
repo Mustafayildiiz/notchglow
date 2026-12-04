@@ -29,6 +29,9 @@ pub struct Texts {
     pub paused: String,
     pub unknown_title: String,
     pub unknown_player: String,
+    /// Ses yüzdesi: sayıdan önceki ve sonraki parça ("%72", "72%").
+    pub volume_percent: (String, String),
+    pub volume_none: String,
     pub lyrics_source: String,
     pub lyrics_loading: String,
     pub lyrics_not_found: String,
@@ -50,10 +53,13 @@ impl Texts {
         const MARK: i64 = 987_654_321;
         let mut args = ng_core::i18n::FluentArgs::new();
         args.set("secs", MARK);
-        let auto = i.t_args("lyrics-error-body", Some(&args));
-        let lyrics_error_auto = match auto.split_once(&MARK.to_string()) {
-            Some((a, b)) => (a.to_owned(), b.to_owned()),
-            None => (auto.clone(), String::new()),
+        args.set("value", MARK);
+        let split = |key: &str| {
+            let t = i.t_args(key, Some(&args));
+            match t.split_once(&MARK.to_string()) {
+                Some((a, b)) => (a.to_owned(), b.to_owned()),
+                None => (t.clone(), String::new()),
+            }
         };
         Self {
             lyrics_source: i.t("lyrics-source"),
@@ -62,7 +68,9 @@ impl Texts {
             lyrics_not_found_source: i.t("lyrics-not-found-source"),
             lyrics_instrumental: i.t("lyrics-instrumental"),
             lyrics_error_title: i.t("lyrics-error-title"),
-            lyrics_error_auto,
+            lyrics_error_auto: split("lyrics-error-body"),
+            volume_percent: split("media-volume"),
+            volume_none: i.t("media-volume-none"),
             lyrics_error_manual: i.t("lyrics-error-body-manual"),
             lyrics_retry: i.t("lyrics-retry"),
             float_idle_title: i.t("lyrics-window-idle-title"),
@@ -87,6 +95,8 @@ pub(crate) struct Ui {
     pub selector: bool,
     /// İlerleme sürükleniyor (oran).
     pub drag: Option<f32>,
+    /// Ses çubuğu açık (tutamaç vurgulu).
+    pub volume: bool,
 }
 
 /// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,
@@ -395,6 +405,7 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
         style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
     );
 
+    volume_handle(p, c);
     progress_row(p, c, v, m, 0.0);
     controls_row(p, c, m, 0.0);
 
@@ -459,6 +470,28 @@ fn open_media(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, m: &MediaDetail) 
                 );
             }
         }
+    }
+}
+
+/// Ses çubuğunun tutamacı (Figma `268:32503`).
+fn volume_handle(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    let mut b = c.at(panel::volume_handle(c.shape.rect.h));
+    let over = c.ui.hover == Hit::Volume;
+    if over {
+        b = RectDip::new(b.x, b.y - 1.0, b.w, b.h + 2.0);
+    }
+    p.fill_shape(
+        rounded(b, b.h / 2.0),
+        handle_color(c.look, over || c.ui.volume),
+    );
+}
+
+/// Tutamaç rengi (açık panel ve süzülen pencere).
+pub(crate) fn handle_color(look: Look, active: bool) -> Color {
+    if active {
+        tokens::color::TEXT_SECONDARY.at(look)
+    } else {
+        tokens::color::TEXT_DISABLED.at(look)
     }
 }
 
@@ -629,6 +662,7 @@ fn open_lyrics(
     let secondary = c.c(tokens::color::TEXT_SECONDARY);
     let disabled = c.c(tokens::color::TEXT_DISABLED);
     let popout = l.layout == L::Lines;
+    volume_handle(p, c);
     cover(p, c, c.at(panel::lyr_cover()));
     let title = if v.primary.is_empty() {
         &c.texts.unknown_title
@@ -884,6 +918,7 @@ pub(crate) enum Elem {
     Status,
     Empty,
     Selector,
+    Handle,
 }
 
 impl Elem {
@@ -952,7 +987,10 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
         ],
         Phase::Short => vec![(Elem::Body, c.shape.rect)],
         Phase::Open => {
-            let mut v = vec![(Elem::Tabs, c.at(tabs_rect()))];
+            let mut v = vec![
+                (Elem::Tabs, c.at(tabs_rect())),
+                (Elem::Handle, c.at(panel::volume_handle(c.shape.rect.h))),
+            ];
             let controls = |v: &mut Vec<(Elem, RectDip)>, dy: f32| {
                 let at = |b: RectDip| c.at(panel::down(b, dy));
                 v.push((Elem::Chip, at(panel::chip())));

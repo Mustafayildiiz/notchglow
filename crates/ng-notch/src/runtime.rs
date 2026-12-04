@@ -38,8 +38,10 @@ use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
+mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
+use volume_rt::{Owner, VOLUME_ID, VolumeBar};
 
 /// Working set kırpma gecikmesi (ADR 0004).
 pub const TRIM_DELAY: Duration = Duration::from_secs(2);
@@ -69,6 +71,10 @@ const FLOAT_TIMER: u32 = APP_TIMER_BASE + 4;
 /// Tekerlekle gezdikten sonra etkin satıra dönüş (notch ve süzülen pencere).
 const BROWSE_TIMER: u32 = APP_TIMER_BASE + 5;
 const FLOAT_BROWSE_TIMER: u32 = APP_TIMER_BASE + 6;
+/// Ses çubuğu: tutamaçta bekleme, fare çekilince kapanma, kapanışın sonu.
+const VOLUME_DWELL_TIMER: u32 = APP_TIMER_BASE + 7;
+const VOLUME_CLOSE_TIMER: u32 = APP_TIMER_BASE + 8;
+const VOLUME_DROP_TIMER: u32 = APP_TIMER_BASE + 9;
 /// Görünüm zamanlayıcıları: taban + görünüm sırası × 16 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
@@ -150,6 +156,8 @@ pub struct DevOptions {
     pub lyrics: bool,
     /// Süzülen söz penceresi açık başlasın; `state.toml` okunmaz ve yazılmaz.
     pub float: bool,
+    /// Ses çubuğu açık başlasın (açık panelin ya da süzülen pencerenin altında).
+    pub volume: bool,
 }
 
 pub struct Notch {
@@ -189,12 +197,19 @@ pub struct Notch {
     active: Option<RectPx>,
     next_view_id: u32,
     dev: DevOptions,
+    /// Oynatıcının son bilinen ses düzeyi (M-02).
+    volume: Option<ng_core::Volume>,
+    /// Fare hangi tutamacın üstünde.
+    bar_hover: Option<Owner>,
+    /// Panel yüksekliği değişirken kapanan çubuk yerleşince yeniden açılsın.
+    bar_again: bool,
     /// `[lyrics]` ayarları (M-08) ve uygulamanın hatırladıkları (`state.toml`).
     lyrics_cfg: config::Lyrics,
     app_state: ng_core::state::AppState,
     state_path: Option<std::path::PathBuf>,
     // Bırakma sırası: süzülen pencere ve görünümler (pencereler, yüzeyler, cam) → GPU →
     // kompozitör.
+    bar: Option<VolumeBar>,
     float: Option<FloatView>,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
@@ -266,12 +281,16 @@ impl Notch {
             active: None,
             next_view_id: 0,
             dev,
+            volume: None,
+            bar_hover: None,
+            bar_again: dev.volume && !dev.float,
             lyrics_cfg: lyrics.clone(),
             app_state: ng_core::state::path()
                 .filter(|_| !dev.float)
                 .map(|p| ng_core::state::load(&p))
                 .unwrap_or_default(),
             state_path: ng_core::state::path().filter(|_| !dev.float),
+            bar: None,
             float: None,
             views: Vec::new(),
             gpu: Some(gpu),
@@ -298,6 +317,9 @@ impl Notch {
         }
         if dev.float {
             n.open_float();
+            if dev.volume {
+                n.open_volume(Owner::Float);
+            }
         }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
@@ -321,6 +343,8 @@ impl Notch {
                 self.timers.stop(t.id(slot));
             }
         }
+        self.drop_volume();
+        self.bar_hover = None;
         self.views.clear();
         self.inbox.borrow_mut().clear();
         let mons = monitor::all();
@@ -522,6 +546,15 @@ impl Notch {
         self.timers.stop(ViewTimer::Clock.id(i));
         self.timers.stop(ViewTimer::Minute.id(i));
         self.timers.stop(ViewTimer::Lyric.id(i));
+        // Ses çubuğu panele bağlıdır: panel kapanınca kapanır, boyu değişince yerleşince
+        // yeni yerinde açılır.
+        let owner = Owner::View(self.views[i].id);
+        if self.volume_open_for(owner) {
+            self.bar_again = to == Phase::Open;
+            self.close_volume();
+        } else if to != Phase::Open {
+            self.bar_again = false;
+        }
         let style = self.style();
         let content = self.content_for(i);
         let pane = lyrics_pane(
@@ -567,6 +600,17 @@ impl Notch {
         self.update_clock(i);
         self.update_lyric_timer(i);
         self.sync_want();
+        let v = &self.views[i];
+        if self.bar_again
+            && v.shown
+            && v.machine.phase() == Phase::Open
+            && self.content_for(i).is_some_and(|c| c.media().is_some())
+        {
+            self.bar_again = false;
+            if v.pointer_in || self.dev.state.is_some() {
+                self.open_volume(Owner::View(v.id));
+            }
+        }
     }
 
     /// Yalnızca içeriği yeniden çizer (hover, sürükleme, süre etiketi).
@@ -705,6 +749,9 @@ impl Notch {
         if self.views[i].machine.phase() != Phase::Open || self.views[i].animating {
             return;
         }
+        if self.views[i].ui.hover == Hit::Volume {
+            return self.volume_wheel(delta);
+        }
         let c = self.content_for(i);
         let Some(p) = self.pane(c.as_ref()) else {
             return;
@@ -741,6 +788,10 @@ impl Notch {
             self.views[i].window.release();
         }
         self.views[i].ui = Ui::default();
+        let owner = Owner::View(self.views[i].id);
+        if self.bar_hover == Some(owner) {
+            self.volume_handle(owner, false);
+        }
     }
 
     // ---- Açık panel etkileşimi (M-02, M-04, M-05) ----
@@ -789,8 +840,12 @@ impl Notch {
         let Some(h) = self.panel_hit(i, x, y) else {
             return;
         };
-        if !h.same_target(self.views[i].ui.hover) {
+        let old = self.views[i].ui.hover;
+        if !h.same_target(old) {
             self.views[i].ui.hover = h;
+            if (h == Hit::Volume) != (old == Hit::Volume) {
+                self.volume_handle(Owner::View(self.views[i].id), h == Hit::Volume);
+            }
             self.redraw(i);
         }
     }
@@ -824,6 +879,7 @@ impl Notch {
                 self.open_float();
                 self.close_panels();
             }
+            Hit::Volume => self.volume_toggle(Owner::View(self.views[i].id)),
             Hit::Retry => self.lyrics_command(LyricsCommand::Retry),
             Hit::Progress(r) => {
                 if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
@@ -1028,6 +1084,10 @@ impl Notch {
         let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut rebuild = false;
         for (id, src, m) in msgs {
+            if id == VOLUME_ID && src == Src::Volume {
+                self.volume_msg(m);
+                continue;
+            }
             if id == FLOAT_ID && src == Src::Float {
                 self.float_msg(m);
                 continue;
@@ -1037,6 +1097,7 @@ impl Notch {
             };
             match (src, m) {
                 (Src::Notch, WindowMsg::MouseMove { x, y }) => {
+                    self.volume_pointer_left();
                     if !self.views[i].pointer_in {
                         self.views[i].pointer_in = true;
                         self.views[i].peeking = false;
@@ -1047,8 +1108,20 @@ impl Notch {
                 }
                 // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
                 (Src::Notch, WindowMsg::MouseLeave) if self.views[i].ui.drag.is_none() => {
+                    let owner = Owner::View(self.views[i].id);
+                    if std::mem::take(&mut self.views[i].ui.hover) == Hit::Volume {
+                        self.volume_handle(owner, false);
+                        self.redraw(i);
+                    }
+                    // Fare ses çubuğuna geçtiyse panel açık kalır.
+                    if self
+                        .bar
+                        .as_ref()
+                        .is_some_and(|b| b.owner == owner && b.inside)
+                    {
+                        continue;
+                    }
                     self.views[i].pointer_in = false;
-                    self.views[i].ui.hover = Hit::None;
                     self.step(i, Input::PointerLeave);
                 }
                 (Src::Notch, WindowMsg::LButtonDown { x, y }) => {
@@ -1092,6 +1165,10 @@ impl Notch {
         match id {
             FLOAT_TIMER => {
                 self.float_tick();
+                return true;
+            }
+            VOLUME_DWELL_TIMER | VOLUME_CLOSE_TIMER | VOLUME_DROP_TIMER => {
+                self.volume_timer(id);
                 return true;
             }
             BROWSE_TIMER => {
@@ -1264,8 +1341,9 @@ impl Notch {
                     .map(|_| (view.primary.clone(), view.secondary.clone()));
                 let burst =
                     view.live && track.is_some() && (!self.last_live || track != self.last_track);
+                let changed = track.is_some() && track != self.last_track;
                 if track.is_some() {
-                    if track != self.last_track {
+                    if changed {
                         self.lyrics_scroll = Scroll::default();
                         if let Some(f) = self.float.as_mut() {
                             f.reset_scroll();
@@ -1275,6 +1353,10 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
+                // Oynatıcı değişmiş olabilir: açık ses çubuğu yeniden okur.
+                if changed && self.bar.is_some() {
+                    self.command(MediaCommand::ReadVolume);
+                }
                 if *module == MEDIA && self.float_open() {
                     self.redraw_float();
                     self.schedule_float();
@@ -1287,12 +1369,18 @@ impl Notch {
                     }
                 }
                 self.repaint_settled();
+                if *module == MEDIA {
+                    self.redraw_volume();
+                }
             }
             Event::Withdraw { module } => {
                 if *module == MEDIA {
                     // Medya gitti: söz görünümü ve son sonuç sıfırlanır.
                     self.lyrics_view = false;
                     self.lyrics = None;
+                    self.volume = None;
+                    self.bar_again = false;
+                    self.close_volume();
                 }
                 self.selector.withdraw(module);
                 self.repaint_settled();
@@ -1302,6 +1390,7 @@ impl Notch {
                     self.schedule_float();
                 }
             }
+            Event::Volume { module, volume } if *module == MEDIA => self.on_volume(*volume),
             Event::Lyrics { track, state } => {
                 let current = self
                     .selector
@@ -1375,6 +1464,7 @@ impl Notch {
             v.gfx = None;
         }
         self.drop_float_gfx();
+        self.drop_volume();
         self.gpu = None;
         let gpu = Gpu::new()?;
         for (i, v) in self.views.iter_mut().enumerate() {
@@ -1445,6 +1535,8 @@ impl Drop for Notch {
         self.timers.stop(FLOAT_TIMER);
         self.timers.stop(BROWSE_TIMER);
         self.timers.stop(FLOAT_BROWSE_TIMER);
+        self.timers.stop(VOLUME_DWELL_TIMER);
+        self.drop_volume();
         // Pencere kapanırken konum saklanır.
         self.close_float();
     }

@@ -28,10 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
-    WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -92,6 +92,8 @@ pub enum WindowMsg {
         w: i32,
         h: i32,
     },
+    /// Kullanıcı taşımaya ya da boyutlandırmaya başladı.
+    MoveSizeStart,
     /// Kullanıcı taşımayı ya da boyutlandırmayı bitirdi (konum kaydedilir).
     MoveSizeEnd,
 }
@@ -513,6 +515,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     let (w, h) = (i32::from(v as u16), i32::from((v >> 16) as u16));
                     dispatch(slot, WindowMsg::Resized { w, h });
                 }
+                WM_ENTERSIZEMOVE => dispatch(slot, WindowMsg::MoveSizeStart),
                 WM_EXITSIZEMOVE => dispatch(slot, WindowMsg::MoveSizeEnd),
                 WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
                 WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
