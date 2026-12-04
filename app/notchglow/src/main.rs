@@ -88,6 +88,8 @@ fn main() {
         logging::warn("config", "corrupt_reset_to_defaults");
     }
     let i18n = I18n::new(cfg.general.language);
+    // S-06: ilk pencereden önce; sonradan kurulan pencereler de aynı ayarı alır.
+    ng_platform::window::set_hide_from_capture(cfg.general.hide_from_capture);
 
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
@@ -143,6 +145,9 @@ fn main() {
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);
     }
+    if ng_platform::window::take_hide_from_capture_failure() {
+        logging::warn("capture", "hide_failed");
+    }
     logging::info("app", "started");
     #[cfg(feature = "dev")]
     if fake_media {
@@ -196,6 +201,9 @@ fn main() {
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        if ng_platform::window::take_hide_from_capture_failure() {
+            logging::warn("capture", "hide_failed");
+        }
         // Gizleme menüden ya da kısayoldan değişir; her sinyalden sonra bakılır.
         let hidden = notch.as_ref().is_some_and(Notch::is_dismissed);
         if tray.set_hidden(hidden) {

@@ -35,7 +35,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN) |
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
-| S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
+| S-06 | O | 1 | yapılıyor | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5 |
 | V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
 | V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1) |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
