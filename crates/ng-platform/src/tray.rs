@@ -9,7 +9,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::mem::size_of;
-use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -18,7 +17,6 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
     NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -40,9 +38,7 @@ const NIN_KEYSELECT: u32 = NIN_SELECT + 1;
 /// Bildirim alanı olayı (ekran pikselleri).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
-    /// Sol tık, boşluk ya da Enter. Çift tık tek olay sayılır.
-    Select,
-    /// Sağ tık ya da menü tuşu; simgenin yanındaki nokta.
+    /// Sol ya da sağ tık, boşluk, Enter ya da menü tuşu; simgenin yanındaki nokta.
     Menu { x: i32, y: i32 },
     /// Yedek menüden "Çıkış" seçildi ([`TrayIcon::set_fallback_exit`]).
     Exit,
@@ -53,7 +49,6 @@ pub enum TrayEvent {
 thread_local! {
     /// `TaskbarCreated` mesaj numarası (kayıtlı pencere mesajı; 0: simge yok).
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
-    static LAST_SELECT: Cell<Option<Instant>> = const { Cell::new(None) };
     static FALLBACK: RefCell<Option<Vec<u16>>> = const { RefCell::new(None) };
 }
 
@@ -89,8 +84,9 @@ pub(crate) unsafe fn is_color_change(lparam: LPARAM) -> bool {
 fn decode(wparam: WPARAM, lparam: LPARAM) -> Option<TrayEvent> {
     match lparam.0 as u32 & 0xFFFF {
         0 => Some(TrayEvent::Refresh),
-        NIN_SELECT | NIN_KEYSELECT => Some(TrayEvent::Select),
-        WM_CONTEXTMENU => Some(TrayEvent::Menu {
+        // Sol tık da sağ tık gibi menüyü açar. Çift tık ve Enter iki olay üretir; menüyü
+        // yeniden açmak zararsızdır.
+        NIN_SELECT | NIN_KEYSELECT | WM_CONTEXTMENU => Some(TrayEvent::Menu {
             x: i32::from(wparam.0 as u16 as i16),
             y: i32::from((wparam.0 >> 16) as u16 as i16),
         }),
@@ -101,18 +97,6 @@ fn decode(wparam: WPARAM, lparam: LPARAM) -> Option<TrayEvent> {
 /// `WM_APP_TRAY` mesajı. İşleyici çağrılmadan önce döngü penceresi yordamında çalışır.
 pub(crate) fn event_of(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<TrayEvent> {
     match decode(wparam, lparam)? {
-        TrayEvent::Select => {
-            // Çift tık ve Enter iki seçme üretir; ikincisi ilkini geri alırdı.
-            // SAFETY: Parametresiz sistem ayarı sorgusu.
-            let gap = Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }));
-            let now = Instant::now();
-            let last = LAST_SELECT.with(|l| l.replace(Some(now)));
-            let repeat = last.is_some_and(|t| now.duration_since(t) < gap);
-            if repeat {
-                LAST_SELECT.with(|l| l.set(last));
-            }
-            (!repeat).then_some(TrayEvent::Select)
-        }
         TrayEvent::Menu { x, y } => {
             let label = FALLBACK.with(|f| f.borrow().clone());
             match label {
@@ -261,7 +245,7 @@ impl TrayIcon {
         changed
     }
 
-    /// Notch durduysa kendi menümüz çizilemez: sağ tık bundan sonra tek maddeli Windows
+    /// Notch durduysa kendi menümüz çizilemez: tıklama bundan sonra tek maddeli Windows
     /// menüsü açar (uygulama her durumda kapatılabilsin; NF-06).
     pub fn set_fallback_exit(&self, label: &str) {
         FALLBACK.with(|f| *f.borrow_mut() = Some(wide(label)));
@@ -334,12 +318,10 @@ mod tests {
         let at = WPARAM(((700u32 << 16) | u32::from(-5i16 as u16)) as usize);
         // Üst kelime simge kimliğidir.
         let lp = |ev: u32| LPARAM(((ICON_ID << 16) | ev) as isize);
-        assert_eq!(
-            decode(at, lp(WM_CONTEXTMENU)),
-            Some(TrayEvent::Menu { x: -5, y: 700 })
-        );
-        assert_eq!(decode(at, lp(NIN_SELECT)), Some(TrayEvent::Select));
-        assert_eq!(decode(at, lp(NIN_KEYSELECT)), Some(TrayEvent::Select));
+        // Sol tık, klavyeyle seçme ve sağ tık aynı olaydır.
+        for ev in [WM_CONTEXTMENU, NIN_SELECT, NIN_KEYSELECT] {
+            assert_eq!(decode(at, lp(ev)), Some(TrayEvent::Menu { x: -5, y: 700 }));
+        }
         assert_eq!(decode(WPARAM(0), LPARAM(0)), Some(TrayEvent::Refresh));
         assert_eq!(decode(at, lp(0x0200)), None, "fare hareketi");
     }

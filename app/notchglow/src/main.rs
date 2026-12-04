@@ -178,7 +178,6 @@ fn main() {
             Signal::Events => with_notch(&mut notch, Notch::pump),
             Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
             Signal::Tray(TrayEvent::Exit) => return Control::Quit,
-            Signal::Tray(TrayEvent::Select) => with_notch(&mut notch, Notch::toggle_dismissed),
             Signal::Tray(TrayEvent::Menu { x, y }) => {
                 with_notch(&mut notch, |n| n.open_menu(x, y));
             }
@@ -197,7 +196,7 @@ fn main() {
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
-        // Gizleme menüden, simgeden ya da kısayoldan değişir; hepsinden sonra bakılır.
+        // Gizleme menüden ya da kısayoldan değişir; her sinyalden sonra bakılır.
         let hidden = notch.as_ref().is_some_and(Notch::is_dismissed);
         if tray.set_hidden(hidden) {
             logging::info(

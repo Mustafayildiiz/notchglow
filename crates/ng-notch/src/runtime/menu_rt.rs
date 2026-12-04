@@ -40,13 +40,6 @@ pub(super) struct MenuView {
 }
 
 impl Notch {
-    /// Tepsi simgesine sol tık: notch görünüyorsa gizler, görünmüyorsa gösterir. Başka bir
-    /// pencere örttüğü için gizliyse kısa süre görünür (göz atma gibi).
-    pub fn toggle_dismissed(&mut self) {
-        let visible = self.views.iter().any(|v| !v.machine.is_hidden());
-        self.set_dismissed(visible);
-    }
-
     /// Kullanıcı notch'u gizledi mi (tepsi simgesi buna göre çizilir).
     pub fn is_dismissed(&self) -> bool {
         self.dismissed
@@ -68,7 +61,7 @@ impl Notch {
         self.reevaluate_all();
     }
 
-    /// Tepsi simgesine sağ tık; `x`, `y` simgenin ekran noktası.
+    /// Tepsi simgesine tıklama; `x`, `y` simgenin ekran noktası.
     pub fn open_menu(&mut self, x: i32, y: i32) {
         self.close_menu();
         self.show_menu(Page::Main, (x, y), None);

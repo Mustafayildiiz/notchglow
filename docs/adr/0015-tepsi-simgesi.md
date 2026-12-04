@@ -5,14 +5,14 @@
 - **İlgili:** T-24, NF-06, N-10; Figma v2 `250:132408`, simgeler `149:27230` ve `149:27289`
 
 ## Bağlam
-NotchGlow'un penceresi ve görev çubuğu düğmesi yok; kapatmak için Görev Yöneticisi gerekiyordu. T-24 bildirim alanında bir simge ister: sol tık notch'u gösterir ya da gizler, sağ tık menü açar. Menünün Figma'da 5 tema × 2 tonu çizili.
+NotchGlow'un penceresi ve görev çubuğu düğmesi yok; kapatmak için Görev Yöneticisi gerekiyordu. T-24 bildirim alanında bir simge ve menü ister. Menünün Figma'da 5 tema × 2 tonu çizili.
 
 ## Karar
 **Simge (`ng_platform::tray`):**
 - `Shell_NotifyIconW`, sürüm 4. Simge `uID` ile tanınır. GUID exe yoluna bağlandığı için taşınabilir exe yer değiştirince eklenemez.
 - Sahibi uygulamadır, notch değil. Notch bir hata yüzünden durursa sağ tık tek maddeli ("Çıkış") Windows menüsü açar; uygulama her durumda kapatılabilir.
 - Gezgin yeniden başlayınca (`TaskbarCreated`) simge yeniden eklenir.
-- Çift tık ve Enter iki seçme olayı üretir; çift tık süresi içindeki ikincisi düşer.
+- Sol tık, klavyeyle seçme ve sağ tık aynı işi yapar: menüyü açar (kullanıcı isteği 2026-12-04; SRS T-24'teki "sol tık göster/gizle"nin yerine). Çift tık ve Enter iki olay üretir; menü yeniden açılır, sonuç aynıdır.
 
 **Renk ve boyut:**
 - Görev çubuğunun koyu mu açık mı olduğu `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` altındaki `SystemUsesLightTheme` değerinden okunur. Değer Microsoft'un [Windows ayarları başvurusu](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common) sayfasında belgelidir ("Windows" renk kipi). Yoksa açık kabul edilir.
@@ -28,7 +28,7 @@ NotchGlow'un penceresi ve görev çubuğu düğmesi yok; kapatmak için Görev Y
 
 **Gizleme:**
 - "Notch'u gizle" her görünürlük modundan önce gelir; göz atma şeridi de kalkar.
-- Simgeye tıklamak, menüdeki "Notch'u göster" ya da kısayol geri getirir.
+- Menüdeki "Notch'u göster" ya da kısayol geri getirir.
 - Saklanmaz: uygulama yeniden başlayınca notch görünür.
 - Süzülen söz penceresi etkilenmez.
 
