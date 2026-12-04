@@ -17,4 +17,5 @@ S-06: açıkken notch ve overlay pencereleri ekran görüntüsünde, kayıtta ve
 - Kullanıcının kendi ekran görüntüsünde de NotchGlow görünmez (SRS 8.1 #16).
 - Bildirim alanı simgesi Windows görev çubuğuna aittir, gizlenmez.
 - Bu bir güvenlik sınırı değildir; Windows belgesi de içerik koruma garantisi vermez.
-- Doğrulama: notch, gölgesi, tepsi menüsü ve gölgesi, süzülen pencere ve ses çubuğu açıkken ayar kapalıyken yakalamada görünüyor, açıkken yakalanan ekran boş zeminle aynı. Pencere testi: `cargo test -p ng-platform -- --ignored hidden_from_capture`.
+- Yedek "Çıkış" menüsü (notch başlamazsa) Windows'un kendi menüsüdür, gizlenmez.
+- Doğrulama (GDI ekran kopyasıyla; Ekran Alıntısı Aracı, toplantı paylaşımı ve OBS denenmedi): notch, gölgesi, tepsi menüsü ve gölgesi, süzülen pencere ve ses çubuğu açıkken ayar kapalıyken yakalamada görünüyor, açıkken yakalanan ekran boş zeminle aynı. Pencere testi: `cargo test -p ng-platform -- --ignored hidden_from_capture`.

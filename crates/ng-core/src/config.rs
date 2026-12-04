@@ -445,9 +445,15 @@ mod tests {
         assert!(write());
         assert_eq!(load(&p).0.notch.theme, look.0);
         // Açılıştan sonra elle değiştirilen ayar korunur.
-        fs::write(&p, "[notch]\nvisibility = \"fixed\"\n").unwrap();
+        fs::write(
+            &p,
+            "[general]\nhide_from_capture = true\n[notch]\nvisibility = \"fixed\"\n",
+        )
+        .unwrap();
         assert!(write());
-        let n = load(&p).0.notch;
+        let saved = load(&p).0;
+        assert!(saved.general.hide_from_capture);
+        let n = saved.notch;
         assert_eq!((n.theme, n.tone), look);
         assert_eq!(n.visibility, Visibility::Fixed);
         // Daha yeni sürümün dosyası değişmez.
