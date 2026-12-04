@@ -82,3 +82,16 @@ Kullanıcı bu bulguyla devam etmeyi onayladı. NotchGlow sözleri yalnızca gö
 - SRS önerileri:
   - 8.1 #13'e kaynak yazısının yeri ve istek anı eklensin.
   - M-06'ya koşul kontrolünün sonucu not edilsin.
+
+## Ek 1 (2026-12-04): diğer oynatıcılar için temizleme ve tek arama
+Kullanıcı denemesi: sözler yalnızca Spotify'da bulunuyordu. Aynı şarkıyla yapılan denemede nedenler görüldü:
+- **Apple Music** sanatçı alanına "Sanatçı — Albüm" yazıyor, albümü boş bırakıyor → 404.
+- **Tarayıcılar** video başlığını ve kanal adını veriyor ("Sanatçı - Şarkı (Official Video)", "SanatçıVEVO") → 404.
+- Klibin süresi albüm kaydından farklı olabiliyor.
+
+**Karar:**
+1. Medya modülü Apple Music'in alanını sanatçı ve albüm olarak ayırır; notch'taki sanatçı satırı da düzelir.
+2. Söz modülü istekten önce başlığı ve sanatçıyı temizler (`query.rs`, saf ve testli). Albüm veren oynatıcıların başlığı bölünmez.
+3. `/api/get` 404 dönerse **bir kez** `/api/search` yapılır. Yalnızca başlığı ve sanatçısı tutan kayıtlar kabul edilir; süresi en yakın (en çok 5 s fark) senkron kayıt, yoksa düz metin kullanılır.
+
+"Şarkı başına tek istek" kuralı böylece "en fazla iki istek" oldu; istek yine yalnızca sözler ekrandayken gider ve sonuç önbelleğe alınır. Eski "bulunamadı" kayıtları yok sayılır.

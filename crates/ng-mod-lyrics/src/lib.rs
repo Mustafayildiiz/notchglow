@@ -3,8 +3,9 @@
 //!
 //! - [`lrc`]: LRC ayrıştırma (saf)
 //! - [`api`]: LRCLIB istek adresi ve yanıt sınıflama
+//! - [`query`]: oynatıcının verdiği başlık ve sanatçıyı temizleme (saf)
 //! - [`cache`]: yerel disk önbelleği
-//! - `worker`: istek iş parçacığı (sözler ekrandayken, şarkı başına tek istek)
+//! - `worker`: istek iş parçacığı (sözler ekrandayken, şarkı başına en fazla iki istek)
 //!
 //! Modül çalan şarkıyı medya modülünün `Present`/`Withdraw` olaylarından okur, sonucu
 //! `Event::Lyrics` ile verir; notch'tan `Command::Lyrics` alır (ADR 0008 eki 2). Ne
@@ -15,6 +16,7 @@
 pub mod api;
 pub mod cache;
 pub mod lrc;
+pub mod query;
 mod worker;
 
 use std::sync::mpsc::Sender;

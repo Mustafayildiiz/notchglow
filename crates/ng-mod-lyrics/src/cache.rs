@@ -2,7 +2,8 @@
 //! Yerel söz önbelleği (ADR 0013): `%LOCALAPPDATA%\NotchGlow\cache\lyrics\<anahtar>.lrc`.
 //!
 //! Dosya biçimi: ilk satır `NGLYR1 <tür> <unix saniye>`, ardından içerik. Türler
-//! `synced`, `plain`, `instrumental`, `notfound`. "Bulunamadı" kaydı 24 saat geçerlidir
+//! `synced`, `plain`, `instrumental`, `missing` (eski `notfound` kayıtları aramadan önce
+//! yazıldı, yok sayılır). "Bulunamadı" kaydı 24 saat geçerlidir
 //! (LRCLIB eksik şarkıları sonradan ekleyebiliyor). Toplam boyut ve dosya sayısı
 //! sınırlıdır; aşılınca en eski dosyalar silinir. Okunamayan dosya yok sayılır.
 
@@ -45,7 +46,7 @@ impl Cache {
             "synced" => Some(Fetched::Synced(body.to_owned())),
             "plain" => Some(Fetched::Plain(body.to_owned())),
             "instrumental" => Some(Fetched::Instrumental),
-            "notfound" => {
+            "missing" => {
                 let age = unix(now).saturating_sub(written);
                 (age < NOT_FOUND_TTL.as_secs()).then_some(Fetched::NotFound)
             }
@@ -60,7 +61,7 @@ impl Cache {
             Fetched::Synced(s) => ("synced", s.as_str()),
             Fetched::Plain(s) => ("plain", s.as_str()),
             Fetched::Instrumental => ("instrumental", ""),
-            Fetched::NotFound => ("notfound", ""),
+            Fetched::NotFound => ("missing", ""),
             Fetched::Busy(_) | Fetched::Failed => return Ok(()),
         };
         fs::create_dir_all(&self.dir)?;

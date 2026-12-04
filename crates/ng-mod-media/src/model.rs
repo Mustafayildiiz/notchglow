@@ -189,6 +189,19 @@ pub fn app_name_from_aumid(aumid: &str) -> String {
     s.to_owned()
 }
 
+/// Apple Music (Windows) sanatçı alanına "Sanatçı — Albüm" yazar, albüm alanını boş
+/// bırakır. Ayrılır: hem sanatçı satırı doğru görünür hem sözler bulunur.
+pub fn split_artist_album(artist: String, album: String) -> (String, String) {
+    match artist.split_once(" — ") {
+        Some((a, b))
+            if !a.trim().is_empty() && (album.trim().is_empty() || b.trim() == album.trim()) =>
+        {
+            (a.trim().to_owned(), b.trim().to_owned())
+        }
+        _ => (artist, album),
+    }
+}
+
 /// Kapak baytlarının özeti: aynıysa yeniden çözülmez, aynı `Arc` gönderilir.
 pub fn bytes_hash(bytes: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
@@ -282,6 +295,16 @@ mod tests {
             rate: 1.0,
             ..Snapshot::default()
         }
+    }
+
+    #[test]
+    fn apple_music_artist_is_split_from_album() {
+        let f = |a: &str, b: &str| split_artist_album(a.into(), b.into());
+        let want = ("Ada Kıyı".to_owned(), "Kıyı".to_owned());
+        assert_eq!(f("Ada Kıyı — Kıyı", ""), want);
+        assert_eq!(f("Ada Kıyı — Kıyı", "Kıyı"), want);
+        assert_eq!(f("Ada Kıyı", "Kıyı"), want);
+        assert_eq!(f("A — B", "Kıyı"), ("A — B".into(), "Kıyı".into()));
     }
 
     #[test]

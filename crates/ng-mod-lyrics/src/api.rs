@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! LRCLIB istek adresi ve yanıt sınıflama (ADR 0013, SRS 8.1 #13).
 //!
-//! Yalnızca `GET /api/get` kullanılır: şarkı başına tek istek, arama yok.
+//! Önce `GET /api/get`; bulunamazsa bir kez `GET /api/search` (ADR 0013 eki).
 //! JSON `Windows.Data.Json` ile okunur (ürün kodunda `serde_json` yok).
 
 use std::time::Duration;
 
 use ng_platform::http::Response;
-use windows::Data::Json::{JsonObject, JsonValueType};
+use windows::Data::Json::{JsonArray, JsonObject, JsonValueType};
 use windows::core::HSTRING;
 
-use crate::lrc;
+use crate::{lrc, query};
 
 /// Ürün adresi. Testlerde yerel sahte sunucunun adresi verilir.
 pub const BASE_URL: &str = "https://lrclib.net";
@@ -70,6 +70,15 @@ impl Track {
         }
         u
     }
+
+    /// `base` + `/api/search?...`: çekirdek başlık ve ilk sanatçıyla.
+    pub fn search_url(&self, base: &str) -> String {
+        format!(
+            "{base}/api/search?track_name={}&artist_name={}",
+            encode(&query::core_title(&self.title)),
+            encode(query::lead_artist(&self.artist))
+        )
+    }
 }
 
 /// RFC 3986 yüzde kodlama: ayrılmamış karakterler (`A-Z a-z 0-9 - _ . ~`) dışındaki
@@ -109,42 +118,122 @@ pub fn classify(resp: &Response) -> Fetched {
     }
 }
 
-fn parse_record(resp: &Response) -> Fetched {
-    // Bozuk parametrede LRCLIB düz metin döner; JSON olmayan gövde okunmaz.
+/// JSON gövdesi. Bozuk parametrede LRCLIB düz metin döner; JSON olmayan gövde okunmaz.
+fn json_text(resp: &Response) -> Option<HSTRING> {
     if !resp.content_type.to_ascii_lowercase().contains("json") {
-        return Fetched::Failed;
+        return None;
     }
-    let Ok(text) = std::str::from_utf8(&resp.body) else {
-        return Fetched::Failed;
-    };
-    let Ok(obj) = JsonObject::Parse(&HSTRING::from(text)) else {
-        return Fetched::Failed;
-    };
-    let string = |name: &str| -> Option<String> {
-        let v = obj.GetNamedValue(&HSTRING::from(name)).ok()?;
-        if v.ValueType().ok()? != JsonValueType::String {
-            return None;
+    std::str::from_utf8(&resp.body).ok().map(HSTRING::from)
+}
+
+/// Bir LRCLIB kaydı.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Record {
+    title: String,
+    artist: String,
+    duration: f64,
+    instrumental: bool,
+    synced: Option<String>,
+    plain: Option<String>,
+}
+
+impl Record {
+    fn read(obj: &JsonObject) -> Self {
+        let value = |name: &str, kind: JsonValueType| {
+            obj.GetNamedValue(&HSTRING::from(name))
+                .ok()
+                .filter(|v| v.ValueType().ok() == Some(kind))
+        };
+        let string = |name: &str| -> Option<String> {
+            let s = value(name, JsonValueType::String)?
+                .GetString()
+                .ok()?
+                .to_string_lossy();
+            (!s.trim().is_empty()).then_some(s)
+        };
+        Self {
+            title: string("trackName").unwrap_or_default(),
+            artist: string("artistName").unwrap_or_default(),
+            duration: value("duration", JsonValueType::Number)
+                .and_then(|v| v.GetNumber().ok())
+                .unwrap_or(0.0),
+            instrumental: value("instrumental", JsonValueType::Boolean)
+                .and_then(|v| v.GetBoolean().ok())
+                .unwrap_or(false),
+            synced: string("syncedLyrics").filter(|s| !lrc::parse(s).is_empty()),
+            plain: string("plainLyrics").filter(|p| !lrc::plain_lines(p).is_empty()),
         }
-        let s = v.GetString().ok()?.to_string_lossy();
-        (!s.trim().is_empty()).then_some(s)
+    }
+
+    fn is_song(&self, t: &Track) -> bool {
+        let want = query::fold(&query::core_title(&t.title));
+        // Bazı kayıtların başlığında sanatçı da var ("Sanatçı - Şarkı"): aynı temizlik.
+        let own = query::clean(&Track {
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            album: String::new(),
+            duration: None,
+        });
+        !want.is_empty()
+            && [&self.title, &own.title]
+                .iter()
+                .any(|s| query::fold(&query::core_title(s)) == want)
+            && query::same_artist(&self.artist, &t.artist)
+    }
+}
+
+fn parse_record(resp: &Response) -> Fetched {
+    let Some(obj) = json_text(resp).and_then(|t| JsonObject::Parse(&t).ok()) else {
+        return Fetched::Failed;
     };
-    let instrumental = obj
-        .GetNamedValue(&HSTRING::from("instrumental"))
-        .ok()
-        .filter(|v| v.ValueType().ok() == Some(JsonValueType::Boolean))
-        .and_then(|v| v.GetBoolean().ok())
-        .unwrap_or(false);
-    if let Some(s) = string("syncedLyrics")
-        && !lrc::parse(&s).is_empty()
+    let rec = Record::read(&obj);
+    match (rec.synced, rec.plain) {
+        (Some(s), _) => Fetched::Synced(s),
+        (None, Some(p)) => Fetched::Plain(p),
+        _ if rec.instrumental => Fetched::Instrumental,
+        _ => Fetched::NotFound,
+    }
+}
+
+/// Süre farkı bunu aşarsa zaman damgaları kaymış olur (klip girişi, farklı kurgu).
+const SYNC_TOLERANCE: f64 = 5.0;
+
+/// `/api/search` yanıtı: aynı şarkının süresi en yakın senkron kaydı; süresi tutan senkron
+/// kayıt yoksa düz metin.
+pub fn classify_search(resp: &Response, track: &Track) -> Fetched {
+    if resp.status != 200 {
+        return classify(resp);
+    }
+    let Some(list) = json_text(resp).and_then(|t| JsonArray::Parse(&t).ok()) else {
+        return Fetched::Failed;
+    };
+    let records = (0..list.Size().unwrap_or(0))
+        .filter_map(|i| list.GetObjectAt(i).ok())
+        .map(|o| Record::read(&o))
+        .filter(|r| r.is_song(track))
+        .collect();
+    pick(records, track)
+}
+
+fn pick(mut records: Vec<Record>, track: &Track) -> Fetched {
+    let off = |r: &Record| {
+        track
+            .duration
+            .map_or(0.0, |d| (r.duration - d.as_secs_f64()).abs())
+    };
+    // Kararlı sıralama: eşitlikte LRCLIB'in sırası korunur.
+    records.sort_by(|a, b| off(a).total_cmp(&off(b)));
+    if let Some(s) = records
+        .iter()
+        .filter(|r| off(r) <= SYNC_TOLERANCE)
+        .find_map(|r| r.synced.clone())
     {
         return Fetched::Synced(s);
     }
-    if let Some(p) = string("plainLyrics")
-        && !lrc::plain_lines(&p).is_empty()
-    {
+    if let Some(p) = records.iter().find_map(|r| r.plain.clone()) {
         return Fetched::Plain(p);
     }
-    if instrumental {
+    if records.first().is_some_and(|r| r.instrumental) {
         Fetched::Instrumental
     } else {
         Fetched::NotFound
@@ -251,5 +340,35 @@ mod tests {
             ..json(200, "Failed to deserialize query string")
         };
         assert_eq!(classify(&text), Fetched::Failed);
+    }
+
+    #[test]
+    fn search_prefers_matching_duration() {
+        let _mta = MtaGuard::enter();
+        let body = r#"[
+            {"trackName":"Başka Şarkı","artistName":"Ada Kıyı","duration":225,"syncedLyrics":"[00:01.00] yanlış"},
+            {"trackName":"Gece Treni","artistName":"Deniz","duration":225,"syncedLyrics":"[00:01.00] yanlış"},
+            {"trackName":"Ada Kıyı - Gece Treni","artistName":"Ada Kıyı","duration":290,"syncedLyrics":"[00:09.00] klip","plainLyrics":"düz"},
+            {"trackName":"Gece Treni (Remastered)","artistName":"Ada Kıyı","duration":226.4,"syncedLyrics":"[00:01.00] albüm","plainLyrics":"düz"}
+        ]"#;
+        let resp = json(200, body);
+        let at = |s: Option<u64>| classify_search(&resp, &track("", s));
+        assert_eq!(at(Some(225)), Fetched::Synced("[00:01.00] albüm".into()));
+        assert_eq!(at(Some(291)), Fetched::Synced("[00:09.00] klip".into()));
+        // Süresi tutan senkron kayıt yok: yanlış zamanla akmasın, düz metin.
+        assert_eq!(at(Some(250)), Fetched::Plain("düz".into()));
+        assert_eq!(at(None), Fetched::Synced("[00:09.00] klip".into()));
+        assert_eq!(
+            classify_search(&json(200, "[]"), &track("", None)),
+            Fetched::NotFound
+        );
+        assert_eq!(
+            classify_search(&json(200, "{}"), &track("", None)),
+            Fetched::Failed
+        );
+        assert_eq!(
+            classify_search(&json(429, ""), &track("", None)),
+            Fetched::Busy(None)
+        );
     }
 }

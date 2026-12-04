@@ -9,7 +9,7 @@
 //!
 //! Kurallar:
 //! - istek yalnızca sözler ekrandayken gider;
-//! - şarkı başına tek istek: kalıcı sonuçlar (söz, enstrümantal, bulunamadı) bellekte ve
+//! - şarkı başına en fazla iki istek (`/api/get`, bulunamazsa `/api/search`): kalıcı sonuçlar (söz, enstrümantal, bulunamadı) bellekte ve
 //!   diskte tutulur, aynı şarkı yeniden istenmez;
 //! - ağ hatasında `auto_retry` sonra kendiliğinden, en fazla `max_auto` kez; sonra
 //!   yalnızca "Tekrar dene";
@@ -27,11 +27,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ng_core::logging;
 use ng_core::{Event, EventSender, LyricsState, TrackKey};
 use ng_platform::com::MtaGuard;
-use ng_platform::http::{HttpClient, Url};
+use ng_platform::http::{HttpClient, Response, Url};
 
 use crate::api::{self, Fetched, Track};
 use crate::cache::Cache;
-use crate::lrc;
+use crate::{lrc, query};
 
 const LOG: &str = "lyrics";
 /// LRCLIB yanıtının üst sınırı; uzun bir şarkının LRC + düz metni ~20 KB.
@@ -206,11 +206,12 @@ impl Worker {
         let Some(song) = self.song.clone() else {
             return;
         };
-        if !song.track.requestable() {
+        let track = query::clean(&song.track);
+        if !track.requestable() {
             self.emit(events, song.key, LyricsState::NotFound);
             return;
         }
-        let ck = song.track.cache_key();
+        let ck = track.cache_key();
         if let Some(s) = self.memory.get(&ck).cloned() {
             self.emit(events, song.key, s);
             return;
@@ -243,7 +244,7 @@ impl Worker {
             }
         }
         self.emit(events, song.key, LyricsState::Loading);
-        let fetched = self.fetch(&song.track);
+        let fetched = self.fetch(&track);
         let now = Instant::now();
         match fetched {
             Fetched::Busy(after) => {
@@ -295,7 +296,19 @@ impl Worker {
 
     fn fetch(&mut self, track: &Track) -> Fetched {
         logging::info(LOG, "lyrics_request");
-        let Ok(url) = Url::parse(&track.url(&self.settings.base)) else {
+        let f = self.request(&track.url(&self.settings.base), api::classify);
+        if f != Fetched::NotFound {
+            return f;
+        }
+        // Yazım ya da süre farkı (tarayıcı, klip): bir kez aranır.
+        logging::info(LOG, "lyrics_search");
+        self.request(&track.search_url(&self.settings.base), |r| {
+            api::classify_search(r, track)
+        })
+    }
+
+    fn request(&mut self, url: &str, read: impl Fn(&Response) -> Fetched) -> Fetched {
+        let Ok(url) = Url::parse(url) else {
             return Fetched::Failed;
         };
         if self.client.is_none() {
@@ -312,7 +325,7 @@ impl Worker {
         };
         match client.get(&url) {
             Ok(r) => {
-                let f = api::classify(&r);
+                let f = read(&r);
                 if f == Fetched::Failed {
                     logging::warn(LOG, "lyrics_http_failed");
                 }

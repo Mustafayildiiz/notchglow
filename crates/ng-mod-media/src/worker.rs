@@ -338,8 +338,8 @@ impl Worker {
                 r.map(|h| h.to_string_lossy()).unwrap_or_default()
             };
             snap.title = text(p.Title());
-            snap.artist = text(p.Artist());
-            snap.album = text(p.AlbumTitle());
+            (snap.artist, snap.album) =
+                model::split_artist_album(text(p.Artist()), text(p.AlbumTitle()));
         }
         if let Ok(info) = s.GetPlaybackInfo() {
             snap.status = match info.PlaybackStatus() {

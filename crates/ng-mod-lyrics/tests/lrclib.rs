@@ -39,6 +39,14 @@ fn json(body: &str) -> Vec<u8> {
     reply("200 OK", "Content-Type: application/json\r\n", body)
 }
 
+fn not_found() -> Vec<u8> {
+    reply(
+        "404 Not Found",
+        "Content-Type: application/json\r\n",
+        r#"{"message":"Failed to find specified track","name":"TrackNotFound","statusCode":404}"#,
+    )
+}
+
 impl FakeServer {
     fn start(replies: Vec<Vec<u8>>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -236,11 +244,7 @@ fn requests_only_while_wanted_and_once_per_song() {
 
 #[test]
 fn not_found_is_final_for_the_song() {
-    let server = FakeServer::start(vec![reply(
-        "404 Not Found",
-        "Content-Type: application/json\r\n",
-        r#"{"message":"Failed to find specified track","name":"TrackNotFound","statusCode":404}"#,
-    )]);
+    let server = FakeServer::start(vec![not_found(), json("[]")]);
     let mut h = Harness::new(settings(&server, None));
     h.present("Bilinmeyen");
     h.command(LyricsCommand::Want(true));
@@ -253,7 +257,34 @@ fn not_found_is_final_for_the_song() {
         h.next_result(Duration::from_secs(1)).map(|r| r.1),
         Some(LyricsState::NotFound)
     );
-    assert_eq!(server.count(), 1);
+    assert_eq!(server.count(), 2, "bir /api/get, bir /api/search");
+}
+
+/// Tarayıcı: kanal adı ve video başlığı temizlenir, klip süresi yüzünden aramaya düşer.
+#[test]
+fn browser_titles_are_cleaned_and_searched() {
+    let server = FakeServer::start(vec![not_found(), json(&format!("[{SYNCED}]"))]);
+    let mut h = Harness::new(settings(&server, None));
+    let mut view = media_view("Ada Kıyı - Gece Treni (Official Video)");
+    if let Some(Detail::Media(m)) = view.detail.as_deref_mut() {
+        m.artist = "Plak Şirketi".into();
+        m.album = String::new();
+    }
+    view.progress = None;
+    h.send(Event::Present {
+        module: "media",
+        class: ng_core::PriorityClass::Media,
+        view: Box::new(view),
+    });
+    h.command(LyricsCommand::Want(true));
+    assert!(matches!(
+        h.next_result(Duration::from_secs(5)),
+        Some((_, LyricsState::Synced(_)))
+    ));
+    let reqs = server.requests.lock().unwrap();
+    let q = "?track_name=Gece%20Treni&artist_name=Ada%20K%C4%B1y%C4%B1 HTTP/1.1";
+    assert_eq!(reqs[0].1, format!("GET /api/get{q}"));
+    assert_eq!(reqs[1].1, format!("GET /api/search{q}"));
 }
 
 #[test]
@@ -353,4 +384,55 @@ fn stale_song_changes_key() {
     assert_ne!(a, b);
     h.send(Event::Withdraw { module: "media" });
     assert_eq!(h.next_result(Duration::from_millis(200)), None);
+}
+
+/// Gerçek LRCLIB'e karşı, elle: oynatıcıların verdiği biçimler aynı şarkıyı buluyor mu.
+/// Söz metni yazdırılmaz.
+#[test]
+#[ignore = "gerçek LRCLIB'e istek atar"]
+fn live_player_formats() {
+    let cases = [
+        ("Blinding Lights", "The Weeknd", "After Hours", 200),
+        (
+            "The Weeknd - Blinding Lights (Official Video)",
+            "TheWeekndVEVO",
+            "",
+            263,
+        ),
+        (
+            "The Weeknd - Blinding Lights (Lyrics)",
+            "Some Lyrics Channel",
+            "",
+            202,
+        ),
+        ("Blinding Lights", "The Weeknd - Topic", "", 201),
+        ("Tarkan - Kuzu Kuzu (Official Video)", "netd müzik", "", 236),
+    ];
+    for (title, artist, album, secs) in cases {
+        let mut h = Harness::new(Settings {
+            cache_dir: None,
+            ..Settings::product()
+        });
+        let mut view = media_view(title);
+        if let Some(Detail::Media(m)) = view.detail.as_deref_mut() {
+            m.artist = artist.into();
+            m.album = album.into();
+        }
+        if let Some(p) = view.progress.as_mut() {
+            p.duration = Duration::from_secs(secs);
+        }
+        h.send(Event::Present {
+            module: "media",
+            class: ng_core::PriorityClass::Media,
+            view: Box::new(view),
+        });
+        h.command(LyricsCommand::Want(true));
+        let kind = match h.next_result(Duration::from_secs(25)).map(|r| r.1) {
+            Some(LyricsState::Synced(l)) => format!("senkron, {} satır", l.len()),
+            Some(LyricsState::Plain(l)) => format!("düz, {} satır", l.len()),
+            other => format!("{other:?}"),
+        };
+        println!("{title} / {artist}: {kind}");
+        assert!(kind.contains("satır"), "{title}");
+    }
 }
