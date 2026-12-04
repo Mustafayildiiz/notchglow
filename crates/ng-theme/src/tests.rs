@@ -87,8 +87,8 @@ fn alias_chains_resolve() {
     // Tema → Ton ilkeli.
     assert_eq!(
         SURFACE.at(lg(Tone::Koyu)),
-        // Tasarım v2: neredeyse opak siyah (kullanıcı kararı 2026-11-30).
-        Color::rgba(0.0, 0.0, 0.0, 0.92)
+        // Siyah cam, arkası bulanık görünür (kullanıcı kararı 2026-12-04).
+        Color::rgba(0.0, 0.0, 0.0, 0.7)
     );
     // Tema → Ton → Ton (`lg/focus-ring` → `lg/accent`).
     assert_eq!(FOCUS_RING.at(lg(Tone::Koyu)), ACCENT.at(lg(Tone::Koyu)));
