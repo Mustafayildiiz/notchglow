@@ -14,7 +14,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ng_core::config::{self, LoadOutcome, ThemeChoice, ToneChoice};
+use ng_core::config::{self, LoadOutcome};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{Event, EventBus, ModuleHost, logging};
@@ -45,10 +45,11 @@ fn dev_args() -> (
     }
 }
 
-/// Menüden seçilen temayı yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
-fn save_look(path: Option<&Path>, cfg: &config::Config, theme: ThemeChoice, tone: ToneChoice) {
+/// Menüden seçilen görünümü yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
+fn save_look(path: Option<&Path>, cfg: &config::Config) {
     let Some(path) = path else { return };
-    match config::save_look(path, cfg, theme, tone) {
+    let n = &cfg.notch;
+    match config::save_look(path, cfg, n.theme, n.tone, n.shape) {
         Ok(true) => logging::info("config", "look_saved"),
         Ok(false) => logging::warn("config", "newer_schema_not_written"),
         Err(_) => logging::warn("config", "save_failed"),
@@ -193,10 +194,11 @@ fn main() {
         let mut quit = false;
         bus.drain(|ev| {
             quit |= ev == Event::Shutdown;
-            if let Event::LookChanged { theme, tone } = ev {
+            if let Event::LookChanged { theme, tone, shape } = ev {
                 cfg.notch.theme = theme;
                 cfg.notch.tone = tone;
-                save_look(cfg_path.as_deref(), &cfg, theme, tone);
+                cfg.notch.shape = shape;
+                save_look(cfg_path.as_deref(), &cfg);
             }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));

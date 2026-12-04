@@ -423,11 +423,17 @@ impl Notch {
         self.reevaluate_all();
     }
 
-    /// Temayı ya da tonu çalışırken değiştirir: pencereler yeni görünümle yeniden kurulur.
+    /// Temayı, tonu ya da şekli çalışırken değiştirir: pencereler yeni görünümle yeniden kurulur.
     /// Açık menüyü çağıran yeniden açar.
-    fn set_look(&mut self, theme: config::ThemeChoice, tone: config::ToneChoice) {
+    fn set_look(
+        &mut self,
+        theme: config::ThemeChoice,
+        tone: config::ToneChoice,
+        shape: config::ShapeChoice,
+    ) {
         self.cfg.theme = theme;
         self.cfg.tone = tone;
+        self.cfg.shape = shape;
         self.look = look_of(&self.cfg);
         let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
         if !has_glass {
@@ -444,7 +450,7 @@ impl Notch {
         if float {
             self.open_float();
         }
-        let _ = self.events.send(Event::LookChanged { theme, tone });
+        let _ = self.events.send(Event::LookChanged { theme, tone, shape });
     }
 
     fn commit(&mut self) {

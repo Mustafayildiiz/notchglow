@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use crate::config::{ThemeChoice, ToneChoice};
+use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{Command, LyricsState, PriorityClass, TrackKey, ViewState, Volume};
 use crate::timer::TimerId;
@@ -61,10 +61,11 @@ pub enum Event {
         module: ModuleId,
         volume: Option<Volume>,
     },
-    /// Kullanıcı notch'tan temayı ya da tonu değiştirdi; uygulama yapılandırmaya yazar.
+    /// Kullanıcı notch'tan temayı, tonu ya da şekli değiştirdi; uygulama yapılandırmaya yazar.
     LookChanged {
         theme: ThemeChoice,
         tone: ToneChoice,
+        shape: ShapeChoice,
     },
     /// Uygulama kapanıyor.
     Shutdown,

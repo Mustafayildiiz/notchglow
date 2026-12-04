@@ -404,7 +404,7 @@ pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
-/// Notch'ta seçilen temayı ve tonu dosyaya yazar (T-24). Dosya yazımdan hemen önce yeniden
+/// Notch'ta seçilen temayı, tonu ve şekli dosyaya yazar (T-24). Dosya yazımdan hemen önce yeniden
 /// okunur: açılıştan sonra elle değiştirilen ayarlar korunur. Okunamazsa `current` yazılır
 /// (bozuk dosya `.bak` olur). Daha yeni sürümün dosyasına dokunulmaz ve `false` döner.
 pub fn save_look(
@@ -412,6 +412,7 @@ pub fn save_look(
     current: &Config,
     theme: ThemeChoice,
     tone: ToneChoice,
+    shape: ShapeChoice,
 ) -> io::Result<bool> {
     let mut cfg = match load(path) {
         (_, LoadOutcome::NewerSchema { .. }) => return Ok(false),
@@ -420,6 +421,7 @@ pub fn save_look(
     };
     cfg.notch.theme = theme;
     cfg.notch.tone = tone;
+    cfg.notch.shape = shape;
     save(path, &cfg).map(|()| true)
 }
 
@@ -440,7 +442,7 @@ mod tests {
         let p = d.join(FILE_NAME);
         let current = Config::default();
         let look = (ThemeChoice::Duz, ToneChoice::Acik);
-        let write = || save_look(&p, &current, look.0, look.1).unwrap();
+        let write = || save_look(&p, &current, look.0, look.1, ShapeChoice::Notch).unwrap();
         // Dosya yok: bellekteki ayarlar yazılır.
         assert!(write());
         assert_eq!(load(&p).0.notch.theme, look.0);
@@ -455,6 +457,7 @@ mod tests {
         assert!(saved.general.hide_from_capture);
         let n = saved.notch;
         assert_eq!((n.theme, n.tone), look);
+        assert_eq!(n.shape, ShapeChoice::Notch);
         assert_eq!(n.visibility, Visibility::Fixed);
         // Daha yeni sürümün dosyası değişmez.
         let newer = "schema_version = 99\n";

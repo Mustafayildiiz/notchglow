@@ -3,10 +3,10 @@
 //! `149:27348`). Saf kod: test edilir.
 //!
 //! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı,
-//! Odak modu ve güncelleme özellikleri yazılınca [`MAIN`]'e eklenir. Tema sayfası taslak
-//! `286:31126`.
+//! Odak modu ve güncelleme özellikleri yazılınca [`MAIN`]'e eklenir. Görünüm sayfası (tema,
+//! ton, şekil) taslak `291:31209`, B.
 
-use ng_core::config::{ThemeChoice, ToneChoice};
+use ng_core::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use ng_platform::geom::RectPx;
 use ng_render::{Align, Icon, Painter, Radii, RectDip, ShapeDip, TextStyle};
 use ng_theme::{Color, Look, tokens};
@@ -23,9 +23,9 @@ const HEADER: f32 = 48.0;
 const ROW: f32 = 34.0;
 const ROW_PAD: f32 = 10.0;
 const LOGO: f32 = 28.0;
-/// "Tema" satırında yazıya ayrılan genişlik; kalanı sağa yaslı değerindir. Figma kutusu değerin
-/// ölçülen genişliğidir (64); DirectWrite ölçüsü biraz büyük olabildiği için sabitlenmez.
-const VALUE_LABEL: f32 = 56.0;
+/// "Görünüm" satırında yazıya ayrılan genişlik ("Appearance" sığar); kalanı sağa yaslı seçili
+/// tema adınındır. Figma'da ölçü yazıya göredir; DirectWrite ölçüsü biraz büyük olabilir.
+const VALUE_LABEL: f32 = 76.0;
 const ICON: f32 = 16.0;
 /// Menü ile simge noktası arası.
 const OFFSET: f32 = 8.0;
@@ -38,26 +38,29 @@ pub(crate) const THEMES: [ThemeChoice; 5] = [
     ThemeChoice::YuksekKontrast,
 ];
 pub(crate) const TONES: [ToneChoice; 2] = [ToneChoice::Koyu, ToneChoice::Acik];
+/// Menü sırası: varsayılan olan yüzen ada üstte.
+pub(crate) const SHAPES: [ShapeChoice; 2] = [ShapeChoice::YuzenAda, ShapeChoice::Notch];
 
-/// Menünün sayfaları. Tema sayfası aynı pencerede açılır; yana açılan alt menü yoktur.
+/// Menünün sayfaları. Görünüm sayfası aynı pencerede açılır; yana açılan alt menü yoktur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Page {
     #[default]
     Main,
-    Theme,
+    Look,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Item {
     /// Notch'u gizle ya da göster.
     Toggle,
-    /// Tema sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
-    Themes,
+    /// Görünüm sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
+    Appearance,
     Exit,
-    /// Tema sayfasından ana sayfaya.
+    /// Görünüm sayfasından ana sayfaya.
     Back,
     Theme(ThemeChoice),
     Tone(ToneChoice),
+    Shape(ShapeChoice),
 }
 
 #[derive(Clone, Copy)]
@@ -72,12 +75,12 @@ const MAIN: &[Part] = &[
     Part::Header,
     Part::Divider,
     Part::Item(Item::Toggle),
-    Part::Item(Item::Themes),
+    Part::Item(Item::Appearance),
     Part::Divider,
     Part::Item(Item::Exit),
 ];
 
-const THEME: &[Part] = &[
+const LOOK: &[Part] = &[
     Part::Item(Item::Back),
     Part::Divider,
     Part::Item(Item::Theme(THEMES[0])),
@@ -88,12 +91,15 @@ const THEME: &[Part] = &[
     Part::Divider,
     Part::Item(Item::Tone(TONES[0])),
     Part::Item(Item::Tone(TONES[1])),
+    Part::Divider,
+    Part::Item(Item::Shape(SHAPES[0])),
+    Part::Item(Item::Shape(SHAPES[1])),
 ];
 
 fn parts(page: Page) -> impl Iterator<Item = (Part, RectDip)> {
     let list = match page {
         Page::Main => MAIN,
-        Page::Theme => THEME,
+        Page::Look => LOOK,
     };
     let mut y = INSET;
     list.iter().map(move |p| {
@@ -167,9 +173,10 @@ pub(crate) fn place(page: Page, (x, y): (i32, i32), work: RectPx, scale: f32) ->
 pub(crate) struct MenuCtx<'a> {
     pub page: Page,
     pub look: Look,
-    /// Seçili tema ve ton (işaretler ve ana sayfadaki değer).
+    /// Seçili tema, ton ve şekil (işaretler ve ana sayfadaki değer).
     pub theme: ThemeChoice,
     pub tone: ToneChoice,
+    pub shape: ShapeChoice,
     pub body: Body,
     /// Notch kullanıcı tarafından gizli: madde "göster" olur.
     pub dismissed: bool,
@@ -258,13 +265,18 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
     let (icon, label, weight) = match item {
         Item::Toggle if c.dismissed => (Some(Icon::Goz), &c.texts.tray_show, 400),
         Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
-        Item::Themes => (Some(Icon::Palet), &c.texts.tray_theme, 400),
+        Item::Appearance => (Some(Icon::Palet), &c.texts.tray_appearance, 400),
         Item::Exit => (Some(Icon::Guc), &c.texts.tray_exit, 400),
-        Item::Back => (Some(Icon::Sol), &c.texts.tray_theme, 600),
+        Item::Back => (Some(Icon::Sol), &c.texts.tray_appearance, 600),
         Item::Theme(t) => ((t == c.theme).then_some(Icon::Onay), theme_name(t), 400),
         Item::Tone(t) => (
             (t == c.tone).then_some(Icon::Onay),
             &c.texts.tones[t as usize],
+            400,
+        ),
+        Item::Shape(s) => (
+            (s == c.shape).then_some(Icon::Onay),
+            &c.texts.shapes[s as usize],
             400,
         ),
     };
@@ -275,7 +287,7 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
     }
     let tx = ix + ICON + ROW_PAD;
     let mut end = b.right() - ROW_PAD;
-    if item == Item::Themes {
+    if item == Item::Appearance {
         // Sağda seçili temanın adı ve ileri oku.
         end -= ICON;
         p.icon(
@@ -320,12 +332,14 @@ mod tests {
         // Figma `286:31234`: başlık 7–55, satırlar 60, 96, 135.
         assert_eq!(ys(Page::Main), [60.0, 96.0, 135.0]);
         assert_eq!(height(Page::Main), 176.0);
-        // Figma `286:31449`: geri 7, temalar 46..190, tonlar 229 ve 265.
+        // Figma `291:31350`: geri 7, temalar 46..190, tonlar 229 ve 265, şekiller 304 ve 340.
         assert_eq!(
-            ys(Page::Theme),
-            [7.0, 46.0, 82.0, 118.0, 154.0, 190.0, 229.0, 265.0]
+            ys(Page::Look),
+            [
+                7.0, 46.0, 82.0, 118.0, 154.0, 190.0, 229.0, 265.0, 304.0, 340.0
+            ]
         );
-        assert_eq!(height(Page::Theme), 306.0);
+        assert_eq!(height(Page::Look), 381.0);
     }
 
     #[test]
@@ -336,31 +350,36 @@ mod tests {
         for (i, t) in TONES.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }
+        // Şekil adları bildirim sırasıyla: notch, yüzen ada.
+        assert_eq!(
+            (ShapeChoice::Notch as usize, ShapeChoice::YuzenAda as usize),
+            (0, 1)
+        );
     }
 
     #[test]
     fn hits_and_keyboard() {
         let main = |y| hit(Page::Main, 100.0, y);
         assert_eq!(main(70.0), Some(Item::Toggle));
-        assert_eq!(main(110.0), Some(Item::Themes));
+        assert_eq!(main(110.0), Some(Item::Appearance));
         assert_eq!(main(150.0), Some(Item::Exit));
         for (x, y) in [(100.0, 30.0), (100.0, 132.0), (3.0, 70.0), (100.0, 175.0)] {
             assert_eq!(hit(Page::Main, x, y), None);
         }
-        assert_eq!(hit(Page::Theme, 100.0, 20.0), Some(Item::Back));
+        assert_eq!(hit(Page::Look, 100.0, 20.0), Some(Item::Back));
         assert_eq!(
-            hit(Page::Theme, 100.0, 270.0),
-            Some(Item::Tone(ToneChoice::Acik))
+            hit(Page::Look, 100.0, 345.0),
+            Some(Item::Shape(ShapeChoice::Notch))
         );
         let step = |from, forward| next(Page::Main, from, forward);
         assert_eq!(step(None, true), Some(Item::Toggle));
         assert_eq!(step(None, false), Some(Item::Exit));
         assert_eq!(step(Some(Item::Exit), true), Some(Item::Toggle));
         assert_eq!(step(Some(Item::Toggle), false), Some(Item::Exit));
-        assert_eq!(next(Page::Theme, None, true), Some(Item::Back));
+        assert_eq!(next(Page::Look, None, true), Some(Item::Back));
         assert_eq!(
-            next(Page::Theme, Some(Item::Back), false),
-            Some(Item::Tone(ToneChoice::Acik))
+            next(Page::Look, Some(Item::Back), false),
+            Some(Item::Shape(ShapeChoice::Notch))
         );
     }
 
@@ -377,7 +396,7 @@ mod tests {
         ] {
             for (s, page) in [1.0, 1.5, 2.0]
                 .into_iter()
-                .flat_map(|s| [(s, Page::Main), (s, Page::Theme)])
+                .flat_map(|s| [(s, Page::Main), (s, Page::Look)])
             {
                 let r = place(page, at, work, s);
                 assert!(
