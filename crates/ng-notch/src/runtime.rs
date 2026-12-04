@@ -42,7 +42,7 @@ mod menu_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
-use menu_rt::{MENU_ID, MenuView};
+use menu_rt::MenuView;
 use volume_rt::{Owner, VOLUME_ID, VolumeBar};
 
 /// Working set kırpma gecikmesi (ADR 0004).
@@ -162,6 +162,18 @@ pub struct DevOptions {
     pub volume: bool,
     /// Tepsi menüsü bu ekran noktasında açık başlasın; odak kaybında kapanmaz.
     pub tray_menu: Option<(i32, i32)>,
+    /// `tray_menu` tema sayfasında açılsın.
+    pub tray_theme_page: bool,
+}
+
+/// Saydamlık ya da güç tasarrufu değişince notch'u uyandırır (ADR 0006).
+fn watch_effects(changed: &Arc<AtomicBool>, waker: HwndWaker) -> Option<EffectsWatch> {
+    let flag = Arc::clone(changed);
+    EffectsWatch::new(move || {
+        flag.store(true, Ordering::Release);
+        waker.wake();
+    })
+    .ok()
 }
 
 pub struct Notch {
@@ -222,7 +234,8 @@ pub struct Notch {
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
     _appbar: Option<AppBar>,
-    _effects_watch: Option<EffectsWatch>,
+    /// Yalnızca bulanıklığı olan temada tutulur.
+    effects_watch: Option<EffectsWatch>,
     winrt: WinrtCompositor,
 }
 
@@ -242,16 +255,9 @@ impl Notch {
         let waker = lp.waker();
         let effects_changed = Arc::new(AtomicBool::new(false));
         let has_glass = tokens::effect::BLUR.at(look) > 0.0;
-        let watch = if has_glass {
-            let flag = Arc::clone(&effects_changed);
-            EffectsWatch::new(move || {
-                flag.store(true, Ordering::Release);
-                waker.wake();
-            })
-            .ok()
-        } else {
-            None
-        };
+        let watch = has_glass
+            .then(|| watch_effects(&effects_changed, waker))
+            .flatten();
         let mut hooks = ShellHooks::install(lp);
         hooks.set_location(cfg.visibility == Visibility::Smart);
         let hotkeys = lp.hotkeys();
@@ -305,7 +311,7 @@ impl Notch {
             views: Vec::new(),
             gpu: Some(gpu),
             _appbar: AppBar::register(lp),
-            _effects_watch: watch,
+            effects_watch: watch,
             winrt,
         };
         n.active = shell::foreground()
@@ -333,6 +339,9 @@ impl Notch {
         }
         if let Some((x, y)) = dev.tray_menu {
             n.open_menu(x, y);
+            if dev.tray_theme_page {
+                n.open_theme_page();
+            }
         }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
@@ -412,6 +421,30 @@ impl Notch {
         }
         self.refresh_cover();
         self.reevaluate_all();
+    }
+
+    /// Temayı ya da tonu çalışırken değiştirir: pencereler yeni görünümle yeniden kurulur.
+    /// Açık menüyü çağıran yeniden açar.
+    fn set_look(&mut self, theme: config::ThemeChoice, tone: config::ToneChoice) {
+        self.cfg.theme = theme;
+        self.cfg.tone = tone;
+        self.look = look_of(&self.cfg);
+        let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
+        if !has_glass {
+            self.effects_watch = None;
+        } else if self.effects_watch.is_none() {
+            self.effects_watch = watch_effects(&self.effects_changed, self.waker);
+        }
+        self.glass_on = has_glass && effects_available() && !self.dev.no_glass;
+        let float = self.float_open();
+        if float {
+            self.close_float();
+        }
+        self.rebuild();
+        if float {
+            self.open_float();
+        }
+        let _ = self.events.send(Event::LookChanged { theme, tone });
     }
 
     fn commit(&mut self) {
@@ -1104,8 +1137,8 @@ impl Notch {
         let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut rebuild = false;
         for (id, src, m) in msgs {
-            if id == MENU_ID && src == Src::Menu {
-                self.menu_msg(m);
+            if src == Src::Menu {
+                self.menu_msg(id, m);
                 continue;
             }
             if id == VOLUME_ID && src == Src::Volume {

@@ -21,7 +21,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
@@ -109,6 +109,8 @@ pub enum WindowMsg {
 pub enum MenuKey {
     Up,
     Down,
+    Left,
+    Right,
     Home,
     End,
     Activate,
@@ -118,6 +120,8 @@ pub enum MenuKey {
 fn menu_key(vk: usize) -> Option<MenuKey> {
     Some(match VIRTUAL_KEY(vk as u16) {
         VK_UP => MenuKey::Up,
+        VK_LEFT => MenuKey::Left,
+        VK_RIGHT => MenuKey::Right,
         VK_DOWN | VK_TAB => MenuKey::Down,
         VK_HOME => MenuKey::Home,
         VK_END => MenuKey::End,

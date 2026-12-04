@@ -62,6 +62,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--tray-menu" => {
                 let mut n = || args.next().and_then(|v| v.parse().ok());
                 o.tray_menu = n().zip(n());
+                o.tray_theme_page = args.next_if(|v| v == "tema").is_some();
             }
             "--fake-lyrics" => {
                 let kind = args.next_if(|v| !v.starts_with("--"));

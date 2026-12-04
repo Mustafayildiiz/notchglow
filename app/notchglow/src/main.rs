@@ -11,10 +11,10 @@ mod dev;
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ng_core::config::{self, LoadOutcome};
+use ng_core::config::{self, LoadOutcome, ThemeChoice, ToneChoice};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{Event, EventBus, ModuleHost, logging};
@@ -45,6 +45,16 @@ fn dev_args() -> (
     }
 }
 
+/// Menüden seçilen temayı yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
+fn save_look(path: Option<&Path>, cfg: &config::Config, theme: ThemeChoice, tone: ToneChoice) {
+    let Some(path) = path else { return };
+    match config::save_look(path, cfg, theme, tone) {
+        Ok(true) => logging::info("config", "look_saved"),
+        Ok(false) => logging::warn("config", "newer_schema_not_written"),
+        Err(_) => logging::warn("config", "save_failed"),
+    }
+}
+
 /// Notch çağrılarını paniğe karşı yalıtır (ADR 0008: notch bir modül değildir). Panik
 /// olursa notch devre dışı kalır, uygulama ve modüller çalışmaya devam eder (NF-06).
 fn with_notch(notch: &mut Option<Notch>, f: impl FnOnce(&mut Notch)) {
@@ -70,7 +80,7 @@ fn main() {
     install_panic_hook();
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
-    let (cfg, outcome) = match &cfg_path {
+    let (mut cfg, outcome) = match &cfg_path {
         Some(p) => config::load(p),
         None => (config::Config::default(), LoadOutcome::Missing),
     };
@@ -179,6 +189,11 @@ fn main() {
         let mut quit = false;
         bus.drain(|ev| {
             quit |= ev == Event::Shutdown;
+            if let Event::LookChanged { theme, tone } = ev {
+                cfg.notch.theme = theme;
+                cfg.notch.tone = tone;
+                save_look(cfg_path.as_deref(), &cfg, theme, tone);
+            }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });

@@ -106,6 +106,9 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
   - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
   - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
+- **Tema (kullanıcı onayı 2026-12-04, Figma `286:31126`):** gizle/göster satırının altında "Tema" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
+  - Tema sayfası 260×306: geri satırı ("Tema", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
+  - Seçim hemen uygulanır ve kaydedilir; menü açık kalır ve yeni temanın görünümünü alır. 5 tema × 2 ton temanın değişkenlerinden türetildi (taslakta yalnızca Liquid Glass koyu çizili).
 
 ## 4. Kısa genişleme (anlık olay)
 

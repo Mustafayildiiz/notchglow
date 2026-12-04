@@ -3,9 +3,11 @@
 //!
 //! Menü yalnızca açıkken var olan iki penceredir: etkinleşen menü ve altında tıklamayı
 //! geçiren gölge (ADR 0010). Seçince, Esc'e basınca ya da başka yere tıklayınca kapanır.
+//! Tema sayfası açık kalır: seçim hemen uygulanır ve menü yeni görünümle yeniden kurulur.
 
 use std::rc::Rc;
 
+use ng_core::config::{ThemeChoice, ToneChoice};
 use ng_core::{Event, logging};
 use ng_platform::geom::RectPx;
 use ng_platform::monitor;
@@ -15,11 +17,9 @@ use ng_render::{Radii, RectDip, ShapeDip, Surface};
 use ng_theme::tokens;
 
 use super::{Notch, PEEK_GRACE, ViewTimer};
-use crate::menu::{self, Item, MenuCtx};
+use crate::menu::{self, Item, MenuCtx, Page};
 use crate::view::{EFFECT_PAD, SHADOW_OFFSET_Y, SHADOW_RADIUS, Src};
 
-/// Menünün gelen kutusundaki kimliği.
-pub(super) const MENU_ID: u32 = u32::MAX - 2;
 const FADE: f64 = 0.1;
 
 pub(super) struct MenuView {
@@ -29,6 +29,12 @@ pub(super) struct MenuView {
     _backdrop: Option<Backdrop>,
     window: PopupWindow,
     _shadow_window: Option<PopupWindow>,
+    /// Gelen kutusunda bu menüye ait iletileri ayırır: sayfa değişince bırakılan eski
+    /// pencerenin "etkinlik yitti" iletisi yeni menüyü kapatmasın.
+    id: u32,
+    page: Page,
+    /// Açıldığı simge noktası; sayfa değişince menü aynı yere göre yerleşir.
+    anchor: (i32, i32),
     scale: f32,
     hover: Option<Item>,
 }
@@ -60,6 +66,21 @@ impl Notch {
     /// Tepsi simgesine sağ tık; `x`, `y` simgenin ekran noktası.
     pub fn open_menu(&mut self, x: i32, y: i32) {
         self.close_menu();
+        self.show_menu(Page::Main, (x, y), None);
+    }
+
+    /// Açık menüyü tema sayfasına geçirir (görsel karşılaştırma).
+    pub(super) fn open_theme_page(&mut self) {
+        if let Some(anchor) = self.menu.as_ref().map(|m| m.anchor) {
+            self.show_menu(Page::Theme, anchor, None);
+        }
+    }
+
+    /// Menünün bir sayfasını kurar. Açık menü varsa yenisi öne geldikten sonra bırakılır;
+    /// o durumda belirme animasyonu yoktur.
+    fn show_menu(&mut self, page: Page, (x, y): (i32, i32), hover: Option<Item>) {
+        let old = self.menu.take();
+        let fade = old.is_none();
         let Some(gpu) = self.gpu.clone() else { return };
         let inside = |r: &RectPx| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
         let Some(mon) = monitor::all()
@@ -70,18 +91,20 @@ impl Notch {
             return;
         };
         let scale = mon.scale();
-        let bounds = menu::place((x, y), mon.work, scale);
+        let bounds = menu::place(page, (x, y), mon.work, scale);
+        self.next_view_id += 1;
+        let id = self.next_view_id;
         let sink = Rc::clone(&self.inbox);
         let waker = self.waker;
         let Ok(window) = PopupWindow::new_menu("NotchGlow.TrayMenu", bounds, move |m| {
-            sink.borrow_mut().push_back((MENU_ID, Src::Menu, m));
+            sink.borrow_mut().push_back((id, Src::Menu, m));
             ng_core::Waker::wake(&waker);
         }) else {
             logging::warn("notch", "menu_window_failed");
             return;
         };
         let size = (bounds.width() as u32, bounds.height() as u32);
-        let shape = menu::shape(self.look);
+        let shape = menu::shape(page, self.look);
         let surface = Surface::new(&gpu, window.hwnd(), size, mon.dpi)
             .and_then(|s| s.set_clip(shape).map(|()| s));
         let surface = match surface {
@@ -100,7 +123,7 @@ impl Notch {
         // Gölge süstür: kurulamazsa menü gölgesiz açılır.
         let (shadow_window, shadow) = tokens::fx::SHADOW
             .at(self.look)
-            .then(|| self.menu_shadow(&gpu, bounds, mon.dpi, shape))
+            .then(|| self.menu_shadow(&gpu, bounds, mon.dpi, shape, fade))
             .flatten()
             .unzip();
         self.menu = Some(MenuView {
@@ -109,12 +132,19 @@ impl Notch {
             _backdrop: backdrop,
             window,
             _shadow_window: shadow_window,
+            id,
+            page,
+            anchor: (x, y),
             scale,
-            hover: None,
+            hover,
         });
         self.redraw_menu();
         if let Some(m) = &self.menu {
-            let r = m.surface.fade_in(0.0, FADE);
+            let r = if fade {
+                m.surface.fade_in(0.0, FADE)
+            } else {
+                Ok(())
+            };
             m.window.show();
             let _ = m.window.reassert_topmost();
             if let Some(w) = &m._shadow_window {
@@ -128,6 +158,8 @@ impl Notch {
             self.report(r);
         }
         self.commit();
+        drop(old);
+        self.commit();
     }
 
     fn menu_shadow(
@@ -136,6 +168,7 @@ impl Notch {
         b: RectPx,
         dpi: u32,
         shape: ShapeDip,
+        fade: bool,
     ) -> Option<(PopupWindow, Surface)> {
         let pad = (EFFECT_PAD * dpi as f32 / 96.0).round() as i32;
         let r = RectPx::new(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad);
@@ -160,7 +193,9 @@ impl Notch {
                 p.drop_shadow(fx, color, SHADOW_RADIUS, SHADOW_OFFSET_Y);
                 p.cut_out(fx);
             })?;
-            s.fade_in(0.0, FADE)?;
+            if fade {
+                s.fade_in(0.0, FADE)?;
+            }
             Ok(s)
         };
         let s = draw().map_err(|e| logging::warn("notch", e.kind)).ok()?;
@@ -174,8 +209,12 @@ impl Notch {
     fn redraw_menu(&mut self) {
         let body = self.style().body(None);
         let (look, dismissed) = (self.look, self.dismissed);
+        let (theme, tone) = (self.cfg.theme, self.cfg.tone);
         let Some(m) = self.menu.as_mut() else { return };
         let ctx = MenuCtx {
+            page: m.page,
+            theme,
+            tone,
             look,
             body,
             dismissed,
@@ -187,47 +226,99 @@ impl Notch {
         self.commit();
     }
 
-    fn menu_pick(&mut self, item: Item) {
-        self.close_menu();
+    /// `keyboard`: yeni sayfada ya da yeniden kurulan menüde vurgu korunur.
+    fn menu_pick(&mut self, item: Item, keyboard: bool) {
+        let Some((page, anchor)) = self.menu.as_ref().map(|m| (m.page, m.anchor)) else {
+            return;
+        };
+        let kept = |i: Item| keyboard.then_some(i);
+        let (theme, tone) = (self.cfg.theme, self.cfg.tone);
         match item {
-            Item::Toggle => self.set_dismissed(!self.dismissed),
+            Item::Toggle => {
+                self.close_menu();
+                self.set_dismissed(!self.dismissed);
+            }
             Item::Exit => {
+                self.close_menu();
                 let _ = self.events.send(Event::Shutdown);
             }
+            Item::Themes => self.show_menu(Page::Theme, anchor, kept(Item::Theme(theme))),
+            Item::Back => self.show_menu(Page::Main, anchor, kept(Item::Themes)),
+            Item::Theme(t) if t != theme => self.pick_look(page, anchor, t, tone, kept(item)),
+            Item::Tone(t) if t != tone => self.pick_look(page, anchor, theme, t, kept(item)),
+            Item::Theme(_) | Item::Tone(_) => {}
         }
     }
 
-    pub(super) fn menu_msg(&mut self, msg: WindowMsg) {
-        let Some(m) = self.menu.as_mut() else { return };
-        let s = m.scale;
-        let at = |x: i32, y: i32| menu::hit(x as f32 / s, y as f32 / s);
+    fn pick_look(
+        &mut self,
+        page: Page,
+        anchor: (i32, i32),
+        theme: ThemeChoice,
+        tone: ToneChoice,
+        hover: Option<Item>,
+    ) {
+        // Yeniden kurulum menüyü kapatır; eskisi yenisi gelene kadar ekranda kalır.
+        let old = self.menu.take();
+        self.set_look(theme, tone);
+        self.menu = old;
+        self.show_menu(page, anchor, hover);
+    }
+
+    pub(super) fn menu_msg(&mut self, id: u32, msg: WindowMsg) {
+        let Some(m) = self.menu.as_mut().filter(|m| m.id == id) else {
+            return;
+        };
+        let (s, page, current) = (m.scale, m.page, m.hover);
+        let anchor = m.anchor;
+        let at = |x: i32, y: i32| menu::hit(page, x as f32 / s, y as f32 / s);
         let hover = match msg {
             WindowMsg::MouseMove { x, y } => at(x, y),
             WindowMsg::MouseLeave => None,
             WindowMsg::LButtonUp { x, y } => {
                 if let Some(i) = at(x, y) {
-                    self.menu_pick(i);
+                    self.menu_pick(i, false);
                 }
                 return;
             }
-            WindowMsg::Key(MenuKey::Down) => Some(menu::next(m.hover, true)),
-            WindowMsg::Key(MenuKey::Up) => Some(menu::next(m.hover, false)),
-            WindowMsg::Key(MenuKey::Home) => Some(menu::next(None, true)),
-            WindowMsg::Key(MenuKey::End) => Some(menu::next(None, false)),
+            WindowMsg::Key(MenuKey::Down) => menu::next(page, current, true),
+            WindowMsg::Key(MenuKey::Up) => menu::next(page, current, false),
+            WindowMsg::Key(MenuKey::Home) => menu::next(page, None, true),
+            WindowMsg::Key(MenuKey::End) => menu::next(page, None, false),
             WindowMsg::Key(MenuKey::Activate) => {
-                if let Some(i) = m.hover {
-                    self.menu_pick(i);
+                if let Some(i) = current {
+                    self.menu_pick(i, true);
                 }
                 return;
             }
-            WindowMsg::Key(MenuKey::Escape) => return self.close_menu(),
+            WindowMsg::Key(MenuKey::Right) => {
+                if current == Some(Item::Themes) {
+                    self.menu_pick(Item::Themes, true);
+                }
+                return;
+            }
+            WindowMsg::Key(MenuKey::Left) => {
+                if page == Page::Theme {
+                    self.menu_pick(Item::Back, true);
+                }
+                return;
+            }
+            // Esc bir sayfa geri gider; ana sayfada menüyü kapatır.
+            WindowMsg::Key(MenuKey::Escape) => {
+                return match page {
+                    Page::Theme => self.show_menu(Page::Main, anchor, Some(Item::Themes)),
+                    Page::Main => self.close_menu(),
+                };
+            }
             // Görsel karşılaştırmada odak yakalama betiğine geçer; menü açık kalmalı.
             WindowMsg::Deactivated if self.dev.tray_menu.is_none() => return self.close_menu(),
             WindowMsg::DpiChanged { .. } | WindowMsg::DisplayChanged => return self.close_menu(),
             _ => return,
         };
-        if hover != m.hover {
-            m.hover = hover;
+        if hover != current {
+            if let Some(m) = self.menu.as_mut() {
+                m.hover = hover;
+            }
             self.redraw_menu();
         }
     }

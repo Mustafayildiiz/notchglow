@@ -3,8 +3,10 @@
 //! `149:27348`). Saf kod: test edilir.
 //!
 //! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı,
-//! Odak modu ve güncelleme özellikleri yazılınca [`ITEMS`]'a eklenir.
+//! Odak modu ve güncelleme özellikleri yazılınca [`MAIN`]'e eklenir. Tema sayfası taslak
+//! `286:31126`.
 
+use ng_core::config::{ThemeChoice, ToneChoice};
 use ng_platform::geom::RectPx;
 use ng_render::{Align, Icon, Painter, Radii, RectDip, ShapeDip, TextStyle};
 use ng_theme::{Color, Look, tokens};
@@ -21,80 +23,136 @@ const HEADER: f32 = 48.0;
 const ROW: f32 = 34.0;
 const ROW_PAD: f32 = 10.0;
 const LOGO: f32 = 28.0;
+/// "Tema" satırında yazıya ayrılan genişlik; kalanı sağa yaslı değerindir. Figma kutusu değerin
+/// ölçülen genişliğidir (64); DirectWrite ölçüsü biraz büyük olabildiği için sabitlenmez.
+const VALUE_LABEL: f32 = 56.0;
 const ICON: f32 = 16.0;
 /// Menü ile simge noktası arası.
 const OFFSET: f32 = 8.0;
+
+pub(crate) const THEMES: [ThemeChoice; 5] = [
+    ThemeChoice::LiquidGlass,
+    ThemeChoice::MaterialYou,
+    ThemeChoice::BuzluCam,
+    ThemeChoice::Duz,
+    ThemeChoice::YuksekKontrast,
+];
+pub(crate) const TONES: [ToneChoice; 2] = [ToneChoice::Koyu, ToneChoice::Acik];
+
+/// Menünün sayfaları. Tema sayfası aynı pencerede açılır; yana açılan alt menü yoktur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Page {
+    #[default]
+    Main,
+    Theme,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Item {
     /// Notch'u gizle ya da göster.
     Toggle,
+    /// Tema sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
+    Themes,
     Exit,
+    /// Tema sayfasından ana sayfaya.
+    Back,
+    Theme(ThemeChoice),
+    Tone(ToneChoice),
 }
 
+#[derive(Clone, Copy)]
 enum Part {
+    /// 48'lik logo başlığı (yalnızca ana sayfa).
+    Header,
     Divider,
     Item(Item),
 }
 
-const PARTS: [Part; 4] = [
+const MAIN: &[Part] = &[
+    Part::Header,
     Part::Divider,
     Part::Item(Item::Toggle),
+    Part::Item(Item::Themes),
     Part::Divider,
     Part::Item(Item::Exit),
 ];
-/// Klavyeyle gezme sırası.
-pub(crate) const ITEMS: [Item; 2] = [Item::Toggle, Item::Exit];
 
-fn parts() -> impl Iterator<Item = (&'static Part, RectDip)> {
-    let mut y = INSET + HEADER + GAP;
-    PARTS.iter().map(move |p| {
+const THEME: &[Part] = &[
+    Part::Item(Item::Back),
+    Part::Divider,
+    Part::Item(Item::Theme(THEMES[0])),
+    Part::Item(Item::Theme(THEMES[1])),
+    Part::Item(Item::Theme(THEMES[2])),
+    Part::Item(Item::Theme(THEMES[3])),
+    Part::Item(Item::Theme(THEMES[4])),
+    Part::Divider,
+    Part::Item(Item::Tone(TONES[0])),
+    Part::Item(Item::Tone(TONES[1])),
+];
+
+fn parts(page: Page) -> impl Iterator<Item = (Part, RectDip)> {
+    let list = match page {
+        Page::Main => MAIN,
+        Page::Theme => THEME,
+    };
+    let mut y = INSET;
+    list.iter().map(move |p| {
         let h = match p {
+            Part::Header => HEADER,
             Part::Divider => tokens::stroke::HAIRLINE,
             Part::Item(_) => ROW,
         };
         let r = RectDip::new(INSET, y, WIDTH - 2.0 * INSET, h);
         y += h + GAP;
-        (p, r)
+        (*p, r)
     })
 }
 
-pub(crate) fn height() -> f32 {
-    parts().last().map_or(0.0, |(_, r)| r.bottom()) + INSET
-}
-
-pub(crate) fn hit(x: f32, y: f32) -> Option<Item> {
-    parts().find_map(|(p, r)| match p {
-        Part::Item(i) if x >= r.x && x < r.right() && y >= r.y && y < r.bottom() => Some(*i),
+/// Sayfanın maddeleri, klavyeyle gezme sırasıyla.
+fn items(page: Page) -> impl Iterator<Item = (Item, RectDip)> {
+    parts(page).filter_map(|(p, r)| match p {
+        Part::Item(i) => Some((i, r)),
         _ => None,
     })
 }
 
+pub(crate) fn height(page: Page) -> f32 {
+    parts(page).last().map_or(0.0, |(_, r)| r.bottom()) + INSET
+}
+
+pub(crate) fn hit(page: Page, x: f32, y: f32) -> Option<Item> {
+    items(page)
+        .find(|(_, r)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        .map(|(i, _)| i)
+}
+
 /// Klavyeyle komşu madde; uçta başa döner.
-pub(crate) fn next(from: Option<Item>, forward: bool) -> Item {
-    let n = ITEMS.len();
-    let i = from.and_then(|f| ITEMS.iter().position(|i| *i == f));
-    ITEMS[match (i, forward) {
+pub(crate) fn next(page: Page, from: Option<Item>, forward: bool) -> Option<Item> {
+    let all: Vec<Item> = items(page).map(|(i, _)| i).collect();
+    let n = all.len();
+    let i = from.and_then(|f| all.iter().position(|i| *i == f));
+    let at = match (i, forward) {
         (Some(i), true) => (i + 1) % n,
         (Some(i), false) => (i + n - 1) % n,
         (None, true) => 0,
-        (None, false) => n - 1,
-    }]
+        (None, false) => n.checked_sub(1)?,
+    };
+    all.get(at).copied()
 }
 
-pub(crate) fn shape(look: Look) -> ShapeDip {
+pub(crate) fn shape(page: Page, look: Look) -> ShapeDip {
     let r = tokens::radius::CARD.at(look);
     ShapeDip {
-        rect: RectDip::new(0.0, 0.0, WIDTH, height()),
+        rect: RectDip::new(0.0, 0.0, WIDTH, height(page)),
         radii: Radii::new(r, r),
     }
 }
 
 /// Menünün yeri (piksel): simgenin üstünde ortalı; görev çubuğu hangi kenarda olursa olsun
 /// çalışma alanından taşmaz. Üstte yer yoksa altta açılır.
-pub(crate) fn place((x, y): (i32, i32), work: RectPx, scale: f32) -> RectPx {
+pub(crate) fn place(page: Page, (x, y): (i32, i32), work: RectPx, scale: f32) -> RectPx {
     let px = |d: f32| (d * scale).round() as i32;
-    let (w, h, gap) = (px(WIDTH), px(height()), px(OFFSET));
+    let (w, h, gap) = (px(WIDTH), px(height(page)), px(OFFSET));
     let left = (x - w / 2).min(work.right - gap - w).max(work.left + gap);
     let above = y.min(work.bottom) - gap - h;
     let top = if above >= work.top + gap {
@@ -107,7 +165,11 @@ pub(crate) fn place((x, y): (i32, i32), work: RectPx, scale: f32) -> RectPx {
 }
 
 pub(crate) struct MenuCtx<'a> {
+    pub page: Page,
     pub look: Look,
+    /// Seçili tema ve ton (işaretler ve ana sayfadaki değer).
+    pub theme: ThemeChoice,
+    pub tone: ToneChoice,
     pub body: Body,
     /// Notch kullanıcı tarafından gizli: madde "göster" olur.
     pub dismissed: bool,
@@ -116,100 +178,136 @@ pub(crate) struct MenuCtx<'a> {
 }
 
 pub(crate) fn paint(p: &mut Painter<'_>, c: &MenuCtx<'_>) {
-    let s = shape(c.look);
-    let primary = tokens::color::TEXT_PRIMARY.at(c.look);
+    let s = shape(c.page, c.look);
     c.body.paint(p, s);
     p.stroke_shape(
         s,
         tokens::color::STROKE.at(c.look),
         tokens::stroke::HAIRLINE,
     );
+    for (part, b) in parts(c.page) {
+        match part {
+            Part::Header => paint_header(p, c, b),
+            Part::Divider => p.fill_shape(
+                ShapeDip {
+                    rect: b,
+                    radii: Radii::default(),
+                },
+                tokens::color::DIVIDER.at(c.look),
+            ),
+            Part::Item(i) => paint_row(p, c, i, b),
+        }
+    }
+}
 
-    let x = INSET + ROW_PAD;
+fn text(p: &mut Painter<'_>, s: &str, at: RectDip, size: f32, weight: u16, color: Color) {
+    p.text(
+        s,
+        at,
+        TextStyle {
+            size,
+            weight,
+            color,
+            align: Align::Start,
+        },
+    );
+}
+
+fn paint_header(p: &mut Painter<'_>, c: &MenuCtx<'_>, b: RectDip) {
+    let x = b.x + ROW_PAD;
     firefly::paint_logo(
         p,
         c.look,
-        RectDip::new(x, INSET + (HEADER - LOGO) / 2.0, LOGO, LOGO),
+        RectDip::new(x, b.y + (b.h - LOGO) / 2.0, LOGO, LOGO),
     );
     let tx = x + LOGO + ROW_PAD;
-    let tw = WIDTH - INSET - ROW_PAD - tx;
-    let mut line = |text: &str, y: f32, h: f32, size: f32, weight: u16, color: Color| {
-        p.text(
-            text,
-            RectDip::new(tx, INSET + y, tw, h),
-            TextStyle {
-                size,
-                weight,
-                color,
-                align: Align::Start,
-            },
-        );
-    };
-    line(
+    let tw = b.right() - ROW_PAD - tx;
+    text(
+        p,
         &c.texts.app_name,
-        8.0,
-        18.0,
+        RectDip::new(tx, b.y + 8.0, tw, 18.0),
         tokens::r#type::TYPE_13,
         600,
-        primary,
+        tokens::color::TEXT_PRIMARY.at(c.look),
     );
-    line(
+    text(
+        p,
         &c.texts.tray_status,
-        26.0,
-        14.0,
+        RectDip::new(tx, b.y + 26.0, tw, 14.0),
         tokens::r#type::TYPE_11,
         500,
         tokens::color::TEXT_SECONDARY.at(c.look),
     );
+}
 
-    let r = tokens::radius::CONTROL.at(c.look);
-    for (part, b) in parts() {
-        let item = match part {
-            Part::Divider => {
-                p.fill_shape(
-                    ShapeDip {
-                        rect: b,
-                        radii: Radii::default(),
-                    },
-                    tokens::color::DIVIDER.at(c.look),
-                );
-                continue;
-            }
-            Part::Item(i) => *i,
-        };
-        if c.hover == Some(item) {
-            // Üstüne gelme bu menüde çizili değil: hızlı düğmenin kuralı (birincil %6).
-            p.fill_shape(
-                ShapeDip {
-                    rect: b,
-                    radii: Radii::new(r, r).clamp_to(&b),
-                },
-                Color { a: 0.06, ..primary },
-            );
-        }
-        let (icon, text) = match item {
-            Item::Toggle if c.dismissed => (Icon::Goz, &c.texts.tray_show),
-            Item::Toggle => (Icon::GozKapali, &c.texts.tray_hide),
-            Item::Exit => (Icon::Guc, &c.texts.tray_exit),
-        };
-        let ix = b.x + ROW_PAD;
-        p.icon(
-            icon,
-            RectDip::new(ix, b.y + (b.h - ICON) / 2.0, ICON, ICON),
-            primary,
-        );
-        let tx = ix + ICON + ROW_PAD;
-        p.text(
-            text,
-            RectDip::new(tx, b.y + 8.0, b.right() - ROW_PAD - tx, 18.0),
-            TextStyle {
-                size: tokens::r#type::TYPE_13,
-                weight: 400,
-                color: primary,
-                align: Align::Start,
+fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
+    let primary = tokens::color::TEXT_PRIMARY.at(c.look);
+    if c.hover == Some(item) {
+        // Üstüne gelme bu menüde çizili değil: hızlı düğmenin kuralı (birincil %6).
+        let r = tokens::radius::CONTROL.at(c.look);
+        p.fill_shape(
+            ShapeDip {
+                rect: b,
+                radii: Radii::new(r, r).clamp_to(&b),
             },
+            Color { a: 0.06, ..primary },
         );
     }
+    let theme_name = |t: ThemeChoice| &c.texts.themes[t as usize];
+    // İkonu olmayan satırlar (seçili olmayan tema ve ton) da metni aynı hizada başlatır.
+    let (icon, label, weight) = match item {
+        Item::Toggle if c.dismissed => (Some(Icon::Goz), &c.texts.tray_show, 400),
+        Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
+        Item::Themes => (Some(Icon::Palet), &c.texts.tray_theme, 400),
+        Item::Exit => (Some(Icon::Guc), &c.texts.tray_exit, 400),
+        Item::Back => (Some(Icon::Sol), &c.texts.tray_theme, 600),
+        Item::Theme(t) => ((t == c.theme).then_some(Icon::Onay), theme_name(t), 400),
+        Item::Tone(t) => (
+            (t == c.tone).then_some(Icon::Onay),
+            &c.texts.tones[t as usize],
+            400,
+        ),
+    };
+    let icon_at = |x: f32| RectDip::new(x, b.y + (b.h - ICON) / 2.0, ICON, ICON);
+    let ix = b.x + ROW_PAD;
+    if let Some(icon) = icon {
+        p.icon(icon, icon_at(ix), primary);
+    }
+    let tx = ix + ICON + ROW_PAD;
+    let mut end = b.right() - ROW_PAD;
+    if item == Item::Themes {
+        // Sağda seçili temanın adı ve ileri oku.
+        end -= ICON;
+        p.icon(
+            Icon::Sag,
+            icon_at(end),
+            Color {
+                a: primary.a * 0.6,
+                ..primary
+            },
+        );
+        end -= ROW_PAD;
+        let left = tx + VALUE_LABEL;
+        p.text(
+            theme_name(c.theme),
+            RectDip::new(left, b.y + 10.0, end - left, 14.0),
+            TextStyle {
+                size: tokens::r#type::TYPE_11,
+                weight: 500,
+                color: tokens::color::TEXT_SECONDARY.at(c.look),
+                align: Align::End,
+            },
+        );
+        end = left;
+    }
+    text(
+        p,
+        label,
+        RectDip::new(tx, b.y + 8.0, end - tx, 18.0),
+        tokens::r#type::TYPE_13,
+        weight,
+        primary,
+    );
 }
 
 #[cfg(test)]
@@ -218,23 +316,52 @@ mod tests {
 
     #[test]
     fn layout_follows_figma() {
-        let r: Vec<_> = parts().map(|(_, r)| (r.y, r.h)).collect();
-        // Figma: başlık 7–55, ayırıcı 57, ilk satır 60.
-        assert_eq!(r, [(57.0, 1.0), (60.0, 34.0), (96.0, 1.0), (99.0, 34.0)]);
-        assert_eq!(height(), 140.0);
+        let ys = |page| items(page).map(|(_, r)| r.y).collect::<Vec<_>>();
+        // Figma `286:31234`: başlık 7–55, satırlar 60, 96, 135.
+        assert_eq!(ys(Page::Main), [60.0, 96.0, 135.0]);
+        assert_eq!(height(Page::Main), 176.0);
+        // Figma `286:31449`: geri 7, temalar 46..190, tonlar 229 ve 265.
+        assert_eq!(
+            ys(Page::Theme),
+            [7.0, 46.0, 82.0, 118.0, 154.0, 190.0, 229.0, 265.0]
+        );
+        assert_eq!(height(Page::Theme), 306.0);
+    }
+
+    #[test]
+    fn names_follow_declaration_order() {
+        for (i, t) in THEMES.into_iter().enumerate() {
+            assert_eq!(t as usize, i);
+        }
+        for (i, t) in TONES.into_iter().enumerate() {
+            assert_eq!(t as usize, i);
+        }
     }
 
     #[test]
     fn hits_and_keyboard() {
-        assert_eq!(hit(100.0, 70.0), Some(Item::Toggle));
-        assert_eq!(hit(100.0, 110.0), Some(Item::Exit));
-        for (x, y) in [(100.0, 30.0), (100.0, 96.0), (3.0, 70.0), (100.0, 139.0)] {
-            assert_eq!(hit(x, y), None);
+        let main = |y| hit(Page::Main, 100.0, y);
+        assert_eq!(main(70.0), Some(Item::Toggle));
+        assert_eq!(main(110.0), Some(Item::Themes));
+        assert_eq!(main(150.0), Some(Item::Exit));
+        for (x, y) in [(100.0, 30.0), (100.0, 132.0), (3.0, 70.0), (100.0, 175.0)] {
+            assert_eq!(hit(Page::Main, x, y), None);
         }
-        assert_eq!(next(None, true), Item::Toggle);
-        assert_eq!(next(None, false), Item::Exit);
-        assert_eq!(next(Some(Item::Exit), true), Item::Toggle);
-        assert_eq!(next(Some(Item::Toggle), false), Item::Exit);
+        assert_eq!(hit(Page::Theme, 100.0, 20.0), Some(Item::Back));
+        assert_eq!(
+            hit(Page::Theme, 100.0, 270.0),
+            Some(Item::Tone(ToneChoice::Acik))
+        );
+        let step = |from, forward| next(Page::Main, from, forward);
+        assert_eq!(step(None, true), Some(Item::Toggle));
+        assert_eq!(step(None, false), Some(Item::Exit));
+        assert_eq!(step(Some(Item::Exit), true), Some(Item::Toggle));
+        assert_eq!(step(Some(Item::Toggle), false), Some(Item::Exit));
+        assert_eq!(next(Page::Theme, None, true), Some(Item::Back));
+        assert_eq!(
+            next(Page::Theme, Some(Item::Back), false),
+            Some(Item::Tone(ToneChoice::Acik))
+        );
     }
 
     #[test]
@@ -248,8 +375,11 @@ mod tests {
             (RectPx::new(0, 0, 1860, 1080), (1890, 1000)),
             (screen, (1919, 1079)),
         ] {
-            for s in [1.0, 1.5, 2.0] {
-                let r = place(at, work, s);
+            for (s, page) in [1.0, 1.5, 2.0]
+                .into_iter()
+                .flat_map(|s| [(s, Page::Main), (s, Page::Theme)])
+            {
+                let r = place(page, at, work, s);
                 assert!(
                     r.left >= work.left
                         && r.right <= work.right
@@ -260,11 +390,11 @@ mod tests {
             }
         }
         // Altta: menü çubuğun 8 üstünde ve simgeye ortalı.
-        let r = place((1700, 1056), RectPx::new(0, 0, 1920, 1032), 1.0);
+        let r = place(Page::Main, (1700, 1056), RectPx::new(0, 0, 1920, 1032), 1.0);
         assert_eq!((r.left, r.bottom), (1570, 1024));
         // Üstte: çubuğun 8 altında.
         assert_eq!(
-            place((1700, 24), RectPx::new(0, 48, 1920, 1080), 1.0).top,
+            place(Page::Main, (1700, 24), RectPx::new(0, 48, 1920, 1080), 1.0).top,
             56
         );
     }

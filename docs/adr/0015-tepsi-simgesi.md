@@ -30,7 +30,14 @@ NotchGlow'un penceresi ve görev çubuğu düğmesi yok; kapatmak için Görev Y
 - Saklanmaz: uygulama yeniden başlayınca notch görünür.
 - Süzülen söz penceresi etkilenmez.
 
+**Tema seçimi (ek, 2026-12-04, kullanıcı isteği):**
+- Menüde "Tema" satırı aynı pencerede ikinci sayfayı açar: beş tema ve koyu/açık. Yana açılan alt menü yoktur; satır, ayarlar penceresine giden tek giriş noktası olarak sonra değiştirilebilir.
+- Seçim hemen uygulanır: görünümler ve açıksa süzülen söz penceresi yeniden kurulur, menü yeni temayla açık kalır. Sayfa ya da tema değişince menü penceresi yeniden kurulur; yenisi öne geldikten sonra eskisi bırakılır. Her menü penceresinin ayrı kimliği vardır, eskisinden gelen iletiler yok sayılır.
+- Esc ve sol ok tema sayfasından ana sayfaya döner.
+- Yazan taraf uygulamadır (`Event::LookChanged`, `config::save_look`). Dosya yazımdan hemen önce yeniden okunur; daha yeni sürümün dosyası yazılmaz. Dosya baştan üretildiği için elle eklenen yorumlar kaybolur.
+
 ## Sonuçlar
+- Ayarlar penceresi (Faz 2) gelince tema ve tonun asıl yeri orası olur; "Sistemi takip et" tonu da oraya aittir.
 - Figma'daki Ayarlar, NotchGlow taskbar'ını aç, Odak modu ve Güncellemeleri denetle maddeleri özellikleri yazılınca `menu.rs` listesine eklenir.
 - NotchGlow taskbar'ı (Faz 5) gelince simge yalnızca o kapalıyken gösterilecek.
 - Menü ekran okuyucuya kendini tanıtmaz; arayüzün geri kalanı gibi erişilebilirlik işinde ele alınacak.
