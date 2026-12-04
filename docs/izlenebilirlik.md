@@ -119,7 +119,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-07 | D | 6 | planlandı |  |
 | V-08 | Z | 2 | planlandı |  |
 | S-08 | O | 2 | planlandı |  |
-| S-09 | O | 1 | yapılıyor | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. Yerel sınama sunucusuyla uçtan uca denendi. İmza anahtarı üretildi (2026-12-04). Kalan: ilk imzalı sürüm, bildirimin gerçek fareyle denenmesi; beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
+| S-09 | O | 1 | yapılıyor | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
 | T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
