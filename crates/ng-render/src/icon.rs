@@ -79,6 +79,9 @@ icons! {
     Yenile => "yenile",
     Ses => "ses",
     SesKapali => "ses-kapali",
+    Goz => "goz",
+    GozKapali => "goz-kapali",
+    Guc => "guc",
 }
 
 /// Yüzey başına SVG belgesi önbelleği. `ID2D1DeviceContext5` yoksa (Windows 10 1703
@@ -163,7 +166,7 @@ mod tests {
                 assert!(!s.contains(bad), "{} içinde {bad}", i.figma_name());
             }
         }
-        assert_eq!(Icon::ALL.len(), 25);
+        assert_eq!(Icon::ALL.len(), 28);
     }
 
     #[test]

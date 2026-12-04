@@ -38,9 +38,11 @@ use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
+mod menu_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
+use menu_rt::{MENU_ID, MenuView};
 use volume_rt::{Owner, VOLUME_ID, VolumeBar};
 
 /// Working set kırpma gecikmesi (ADR 0004).
@@ -158,6 +160,8 @@ pub struct DevOptions {
     pub float: bool,
     /// Ses çubuğu açık başlasın (açık panelin ya da süzülen pencerenin altında).
     pub volume: bool,
+    /// Tepsi menüsü bu ekran noktasında açık başlasın; odak kaybında kapanmaz.
+    pub tray_menu: Option<(i32, i32)>,
 }
 
 pub struct Notch {
@@ -195,6 +199,9 @@ pub struct Notch {
     fullscreen_hint: FullscreenHint,
     /// Aktif monitör modunda notch'un bulunduğu monitör.
     active: Option<RectPx>,
+    /// Kullanıcı notch'u tepsi simgesinden gizledi (T-24). Saklanmaz: yeniden başlatınca
+    /// görünür.
+    dismissed: bool,
     next_view_id: u32,
     dev: DevOptions,
     /// Oynatıcının son bilinen ses düzeyi (M-02).
@@ -209,6 +216,7 @@ pub struct Notch {
     state_path: Option<std::path::PathBuf>,
     // Bırakma sırası: süzülen pencere ve görünümler (pencereler, yüzeyler, cam) → GPU →
     // kompozitör.
+    menu: Option<MenuView>,
     bar: Option<VolumeBar>,
     float: Option<FloatView>,
     views: Vec<View>,
@@ -279,6 +287,7 @@ impl Notch {
             last_opened: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
+            dismissed: false,
             next_view_id: 0,
             dev,
             volume: None,
@@ -290,6 +299,7 @@ impl Notch {
                 .map(|p| ng_core::state::load(&p))
                 .unwrap_or_default(),
             state_path: ng_core::state::path().filter(|_| !dev.float),
+            menu: None,
             bar: None,
             float: None,
             views: Vec::new(),
@@ -321,6 +331,9 @@ impl Notch {
                 n.open_volume(Owner::Float);
             }
         }
+        if let Some((x, y)) = dev.tray_menu {
+            n.open_menu(x, y);
+        }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
         }
@@ -344,6 +357,7 @@ impl Notch {
                 self.timers.stop(t.id(slot));
             }
         }
+        self.close_menu();
         self.drop_volume();
         self.bar_hover = None;
         self.views.clear();
@@ -1001,6 +1015,7 @@ impl Notch {
             peeking: v.peeking,
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
             engaged: v.machine.engaged() || v.animating,
+            dismissed: self.dismissed,
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
@@ -1019,6 +1034,8 @@ impl Notch {
                         "notch",
                         if env.fullscreen {
                             "hidden_fullscreen"
+                        } else if env.dismissed {
+                            "hidden_by_user"
                         } else {
                             "hidden_covered"
                         },
@@ -1087,6 +1104,10 @@ impl Notch {
         let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut rebuild = false;
         for (id, src, m) in msgs {
+            if id == MENU_ID && src == Src::Menu {
+                self.menu_msg(m);
+                continue;
+            }
             if id == VOLUME_ID && src == Src::Volume {
                 self.volume_msg(m);
                 continue;
@@ -1276,6 +1297,7 @@ impl Notch {
             return;
         }
         logging::info("notch", "hotkey_pressed");
+        self.dismissed = false;
         let fg = shell::foreground().map(|f| f.rect);
         let i = fg
             .and_then(|r| {
@@ -1469,6 +1491,7 @@ impl Notch {
             v.gfx = None;
         }
         self.drop_float_gfx();
+        self.close_menu();
         self.drop_volume();
         self.gpu = None;
         let gpu = Gpu::new()?;

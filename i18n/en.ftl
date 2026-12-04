@@ -27,3 +27,8 @@ lyrics-error-body-manual = Music keeps playing.
 lyrics-retry = Try again
 lyrics-window-idle-title = Nothing is playing
 lyrics-window-idle-body = Lyrics appear here when music starts
+# Tray icon menu (T-24)
+tray-status = Version { $version } · running
+tray-hide = Hide notch
+tray-show = Show notch
+tray-exit = Exit

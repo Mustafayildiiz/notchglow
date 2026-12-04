@@ -15,6 +15,7 @@
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
 //! - [`window`]: topmost, etkinleşmeyen yüzen pencere (N-01, N-08)
 //! - [`hotkey`]: global kısayol (N-04)
+//! - [`tray`]: Windows bildirim alanı simgesi (T-24, ADR 0015)
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
 pub mod app_icon;
@@ -31,6 +32,7 @@ pub mod monitor;
 pub mod process;
 pub mod shell;
 pub mod single_instance;
+pub mod tray;
 pub mod window;
 
 mod wide;

@@ -12,8 +12,10 @@
 //! üzerinden yapılır.
 #![forbid(unsafe_code)]
 
+mod firefly;
 pub mod float;
 pub mod layout;
+mod menu;
 mod paint;
 pub mod panel;
 pub mod placement;
@@ -25,5 +27,6 @@ mod view;
 pub mod visibility;
 mod volume;
 
+pub use firefly::tray_image;
 pub use paint::Texts;
 pub use runtime::{DevOptions, Notch};

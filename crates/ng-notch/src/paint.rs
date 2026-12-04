@@ -45,6 +45,12 @@ pub struct Texts {
     /// Süzülen pencerede çalan yokken (M-07).
     pub float_idle_title: String,
     pub float_idle_body: String,
+    /// Tepsi menüsü (T-24).
+    pub app_name: String,
+    pub tray_status: String,
+    pub tray_hide: String,
+    pub tray_show: String,
+    pub tray_exit: String,
 }
 
 impl Texts {
@@ -54,6 +60,7 @@ impl Texts {
         let mut args = ng_core::i18n::FluentArgs::new();
         args.set("secs", MARK);
         args.set("value", MARK);
+        args.set("version", env!("CARGO_PKG_VERSION"));
         let split = |key: &str| {
             let t = i.t_args(key, Some(&args));
             match t.split_once(&MARK.to_string()) {
@@ -75,6 +82,11 @@ impl Texts {
             lyrics_retry: i.t("lyrics-retry"),
             float_idle_title: i.t("lyrics-window-idle-title"),
             float_idle_body: i.t("lyrics-window-idle-body"),
+            app_name: i.t("app-name"),
+            tray_status: i.t_args("tray-status", Some(&args)),
+            tray_hide: i.t("tray-hide"),
+            tray_show: i.t("tray-show"),
+            tray_exit: i.t("tray-exit"),
             empty_title: i.t("media-empty-title"),
             empty_body: i.t("media-empty-body"),
             active: i.t("media-session-active"),

@@ -98,6 +98,15 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - Gövde medya çalarken `color/album-tint`; satırlar (etkin büyük ve kalın), "Sözler: LRCLIB" ilerlemenin üstünde ortalı, ilerleme ve süreler, ortada önceki / oynat-duraklat / sonraki.
 - Durumlar: söz bulunamadı (başlık + kaynak yazısı, kontroller duruyor); çalan yok (şarkı bilgisi, ilerleme ve kontroller gizli, gövde temanın yüzey rengi, ortada "Şu an çalan bir şey yok").
 
+### Tepsi simgesi ve menüsü (T-24, 2026-12-04)
+
+- Figma: menü v2 sayfasında `250:132408`, 5 tema × 2 ton `149:27815`; simge `149:27230` (koyu görev çubuğu) ve `149:27289` (açık).
+- **Simge:** tek renk piksel ateş böceği; koyu görev çubuğunda beyaz, açıkta #1A1A1A, kanatlar %50.
+- **Sol tık:** notch görünüyorsa gizler, görünmüyorsa gösterir. **Sağ tık:** menü.
+- **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
+  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
+  - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
