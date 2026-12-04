@@ -120,7 +120,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-08 | Z | 2 | planlandı |  |
 | S-08 | O | 2 | planlandı |  |
 | S-09 | O | 1 | planlandı |  |
-| T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol tık göster/gizle; menüde gizle/göster, tema ve ton seçimi (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
+| T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol tık göster/gizle (gizliyken simgenin ışığı söner); menüde gizle/göster, tema ve ton seçimi (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |

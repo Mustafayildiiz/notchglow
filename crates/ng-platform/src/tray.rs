@@ -179,14 +179,16 @@ pub fn taskbar_is_light() -> bool {
     r.is_err() || v != 0
 }
 
-/// Simgeyi çizen işlev: kenar (piksel) ve görev çubuğu açık mı → `kenar × kenar` PBGRA.
-pub type TrayImageFn = fn(u32, bool) -> Vec<u8>;
+/// Simgeyi çizen işlev: kenar (piksel), görev çubuğu açık mı, notch gizli mi →
+/// `kenar × kenar` PBGRA.
+pub type TrayImageFn = fn(u32, bool, bool) -> Vec<u8>;
 
 /// Bildirim alanı simgesi. Bırakılınca kaldırılır. Yalnızca UI iş parçacığında kullanılır.
 pub struct TrayIcon {
     hwnd: HWND,
     tip: Vec<u16>,
     image: TrayImageFn,
+    hidden: bool,
     icon: Option<HICON>,
 }
 
@@ -201,6 +203,7 @@ impl TrayIcon {
             hwnd: HWND(lp.raw_hwnd() as *mut _),
             tip: wide(tip),
             image,
+            hidden: false,
             icon: None,
         };
         t.refresh();
@@ -229,7 +232,8 @@ impl TrayIcon {
         // SAFETY: Yalnızca tamsayı parametreli sorgu.
         let side = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) }.clamp(16, 128) as u32;
         let old = self.icon;
-        self.icon = make_icon(side, &(self.image)(side, taskbar_is_light()));
+        let pixels = (self.image)(side, taskbar_is_light(), self.hidden);
+        self.icon = make_icon(side, &pixels);
         let mut d = self.data();
         // SAFETY: Yapı yerel ve boyutu doğru; simge çağrı boyunca geçerli (kabuk kendi
         // kopyasını alır). Eski simge bu nesneye aittir ve artık kullanılmaz.
@@ -244,6 +248,17 @@ impl TrayIcon {
                 let _ = DestroyIcon(i);
             }
         }
+    }
+
+    /// Notch'un gizli olup olmadığını simgeye yansıtır. Yalnızca değişince yeniden çizer ve
+    /// `true` döner.
+    pub fn set_hidden(&mut self, hidden: bool) -> bool {
+        let changed = self.hidden != hidden;
+        if changed {
+            self.hidden = hidden;
+            self.refresh();
+        }
+        changed
     }
 
     /// Notch durduysa kendi menümüz çizilemez: sağ tık bundan sonra tek maddeli Windows

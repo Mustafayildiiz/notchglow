@@ -197,6 +197,18 @@ fn main() {
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        // Gizleme menüden, simgeden ya da kısayoldan değişir; hepsinden sonra bakılır.
+        let hidden = notch.as_ref().is_some_and(Notch::is_dismissed);
+        if tray.set_hidden(hidden) {
+            logging::info(
+                "app",
+                if hidden {
+                    "tray_light_off"
+                } else {
+                    "tray_light_on"
+                },
+            );
+        }
         if quit {
             Control::Quit
         } else {

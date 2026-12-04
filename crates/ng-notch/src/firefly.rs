@@ -28,14 +28,18 @@ const CELLS: [&[u8; GRID]; GRID] = [
 ];
 /// Tepside kanatların opaklığı.
 const WING_ALPHA: f32 = 0.5;
+/// Notch gizliyken kuyruğun opaklığı: ışık sönük (Figma taslağı `288:215061`, A).
+const TAIL_OFF_ALPHA: f32 = 0.25;
 const GLOSS: Color = Color::rgba(1.0, 1.0, 1.0, 0.55);
 
 /// Tepsi simgesi: `side × side` piksel, yukarıdan aşağı PBGRA. Görev çubuğu koyuysa beyaz,
-/// açıksa `#1A1A1A`. Ölçek tam kat değilse (%125, %150) hücreler alan payıyla karışır;
+/// açıksa `#1A1A1A`; `hidden` iken kuyruğun ışığı söner. Ölçek tam kat değilse (%125, %150) hücreler alan payıyla karışır;
 /// en yakın komşu böceği yamuk gösterirdi.
-pub fn tray_image(side: u32, light_taskbar: bool) -> Vec<u8> {
+pub fn tray_image(side: u32, light_taskbar: bool, hidden: bool) -> Vec<u8> {
     let alpha = |x: usize, y: usize| match CELLS[y][x] {
-        b'B' | b'T' => 1.0,
+        b'B' => 1.0,
+        b'T' if hidden => TAIL_OFF_ALPHA,
+        b'T' => 1.0,
         b'W' => WING_ALPHA,
         _ => 0.0,
     };
@@ -122,21 +126,32 @@ mod tests {
 
     #[test]
     fn matches_figma_at_16() {
-        let dark = tray_image(16, false);
+        let dark = tray_image(16, false, false);
         // Figma: 36 dolu, 20 yarı saydam kare.
         assert_eq!((count(&dark, 255), count(&dark, 128)), (36, 20));
         assert_eq!(dark[(3 * 16 + 5) * 4..][..4], [255, 255, 255, 255]);
         assert_eq!(dark[(7 * 16 + 2) * 4..][..4], [128, 128, 128, 128]);
-        let light = tray_image(16, true);
+        let light = tray_image(16, true, false);
         assert_eq!(light[(3 * 16 + 5) * 4..][..4], [26, 26, 26, 255]);
+    }
+
+    #[test]
+    fn hidden_turns_only_the_tail_light_off() {
+        let off = tray_image(16, false, true);
+        // Figma: gövde 26, kanat 20, sönük kuyruk 10 kare.
+        assert_eq!(
+            (count(&off, 255), count(&off, 128), count(&off, 64)),
+            (26, 20, 10)
+        );
+        assert_eq!(off[(10 * 16 + 6) * 4..][..4], [64, 64, 64, 64]);
     }
 
     #[test]
     fn every_scale_is_symmetric_and_keeps_coverage() {
         let sum = |p: &[u8]| p.chunks_exact(4).map(|c| f64::from(c[3])).sum::<f64>();
-        let base = sum(&tray_image(16, false)) / 256.0;
+        let base = sum(&tray_image(16, false, false)) / 256.0;
         for side in [16u32, 20, 24, 28, 32, 40, 48] {
-            let p = tray_image(side, false);
+            let p = tray_image(side, false, false);
             assert_eq!(p.len(), (side * side * 4) as usize);
             let a = |x: u32, y: u32| p[((y * side + x) * 4 + 3) as usize];
             for y in 0..side {

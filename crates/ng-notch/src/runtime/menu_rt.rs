@@ -47,6 +47,11 @@ impl Notch {
         self.set_dismissed(visible);
     }
 
+    /// Kullanıcı notch'u gizledi mi (tepsi simgesi buna göre çizilir).
+    pub fn is_dismissed(&self) -> bool {
+        self.dismissed
+    }
+
     fn set_dismissed(&mut self, on: bool) {
         self.dismissed = on;
         for i in 0..self.views.len() {

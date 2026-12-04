@@ -19,6 +19,8 @@ NotchGlow'un penceresi ve görev çubuğu düğmesi yok; kapatmak için Görev Y
 - Değişim `WM_SETTINGCHANGE` (`ImmersiveColorSet`) ile gelir; polling yok.
 - Simge dosyası yoktur: 16×16 ızgara kodda durur (`firefly.rs`) ve istenen piksele çizilir. Tam kat olmayan ölçeklerde (%125, %150) hücreler alan payıyla karışır, böylece böcek simetrik kalır.
 
+- Kullanıcı notch'u gizleyince kuyruğun ışığı söner (kullanıcı isteği 2026-12-04). Uygulama her sinyalden sonra `Notch::is_dismissed` değerine bakar; simge yalnızca değişince yeniden çizilir.
+
 **Menü (`ng-notch`: `menu.rs`, `menu_rt.rs`):**
 - Notch'la aynı çizim yığını ve gövde kullanılır. Windows menüsü temaları gösteremez.
 - Menü penceresi diğerlerinden farklı olarak etkinleşir. Dışarı tıklama ve klavye (oklar, Home, End, Enter, Esc) ancak böyle gelir.

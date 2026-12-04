@@ -102,6 +102,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - Figma: menü v2 sayfasında `250:132408`, 5 tema × 2 ton `149:27815`; simge `149:27230` (koyu görev çubuğu) ve `149:27289` (açık).
 - **Simge:** tek renk piksel ateş böceği; koyu görev çubuğunda beyaz, açıkta #1A1A1A, kanatlar %50.
+- **Notch gizliyken (kullanıcı seçimi 2026-12-04, Figma `288:215061` A "Işığı sönük"):** kuyruk %25 opaklıkta, gövde ve kanatlar aynı. Yalnızca kullanıcının gizlemesinde; tam ekran gibi kendiliğinden saklanmada simge değişmez.
 - **Sol tık:** notch görünüyorsa gizler, görünmüyorsa gösterir. **Sağ tık:** menü.
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
   - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
