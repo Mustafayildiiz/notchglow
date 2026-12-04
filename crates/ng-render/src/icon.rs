@@ -163,7 +163,7 @@ mod tests {
                 assert!(!s.contains(bad), "{} içinde {bad}", i.figma_name());
             }
         }
-        assert_eq!(Icon::ALL.len(), 23);
+        assert_eq!(Icon::ALL.len(), 25);
     }
 
     #[test]

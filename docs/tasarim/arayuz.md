@@ -28,7 +28,7 @@ Arayüzün görünümü ve davranışı için tek geçerli kaynak bu dosyadır. 
   - 13 ve üstünde harf aralığı −%1.
   - M PLUS Rounded 1c kaldırıldı.
 - **Renk (Liquid Glass Koyu, varsayılan):**
-  - Gövde siyah (%92).
+  - Gövde siyah %70, arkasında gerçek masaüstü bulanıklığı (2026-12-04, kullanıcı: Apple Music'in bulanıklığı gibi; önce %92 idi ve opak görünüyordu).
   - Medya çalarken zemin albüm renginin koyu bir tonu (X-01; parıltının yerini alır, `[media] glow` bunu açıp kapatır).
   - Yazı beyaz: birincil %100, ikincil %60, soluk %35. İz %20.
   - Kenar neredeyse görünmez (%6), metin perdesi yok.
@@ -55,7 +55,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 | Tema | Koyu | Açık |
 |---|---|---|
-| Liquid Glass (varsayılan) | siyah cam %92 | beyaz cam %55 |
+| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %55 |
 | Material You | tonal mor yüzey, mor vurgu | açık tonal yüzey |
 | Buzlu Cam | buzlu gri cam (#1E1E24 %72) + gren | buzlu açık cam |
 | Düz | opak siyah | opak beyaz |
@@ -63,6 +63,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Albüm tonu** (`color/album-tint`): her tema ve tonun kendi değeri var. Kodda albüm renginden hesaplanır: koyu tonda açıklık 0,13, açık tonda 0,93.
   - Bu ton, temanın yüzey rengine `fx/album-tint-strength` oranında karışır: Liquid Glass %85, Material You %55, Buzlu Cam %50, Düz %35, Yüksek Kontrast %0 (ton yok). Böylece temalar müzik çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
+  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %62 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
 
 ## 3. Medya durumları
 
@@ -71,6 +72,21 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
   - Açık medya 400×224: dokuz sekme ikonu (seçili birincil renk, hapsız), kapak 64, başlık ve "sanatçı · oynatıcı", dalga sağda, düz ilerleme ve süreler, oynatıcı seçici (harf kutusu + ok), ortada önceki / oynat-duraklat / sonraki (arka plansız), sağda söz düğmesi.
   - Sözler 400×336: küçük kapak, "Pencereye al", beş satır (etkin kalın), "Sözler: LRCLIB", ilerleme ve kontroller.
 - **v2 ana tasarımdaki açık medya/sözler** (`232:53`, `232:107`; kapak 56, sağda oynatıcı adı, seçicisiz) yalnızca biçim referansıdır; düzen olarak uygulanmadı. Düzen değişikliği istenirse önce Figma 04 güncellenir.
+
+### Sözlerin hareketi (kullanıcı 2026-12-02)
+
+- Satırlar yerinden yenisine kayar (240 ms); notch ve süzülen pencere aynı kuralı kullanır.
+- Fare tekerleği sözlerde gezdirir (bir çentik iki satır). Senkron sözlerde tekerlek durduktan 4 sn sonra çalan satıra dönülür; düz metin kaldığı yerde durur.
+- Gezerken çalan satır nerede görünüyorsa orada vurgulu kalır.
+
+### Medya ses çubuğu (M-02, kullanıcı tasarımı `268:32503`, 2026-12-04)
+
+- Figma: v2 sayfasında "Medya ses çubuğu — v2" bölümü (`273:30685`).
+- **Tutamaç:** açık medya, söz ekranları ve süzülen pencerenin altında ortalı çizgi. 93 genişlik kullanıcının; 11 yükseklik yerine 5 (süzülen pencerede 4), çünkü düz gri taslak kontrollere değiyordu. Soluk yazı renginde, üstüne gelince ya da çubuk açıkken belirgin.
+- **Çubuk:** 360×36, köşe 18, panelin 9 altında ayrı parça; gövdesi panelle aynı. Solda hoparlör (tıklayınca sessiz), ortada ses izi, sağda yüzde. Dar söz penceresinde pencere kadar geniş; ekranın altında yer yoksa üstte.
+- **Açılış:** tutamaca tıkla ya da 0,4 sn bekle; tutamaçtan büyür. **Kapanış:** tekrar tıkla ya da fare çekildikten 1,5 sn sonra. Fare çubuktayken panel açık kalır; panel kapanınca çubuk da kapanır, pencere taşınınca kapanır.
+- **Ayar:** tıkla, sürükle ya da tekerlek (çentik başına %5; tutamacın üstünde de). Yalnızca o oynatıcının sesi değişir (Windows ses karıştırıcısı); tarayıcıda bütün sekmeler birlikte değişir.
+- Oynatıcının ses oturumu yoksa çubuk soluktur ve yüzde yerine "–" yazar.
 
 ### Süzülen söz penceresi (M-07, v2 2026-11-30)
 

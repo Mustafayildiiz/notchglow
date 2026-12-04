@@ -114,3 +114,9 @@
   - uygulama ikonu AUMID başına bir kez;
   - tarayıcı kapağı şarkı adı değişince yenilenir.
 - Notch ikonları görünüm başına bir kez GPU'ya yükler; eşitlik tampon kimliğiyledir. İkon yoksa Figma'daki harf kutusu çizilir.
+
+## Ek 4 (2026-12-04): ses düzeyi
+- `MediaCommand::{ReadVolume, SetVolume(yüzde), SetMuted}`: notch → medya modülü.
+- `Event::Volume { module, volume: Option<Volume> }`: medya modülü → notch. `Present`'in parçası değildir; sürüklerken her adımda bütün görünüm yeniden kurulmasın.
+- Ses, gösterilen SMTC oturumunun uygulamasınındır: `ng_platform::audio` uygulama kimliğini (AUMID) Windows ses oturumunun süreciyle eşler (mağaza uygulamasında paket ailesi, diğerlerinde exe adı). Sistem ses düzeyine dokunulmaz.
+- Yalnızca çubuk açılınca, oynatıcı değişince ve ayardan sonra okunur; dinleme ve polling yok. Çubuk açıkken ses karıştırıcısından yapılan değişiklik görünmez.
