@@ -4,7 +4,7 @@
 //!
 //! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı,
 //! Odak modu ve güncelleme özellikleri yazılınca [`MAIN`]'e eklenir. Görünüm sayfası (tema,
-//! ton, şekil) taslak `291:31209`, B.
+//! ton, şekil) Figma `291:31209`.
 
 use ng_core::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use ng_platform::geom::RectPx;
