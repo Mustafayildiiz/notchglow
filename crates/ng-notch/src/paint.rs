@@ -51,11 +51,13 @@ pub struct Texts {
     pub tray_hide: String,
     pub tray_show: String,
     pub tray_exit: String,
-    pub tray_theme: String,
+    pub tray_appearance: String,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
     pub tones: [String; 2],
+    /// Şekil adları, `ShapeChoice` bildirim sırasıyla.
+    pub shapes: [String; 2],
 }
 
 impl Texts {
@@ -92,7 +94,7 @@ impl Texts {
             tray_hide: i.t("tray-hide"),
             tray_show: i.t("tray-show"),
             tray_exit: i.t("tray-exit"),
-            tray_theme: i.t("tray-theme"),
+            tray_appearance: i.t("tray-appearance"),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -102,6 +104,7 @@ impl Texts {
             ]
             .map(|k| i.t(k)),
             tones: ["tone-dark", "tone-light"].map(|k| i.t(k)),
+            shapes: ["shape-notch", "shape-island"].map(|k| i.t(k)),
             empty_title: i.t("media-empty-title"),
             empty_body: i.t("media-empty-body"),
             active: i.t("media-session-active"),

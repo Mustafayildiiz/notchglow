@@ -14,7 +14,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ng_core::config::{self, LoadOutcome, ThemeChoice, ToneChoice};
+use ng_core::config::{self, LoadOutcome};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{Event, EventBus, ModuleHost, logging};
@@ -45,10 +45,11 @@ fn dev_args() -> (
     }
 }
 
-/// Menüden seçilen temayı yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
-fn save_look(path: Option<&Path>, cfg: &config::Config, theme: ThemeChoice, tone: ToneChoice) {
+/// Menüden seçilen görünümü yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
+fn save_look(path: Option<&Path>, cfg: &config::Config) {
     let Some(path) = path else { return };
-    match config::save_look(path, cfg, theme, tone) {
+    let n = &cfg.notch;
+    match config::save_look(path, cfg, n.theme, n.tone, n.shape) {
         Ok(true) => logging::info("config", "look_saved"),
         Ok(false) => logging::warn("config", "newer_schema_not_written"),
         Err(_) => logging::warn("config", "save_failed"),
@@ -88,6 +89,8 @@ fn main() {
         logging::warn("config", "corrupt_reset_to_defaults");
     }
     let i18n = I18n::new(cfg.general.language);
+    // S-06: ilk pencereden önce; sonradan kurulan pencereler de aynı ayarı alır.
+    ng_platform::window::set_hide_from_capture(cfg.general.hide_from_capture);
 
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
@@ -143,6 +146,9 @@ fn main() {
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);
     }
+    if ng_platform::window::take_hide_from_capture_failure() {
+        logging::warn("capture", "hide_failed");
+    }
     logging::info("app", "started");
     #[cfg(feature = "dev")]
     if fake_media {
@@ -188,14 +194,18 @@ fn main() {
         let mut quit = false;
         bus.drain(|ev| {
             quit |= ev == Event::Shutdown;
-            if let Event::LookChanged { theme, tone } = ev {
+            if let Event::LookChanged { theme, tone, shape } = ev {
                 cfg.notch.theme = theme;
                 cfg.notch.tone = tone;
-                save_look(cfg_path.as_deref(), &cfg, theme, tone);
+                cfg.notch.shape = shape;
+                save_look(cfg_path.as_deref(), &cfg);
             }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        if ng_platform::window::take_hide_from_capture_failure() {
+            logging::warn("capture", "hide_failed");
+        }
         // Gizleme menüden ya da kısayoldan değişir; her sinyalden sonra bakılır.
         let hidden = notch.as_ref().is_some_and(Notch::is_dismissed);
         if tray.set_hidden(hidden) {

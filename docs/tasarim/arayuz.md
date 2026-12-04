@@ -55,7 +55,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 | Tema | Koyu | Açık |
 |---|---|---|
-| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %55 |
+| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %40 |
 | Material You | tonal mor yüzey, mor vurgu | açık tonal yüzey |
 | Buzlu Cam | buzlu gri cam (#1E1E24 %72) + gren | buzlu açık cam |
 | Düz | opak siyah | opak beyaz |
@@ -63,7 +63,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Albüm tonu** (`color/album-tint`): her tema ve tonun kendi değeri var. Kodda albüm renginden hesaplanır: koyu tonda açıklık 0,13, açık tonda 0,93.
   - Bu ton, temanın yüzey rengine `fx/album-tint-strength` oranında karışır: Liquid Glass %85, Material You %55, Buzlu Cam %50, Düz %35, Yüksek Kontrast %0 (ton yok). Böylece temalar müzik çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
-  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %62 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
+  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %45 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
 
 ## 3. Medya durumları
 
@@ -107,8 +107,8 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
   - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
   - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
-- **Tema (kullanıcı onayı 2026-12-04, Figma `286:31126`):** gizle/göster satırının altında "Tema" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
-  - Tema sayfası 260×306: geri satırı ("Tema", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
+- **Görünüm (kullanıcı onayı 2026-12-04, Figma `286:31126` ve `291:31209`):** gizle/göster satırının altında "Görünüm" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
+  - Görünüm sayfası 260×381: geri satırı ("Görünüm", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık", ayırıcı, "Yüzen ada" ve "Notch". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
   - Seçim hemen uygulanır ve kaydedilir; menü açık kalır ve yeni temanın görünümünü alır. 5 tema × 2 ton temanın değişkenlerinden türetildi (taslakta yalnızca Liquid Glass koyu çizili).
 
 ## 4. Kısa genişleme (anlık olay)

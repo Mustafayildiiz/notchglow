@@ -35,9 +35,9 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN) |
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
-| S-06 | O | 1 | planlandı | config: hide_from_capture (varsayılan kapalı) |
+| S-06 | O | 1 | yapılıyor | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5 |
 | V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
-| V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1) |
+| V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1); şekil tepsi menüsünden seçilir ve `config.toml`'a yazılır (ADR 0015), ayarlar penceresi Faz 2 |
 | V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
 | V-05 | Z | 1 | yapılıyor | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
@@ -120,7 +120,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-08 | Z | 2 | planlandı |  |
 | S-08 | O | 2 | planlandı |  |
 | S-09 | O | 1 | planlandı |  |
-| T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema ve ton seçimi (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
+| T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |

@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::mem::size_of;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -28,12 +29,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE,
-    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
-    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
-    WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE,
+    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -44,6 +46,22 @@ use crate::wide::wide;
 /// `WM_MOUSELEAVE` (windows crate'inde `Win32::UI::Controls` altında; özellik eklememek
 /// için sabit).
 const WM_MOUSELEAVE: u32 = 0x02A3;
+
+/// S-06: açıksa bundan sonra oluşturulan her [`PopupWindow`] ekran görüntüsünde, kayıtta ve
+/// paylaşımda görünmez (`WDA_EXCLUDEFROMCAPTURE`). Pencereler sık yeniden kurulduğu için
+/// (tema, monitör, menü) ayar tek tek pencerelere değil oluşturma anına uygulanır.
+static HIDE_FROM_CAPTURE: AtomicBool = AtomicBool::new(false);
+static HIDE_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Ekran yakalamadan gizlemeyi açar ya da kapatır. İlk pencereden önce çağrılır.
+pub fn set_hide_from_capture(on: bool) {
+    HIDE_FROM_CAPTURE.store(on, Ordering::Relaxed);
+}
+
+/// Son sorgudan bu yana bir pencere gizlenemediyse `true` (bir kez).
+pub fn take_hide_from_capture_failure() -> bool {
+    HIDE_FAILED.swap(false, Ordering::Relaxed)
+}
 
 /// Pencere tanıtıcısı. `Send` + `Copy`; yalnızca tanıtıcı değeri taşır.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -322,6 +340,11 @@ impl PopupWindow {
                 Some(hinst.into()),
                 Some(std::ptr::from_ref::<Slot>(&slot).cast()),
             )?;
+            if HIDE_FROM_CAPTURE.load(Ordering::Relaxed)
+                && SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err()
+            {
+                HIDE_FAILED.store(true, Ordering::Relaxed);
+            }
             Ok(Self { hwnd, _slot: slot })
         }
     }
@@ -641,6 +664,35 @@ mod tests {
             radius_bottom: 20,
         }));
         w.reassert_topmost().expect("topmost");
+    }
+
+    /// S-06: her pencere türü yakalamadan gizlenir. İmleç ve ekran kullanılmaz.
+    /// Masaüstü oturumu gerekir: `cargo test -p ng-platform -- --ignored`.
+    #[test]
+    #[ignore = "masaüstü oturumu gerekir"]
+    fn hidden_from_capture_applies_to_every_window_kind() {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowDisplayAffinity;
+        let affinity = |w: &PopupWindow| {
+            let mut v = 0u32;
+            // SAFETY: Pencere bu sürece aittir; çıktı yereldir.
+            unsafe { GetWindowDisplayAffinity(HWND(w.hwnd().raw() as *mut _), &mut v) }
+                .expect("sorgu");
+            v
+        };
+        let r = RectPx::new(-3000, -3000, -2900, -2950);
+        let before = PopupWindow::new("NgCaptureOff", r, |_| {}).expect("pencere");
+        set_hide_from_capture(true);
+        let all = [
+            PopupWindow::new("NgCaptureA", r, |_| {}).expect("pencere"),
+            PopupWindow::new_menu("NgCaptureB", r, |_| {}).expect("pencere"),
+            PopupWindow::new_click_through("NgCaptureC", r).expect("pencere"),
+        ];
+        set_hide_from_capture(false);
+        assert_eq!(affinity(&before), 0);
+        for w in &all {
+            assert_eq!(affinity(w), WDA_EXCLUDEFROMCAPTURE.0);
+        }
+        assert!(!take_hide_from_capture_failure());
     }
 
     /// Göz atma şeridi (N-10, ADR 0011): içeriksiz, yönlendirme yüzeyi olmayan ince pencere

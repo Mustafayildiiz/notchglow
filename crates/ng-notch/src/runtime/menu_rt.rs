@@ -3,11 +3,11 @@
 //!
 //! Menü yalnızca açıkken var olan iki penceredir: etkinleşen menü ve altında tıklamayı
 //! geçiren gölge (ADR 0010). Seçince, Esc'e basınca ya da başka yere tıklayınca kapanır.
-//! Tema sayfası açık kalır: seçim hemen uygulanır ve menü yeni görünümle yeniden kurulur.
+//! Görünüm sayfası açık kalır: seçim hemen uygulanır ve menü yeni görünümle yeniden kurulur.
 
 use std::rc::Rc;
 
-use ng_core::config::{ThemeChoice, ToneChoice};
+use ng_core::config;
 use ng_core::{Event, logging};
 use ng_platform::geom::RectPx;
 use ng_platform::monitor;
@@ -67,10 +67,10 @@ impl Notch {
         self.show_menu(Page::Main, (x, y), None);
     }
 
-    /// Açık menüyü tema sayfasına geçirir (görsel karşılaştırma).
+    /// Açık menüyü görünüm sayfasına geçirir (görsel karşılaştırma).
     pub(super) fn open_theme_page(&mut self) {
         if let Some(anchor) = self.menu.as_ref().map(|m| m.anchor) {
-            self.show_menu(Page::Theme, anchor, None);
+            self.show_menu(Page::Look, anchor, None);
         }
     }
 
@@ -207,12 +207,13 @@ impl Notch {
     fn redraw_menu(&mut self) {
         let body = self.style().body(None);
         let (look, dismissed) = (self.look, self.dismissed);
-        let (theme, tone) = (self.cfg.theme, self.cfg.tone);
+        let (theme, tone, form) = (self.cfg.theme, self.cfg.tone, self.cfg.shape);
         let Some(m) = self.menu.as_mut() else { return };
         let ctx = MenuCtx {
             page: m.page,
             theme,
             tone,
+            shape: form,
             look,
             body,
             dismissed,
@@ -230,7 +231,8 @@ impl Notch {
             return;
         };
         let kept = |i: Item| keyboard.then_some(i);
-        let (theme, tone) = (self.cfg.theme, self.cfg.tone);
+        let now = (self.cfg.theme, self.cfg.tone, self.cfg.shape);
+        let (theme, tone, form) = now;
         match item {
             Item::Toggle => {
                 self.close_menu();
@@ -240,11 +242,18 @@ impl Notch {
                 self.close_menu();
                 let _ = self.events.send(Event::Shutdown);
             }
-            Item::Themes => self.show_menu(Page::Theme, anchor, kept(Item::Theme(theme))),
-            Item::Back => self.show_menu(Page::Main, anchor, kept(Item::Themes)),
-            Item::Theme(t) if t != theme => self.pick_look(page, anchor, t, tone, kept(item)),
-            Item::Tone(t) if t != tone => self.pick_look(page, anchor, theme, t, kept(item)),
-            Item::Theme(_) | Item::Tone(_) => {}
+            Item::Appearance => self.show_menu(Page::Look, anchor, kept(Item::Theme(theme))),
+            Item::Back => self.show_menu(Page::Main, anchor, kept(Item::Appearance)),
+            Item::Theme(t) if t != theme => {
+                self.pick_look(page, anchor, (t, tone, form), kept(item));
+            }
+            Item::Tone(t) if t != tone => {
+                self.pick_look(page, anchor, (theme, t, form), kept(item));
+            }
+            Item::Shape(s) if s != form => {
+                self.pick_look(page, anchor, (theme, tone, s), kept(item));
+            }
+            Item::Theme(_) | Item::Tone(_) | Item::Shape(_) => {}
         }
     }
 
@@ -252,13 +261,12 @@ impl Notch {
         &mut self,
         page: Page,
         anchor: (i32, i32),
-        theme: ThemeChoice,
-        tone: ToneChoice,
+        (theme, tone, form): (config::ThemeChoice, config::ToneChoice, config::ShapeChoice),
         hover: Option<Item>,
     ) {
         // Yeniden kurulum menüyü kapatır; eskisi yenisi gelene kadar ekranda kalır.
         let old = self.menu.take();
-        self.set_look(theme, tone);
+        self.set_look(theme, tone, form);
         self.menu = old;
         self.show_menu(page, anchor, hover);
     }
@@ -290,13 +298,13 @@ impl Notch {
                 return;
             }
             WindowMsg::Key(MenuKey::Right) => {
-                if current == Some(Item::Themes) {
-                    self.menu_pick(Item::Themes, true);
+                if current == Some(Item::Appearance) {
+                    self.menu_pick(Item::Appearance, true);
                 }
                 return;
             }
             WindowMsg::Key(MenuKey::Left) => {
-                if page == Page::Theme {
+                if page == Page::Look {
                     self.menu_pick(Item::Back, true);
                 }
                 return;
@@ -304,7 +312,7 @@ impl Notch {
             // Esc bir sayfa geri gider; ana sayfada menüyü kapatır.
             WindowMsg::Key(MenuKey::Escape) => {
                 return match page {
-                    Page::Theme => self.show_menu(Page::Main, anchor, Some(Item::Themes)),
+                    Page::Look => self.show_menu(Page::Main, anchor, Some(Item::Appearance)),
                     Page::Main => self.close_menu(),
                 };
             }
