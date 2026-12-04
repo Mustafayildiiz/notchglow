@@ -103,11 +103,11 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "ng-anim"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 
 [[package]]
 name = "ng-core"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "fluent-bundle",
  "serde",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "ng-measure"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-core",
  "ng-platform",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "ng-mod-lyrics"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-core",
  "ng-platform",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "ng-mod-media"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-core",
  "ng-platform",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "ng-notch"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-anim",
  "ng-core",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "ng-platform"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-core",
  "windows",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "ng-render"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-anim",
  "ng-core",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "ng-theme"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-anim",
  "ng-tokens",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "ng-tokens"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "notchglow"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-core",
  "ng-mod-lyrics",
@@ -296,7 +296,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spike-01-dcomp"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-anim",
  "windows",
@@ -304,14 +304,14 @@ dependencies = [
 
 [[package]]
 name = "spike-02-blur"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "spike-02b-winrt"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "windows",
  "windows-numerics",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "spike-03-hit"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-anim",
  "windows",
@@ -327,21 +327,21 @@ dependencies = [
 
 [[package]]
 name = "spike-04-taskbar"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "spike-05-notify"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "spike-06-events"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-platform",
  "windows",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "spike-07-smtc"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "ng-platform",
  "windows",

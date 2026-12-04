@@ -19,7 +19,7 @@
   <img alt="Platform: Windows 11" src="https://img.shields.io/badge/platform-Windows%2011-blue">
 </p>
 
-> **Durum:** Geliştirme sürüyor (Faz 1). Notch, tema motoru ve medya kontrolleri çalışıyor; şarkı sözleri ve yeni arayüz bir sonraki birleştirmeyle geliyor. Henüz yayımlanmış bir sürüm yok; ilk sürüm Releases sayfasında yayımlanacak.
+> **Durum:** Geliştirme sürüyor (Faz 1). Notch, tema motoru, medya kontrolleri, şarkı sözleri ve bildirim alanı simgesi çalışıyor; aşağıda anlatılanların geri kalanı yol haritasında. Alfa sürümleri [Releases](https://github.com/Mustafayildiiz/notchglow/releases) sayfasında.
 
 ## Ne yapar?
 
@@ -86,5 +86,5 @@ Arayüz yazı tipi Inter, SIL Open Font License 1.1 ile dağıtılır ([`crates/
 
 **NotchGlow** brings a live notch to the top of your Windows 11 screen and a floating island taskbar to the bottom. It shows media, lyrics, Pomodoro, calendar, a shelf for files and clipboard, system events and agent status, and comes with five themes (Liquid Glass, Material You, Frosted Glass, Flat, High Contrast). It is built in Rust with Direct2D and DirectComposition, uses close to 0% CPU when idle, collects no telemetry and ships as a single portable `.exe`.
 
-The project is in the design phase: requirements and the full UI design are done, implementation has not started yet. Licensed under MIT.
+The project is in early development: the notch, themes, media controls, lyrics and the tray icon work today; the rest is on the roadmap. Alpha builds are on the [Releases](https://github.com/Mustafayildiiz/notchglow/releases) page. Licensed under MIT.
 </details>
