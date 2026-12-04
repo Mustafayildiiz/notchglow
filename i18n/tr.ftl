@@ -27,3 +27,16 @@ lyrics-error-body-manual = Müzik çalmaya devam ediyor.
 lyrics-retry = Tekrar dene
 lyrics-window-idle-title = Şu an çalan bir şey yok
 lyrics-window-idle-body = Müzik başlayınca sözler burada görünür
+# Tepsi simgesi menüsü (T-24; Figma 06 "Tepsi simgesi menüsü")
+tray-status = Sürüm { $version } · çalışıyor
+tray-hide = Notch’u gizle
+tray-show = Notch’u göster
+tray-exit = Çıkış
+tray-theme = Tema
+theme-liquid-glass = Liquid Glass
+theme-material-you = Material You
+theme-frosted-glass = Buzlu Cam
+theme-flat = Düz
+theme-high-contrast = Yüksek Kontrast
+tone-dark = Koyu
+tone-light = Açık

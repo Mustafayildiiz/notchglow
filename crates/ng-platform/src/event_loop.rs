@@ -18,13 +18,14 @@ use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
-    WM_APP, WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WM_APP, WM_ENDSESSION, WM_HOTKEY, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
 use crate::guard::guarded;
 use crate::hotkey::HotkeyHandle;
 use crate::shell::{self, ShellEvents};
+use crate::tray::{self, TrayEvent};
 use crate::wide::wide;
 
 /// Olay yolu uyandırma mesajı.
@@ -33,6 +34,8 @@ pub const WM_APP_EVENT: u32 = WM_APP + 1;
 pub(crate) const WM_APP_SHELL: u32 = WM_APP + 2;
 /// AppBar bildirimi (`ABN_FULLSCREENAPP`).
 pub(crate) const WM_APP_APPBAR: u32 = WM_APP + 3;
+/// Bildirim alanı simgesinin geri çağırması (`tray` modülü).
+pub(crate) const WM_APP_TRAY: u32 = WM_APP + 4;
 
 /// Zamanlayıcı kimlik aralıkları (tek yer; ADR 0008):
 /// - `1..`: `ng_core::timer::TimerRegistry` (modül zamanlayıcıları, `Event::TimerFired`)
@@ -59,6 +62,8 @@ pub enum Signal {
     Hotkey(i32),
     /// Kabuk olayları (`shell::ShellHooks`, `shell::AppBar`).
     Shell(ShellEvents),
+    /// Bildirim alanı simgesi (`tray::TrayIcon`).
+    Tray(TrayEvent),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +270,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             if !call_handler(Signal::Hotkey(wparam.0 as i32)) {
                 repost(hwnd, msg, wparam, lparam);
             }
+            LRESULT(0)
+        }
+        WM_APP_TRAY => {
+            if let Some(ev) = tray::event_of(hwnd, wparam, lparam)
+                && !call_handler(Signal::Tray(ev))
+                && ev == TrayEvent::Refresh
+            {
+                // Tıklama düşebilir; yenileme kaybolmamalı.
+                repost(hwnd, msg, wparam, lparam);
+            }
+            LRESULT(0)
+        }
+        // Gezgin yeniden başladı: simge yeniden eklenir.
+        _ if tray::is_taskbar_created(msg) => {
+            tray::request_refresh(hwnd);
+            LRESULT(0)
+        }
+        // SAFETY: Parametre WM_SETTINGCHANGE'indir.
+        WM_SETTINGCHANGE if tray::active() && unsafe { tray::is_color_change(lparam) } => {
+            tray::request_refresh(hwnd);
             LRESULT(0)
         }
         WM_APP_SHELL => {

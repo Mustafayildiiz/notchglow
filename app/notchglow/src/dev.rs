@@ -15,6 +15,7 @@
 //! - `--lyrics`: açık panel söz görünümüyle başlasın
 //! - `--float`: süzülen söz penceresi açık başlasın (görsel karşılaştırma; konum
 //!   `state.toml`'a yazılmaz)
+//! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 
 use std::path::PathBuf;
@@ -58,6 +59,11 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
             "--volume" => o.volume = true,
+            "--tray-menu" => {
+                let mut n = || args.next().and_then(|v| v.parse().ok());
+                o.tray_menu = n().zip(n());
+                o.tray_theme_page = args.next_if(|v| v == "tema").is_some();
+            }
             "--fake-lyrics" => {
                 let kind = args.next_if(|v| !v.starts_with("--"));
                 fake_lyrics = Some(fake_lyrics_state(kind.as_deref().unwrap_or("synced")));

@@ -98,6 +98,19 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - Gövde medya çalarken `color/album-tint`; satırlar (etkin büyük ve kalın), "Sözler: LRCLIB" ilerlemenin üstünde ortalı, ilerleme ve süreler, ortada önceki / oynat-duraklat / sonraki.
 - Durumlar: söz bulunamadı (başlık + kaynak yazısı, kontroller duruyor); çalan yok (şarkı bilgisi, ilerleme ve kontroller gizli, gövde temanın yüzey rengi, ortada "Şu an çalan bir şey yok").
 
+### Tepsi simgesi ve menüsü (T-24, 2026-12-04)
+
+- Figma: menü v2 sayfasında `250:132408`, 5 tema × 2 ton `149:27815`; simge `149:27230` (koyu görev çubuğu) ve `149:27289` (açık).
+- **Simge:** tek renk piksel ateş böceği; koyu görev çubuğunda beyaz, açıkta #1A1A1A, kanatlar %50.
+- **Notch gizliyken (kullanıcı seçimi 2026-12-04, Figma `288:215061` A "Işığı sönük"):** kuyruk %25 opaklıkta, gövde ve kanatlar aynı. Yalnızca kullanıcının gizlemesinde; tam ekran gibi kendiliğinden saklanmada simge değişmez.
+- **Sol tık ve sağ tık:** menüyü açar (kullanıcı isteği 2026-12-04). Gizleme ve gösterme menüden yapılır.
+- **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
+  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster" ve "Çıkış". Figma'daki diğer dördü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu, Güncellemeleri denetle) özellikleri yazılınca eklenir.
+  - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
+- **Tema (kullanıcı onayı 2026-12-04, Figma `286:31126`):** gizle/göster satırının altında "Tema" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
+  - Tema sayfası 260×306: geri satırı ("Tema", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
+  - Seçim hemen uygulanır ve kaydedilir; menü açık kalır ve yeni temanın görünümünü alır. 5 tema × 2 ton temanın değişkenlerinden türetildi (taslakta yalnızca Liquid Glass koyu çizili).
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.

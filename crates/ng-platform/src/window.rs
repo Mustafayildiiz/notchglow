@@ -20,18 +20,20 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
+    VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
     GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
     LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE, WINDOW_EX_STYLE, WM_ACTIVATE,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
+    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
+    WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -96,6 +98,37 @@ pub enum WindowMsg {
     MoveSizeStart,
     /// Kullanıcı taşımayı ya da boyutlandırmayı bitirdi (konum kaydedilir).
     MoveSizeEnd,
+    /// Menü penceresi: tuş basıldı.
+    Key(MenuKey),
+    /// Menü penceresi etkinliğini yitirdi (başka yere tıklandı) ya da kapatılmak istendi.
+    Deactivated,
+}
+
+/// Menü penceresinde anlamı olan tuşlar; diğerleri okunmaz ve saklanmaz (E-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    Activate,
+    Escape,
+}
+
+fn menu_key(vk: usize) -> Option<MenuKey> {
+    Some(match VIRTUAL_KEY(vk as u16) {
+        VK_UP => MenuKey::Up,
+        VK_LEFT => MenuKey::Left,
+        VK_RIGHT => MenuKey::Right,
+        VK_DOWN | VK_TAB => MenuKey::Down,
+        VK_HOME => MenuKey::Home,
+        VK_END => MenuKey::End,
+        VK_RETURN | VK_SPACE => MenuKey::Activate,
+        VK_ESCAPE => MenuKey::Escape,
+        _ => return None,
+    })
 }
 
 /// Süzülen pencerede bir noktanın anlamı (`WM_NCHITTEST`).
@@ -121,6 +154,8 @@ struct Slot {
     /// Süzülen pencere: isabet işlevi ve en küçük boyut (piksel).
     nchit: Option<NcHitFn>,
     min_size: std::cell::Cell<(i32, i32)>,
+    /// Menü: etkinleşir, klavye ve etkinlik kaybı iletilir.
+    menu: bool,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -138,7 +173,14 @@ impl PopupWindow {
         bounds: RectPx,
         handler: impl FnMut(WindowMsg) + 'static,
     ) -> windows::core::Result<Self> {
-        Self::create(class, bounds, WINDOW_EX_STYLE(0), Box::new(handler), None)
+        Self::create(
+            class,
+            bounds,
+            WINDOW_EX_STYLE(0),
+            Box::new(handler),
+            None,
+            false,
+        )
     }
 
     /// Süzülen pencere (M-07): her zaman üstte, etkinleşmez; `nchit`'in verdiği başlık
@@ -156,9 +198,33 @@ impl PopupWindow {
             WINDOW_EX_STYLE(0),
             Box::new(handler),
             Some(nchit),
+            false,
         )?;
         w._slot.min_size.set(min_px);
         Ok(w)
+    }
+
+    /// Menü penceresi (T-24, ADR 0015): [`Self::activate`] ile öne alınır; klavye ve dışarı
+    /// tıklama ([`WindowMsg::Key`], [`WindowMsg::Deactivated`]) ancak böyle gelir.
+    pub fn new_menu(
+        class: &str,
+        bounds: RectPx,
+        handler: impl FnMut(WindowMsg) + 'static,
+    ) -> windows::core::Result<Self> {
+        Self::create(
+            class,
+            bounds,
+            WINDOW_EX_STYLE(0),
+            Box::new(handler),
+            None,
+            true,
+        )
+    }
+
+    /// Pencereyi öne alır (menü). Sistem izin vermezse `false`.
+    pub fn activate(&self) -> bool {
+        // SAFETY: Pencere bu nesneye aittir.
+        unsafe { SetForegroundWindow(self.hwnd) }.as_bool()
     }
 
     /// En küçük boyutu günceller (DPI değişince; piksel).
@@ -184,6 +250,7 @@ impl PopupWindow {
             WS_EX_LAYERED | WS_EX_TRANSPARENT,
             Box::new(|_| {}),
             None,
+            false,
         )?;
         // SAFETY: Katmanlı pencere görünür olmadan önce öznitelik ister; tam opak alfa,
         // içerik DComp'tan.
@@ -213,12 +280,19 @@ impl PopupWindow {
         extra: WINDOW_EX_STYLE,
         handler: Handler,
         nchit: Option<NcHitFn>,
+        menu: bool,
     ) -> windows::core::Result<Self> {
+        let no_activate = if menu {
+            WINDOW_EX_STYLE(0)
+        } else {
+            WS_EX_NOACTIVATE
+        };
         let slot = Box::new(Slot {
             handler: RefCell::new(handler),
             tracking: std::cell::Cell::new(false),
             nchit,
             min_size: std::cell::Cell::new((0, 0)),
+            menu,
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -235,11 +309,7 @@ impl PopupWindow {
             // Sınıf zaten kayıtlıysa 0 döner; CreateWindowExW yine çalışır.
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP
-                    | WS_EX_TOPMOST
-                    | WS_EX_TOOLWINDOW
-                    | WS_EX_NOACTIVATE
-                    | extra,
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | no_activate | extra,
                 PCWSTR(class_w.as_ptr()),
                 PCWSTR::null(),
                 WS_POPUP,
@@ -428,6 +498,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         let slot = unsafe { slot_of(hwnd) };
         if let Some(slot) = slot {
             match msg {
+                WM_KEYDOWN if slot.menu => {
+                    if let Some(k) = menu_key(wparam.0) {
+                        dispatch(slot, WindowMsg::Key(k));
+                    }
+                    return LRESULT(0);
+                }
+                // Alt + F4 pencereyi yok etmesin; sahibi bırakır.
+                WM_CLOSE if slot.menu => {
+                    dispatch(slot, WindowMsg::Deactivated);
+                    return LRESULT(0);
+                }
+                WM_ACTIVATE if slot.menu && wparam.0 as u32 & 0xFFFF == WA_INACTIVE => {
+                    dispatch(slot, WindowMsg::Deactivated);
+                }
                 WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
                 WM_MOUSEMOVE => {
                     if !slot.tracking.get() {

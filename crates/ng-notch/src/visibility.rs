@@ -22,6 +22,8 @@ pub struct Env {
     pub peeking: bool,
     /// Kullanıcı notch'la ilgileniyor (fare üstünde veya notch kapalı değil).
     pub engaged: bool,
+    /// Kullanıcı tepsi simgesinden gizledi (T-24): her modda gizli, şerit de yok.
+    pub dismissed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub enum Show {
 }
 
 pub fn decide(mode: Visibility, env: Env) -> Show {
-    if env.fullscreen {
+    if env.fullscreen || env.dismissed {
         return Show::Hidden { strip: false };
     }
     let peek = || {
@@ -80,10 +82,18 @@ mod tests {
                 covered,
                 peeking,
                 engaged,
+                dismissed: false,
             };
             assert_eq!(decide(Visibility::Fixed, env), fixed, "{env:?}");
             assert_eq!(decide(Visibility::Peek, env), peek, "{env:?}");
             assert_eq!(decide(Visibility::Smart, env), smart, "{env:?}");
+            let env = Env {
+                dismissed: true,
+                ..env
+            };
+            for m in [Visibility::Fixed, Visibility::Peek, Visibility::Smart] {
+                assert_eq!(decide(m, env), none, "{env:?}");
+            }
         }
     }
 }

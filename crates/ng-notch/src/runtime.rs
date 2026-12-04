@@ -38,9 +38,11 @@ use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
 use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
+mod menu_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
+use menu_rt::MenuView;
 use volume_rt::{Owner, VOLUME_ID, VolumeBar};
 
 /// Working set kırpma gecikmesi (ADR 0004).
@@ -158,6 +160,20 @@ pub struct DevOptions {
     pub float: bool,
     /// Ses çubuğu açık başlasın (açık panelin ya da süzülen pencerenin altında).
     pub volume: bool,
+    /// Tepsi menüsü bu ekran noktasında açık başlasın; odak kaybında kapanmaz.
+    pub tray_menu: Option<(i32, i32)>,
+    /// `tray_menu` tema sayfasında açılsın.
+    pub tray_theme_page: bool,
+}
+
+/// Saydamlık ya da güç tasarrufu değişince notch'u uyandırır (ADR 0006).
+fn watch_effects(changed: &Arc<AtomicBool>, waker: HwndWaker) -> Option<EffectsWatch> {
+    let flag = Arc::clone(changed);
+    EffectsWatch::new(move || {
+        flag.store(true, Ordering::Release);
+        waker.wake();
+    })
+    .ok()
 }
 
 pub struct Notch {
@@ -195,6 +211,9 @@ pub struct Notch {
     fullscreen_hint: FullscreenHint,
     /// Aktif monitör modunda notch'un bulunduğu monitör.
     active: Option<RectPx>,
+    /// Kullanıcı notch'u tepsi simgesinden gizledi (T-24). Saklanmaz: yeniden başlatınca
+    /// görünür.
+    dismissed: bool,
     next_view_id: u32,
     dev: DevOptions,
     /// Oynatıcının son bilinen ses düzeyi (M-02).
@@ -209,12 +228,14 @@ pub struct Notch {
     state_path: Option<std::path::PathBuf>,
     // Bırakma sırası: süzülen pencere ve görünümler (pencereler, yüzeyler, cam) → GPU →
     // kompozitör.
+    menu: Option<MenuView>,
     bar: Option<VolumeBar>,
     float: Option<FloatView>,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
     _appbar: Option<AppBar>,
-    _effects_watch: Option<EffectsWatch>,
+    /// Yalnızca bulanıklığı olan temada tutulur.
+    effects_watch: Option<EffectsWatch>,
     winrt: WinrtCompositor,
 }
 
@@ -234,16 +255,9 @@ impl Notch {
         let waker = lp.waker();
         let effects_changed = Arc::new(AtomicBool::new(false));
         let has_glass = tokens::effect::BLUR.at(look) > 0.0;
-        let watch = if has_glass {
-            let flag = Arc::clone(&effects_changed);
-            EffectsWatch::new(move || {
-                flag.store(true, Ordering::Release);
-                waker.wake();
-            })
-            .ok()
-        } else {
-            None
-        };
+        let watch = has_glass
+            .then(|| watch_effects(&effects_changed, waker))
+            .flatten();
         let mut hooks = ShellHooks::install(lp);
         hooks.set_location(cfg.visibility == Visibility::Smart);
         let hotkeys = lp.hotkeys();
@@ -279,6 +293,7 @@ impl Notch {
             last_opened: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
+            dismissed: false,
             next_view_id: 0,
             dev,
             volume: None,
@@ -290,12 +305,13 @@ impl Notch {
                 .map(|p| ng_core::state::load(&p))
                 .unwrap_or_default(),
             state_path: ng_core::state::path().filter(|_| !dev.float),
+            menu: None,
             bar: None,
             float: None,
             views: Vec::new(),
             gpu: Some(gpu),
             _appbar: AppBar::register(lp),
-            _effects_watch: watch,
+            effects_watch: watch,
             winrt,
         };
         n.active = shell::foreground()
@@ -321,6 +337,12 @@ impl Notch {
                 n.open_volume(Owner::Float);
             }
         }
+        if let Some((x, y)) = dev.tray_menu {
+            n.open_menu(x, y);
+            if dev.tray_theme_page {
+                n.open_theme_page();
+            }
+        }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
         }
@@ -344,6 +366,7 @@ impl Notch {
                 self.timers.stop(t.id(slot));
             }
         }
+        self.close_menu();
         self.drop_volume();
         self.bar_hover = None;
         self.views.clear();
@@ -398,6 +421,30 @@ impl Notch {
         }
         self.refresh_cover();
         self.reevaluate_all();
+    }
+
+    /// Temayı ya da tonu çalışırken değiştirir: pencereler yeni görünümle yeniden kurulur.
+    /// Açık menüyü çağıran yeniden açar.
+    fn set_look(&mut self, theme: config::ThemeChoice, tone: config::ToneChoice) {
+        self.cfg.theme = theme;
+        self.cfg.tone = tone;
+        self.look = look_of(&self.cfg);
+        let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
+        if !has_glass {
+            self.effects_watch = None;
+        } else if self.effects_watch.is_none() {
+            self.effects_watch = watch_effects(&self.effects_changed, self.waker);
+        }
+        self.glass_on = has_glass && effects_available() && !self.dev.no_glass;
+        let float = self.float_open();
+        if float {
+            self.close_float();
+        }
+        self.rebuild();
+        if float {
+            self.open_float();
+        }
+        let _ = self.events.send(Event::LookChanged { theme, tone });
     }
 
     fn commit(&mut self) {
@@ -1001,6 +1048,7 @@ impl Notch {
             peeking: v.peeking,
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
             engaged: v.machine.engaged() || v.animating,
+            dismissed: self.dismissed,
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
@@ -1019,6 +1067,8 @@ impl Notch {
                         "notch",
                         if env.fullscreen {
                             "hidden_fullscreen"
+                        } else if env.dismissed {
+                            "hidden_by_user"
                         } else {
                             "hidden_covered"
                         },
@@ -1087,6 +1137,10 @@ impl Notch {
         let msgs: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         let mut rebuild = false;
         for (id, src, m) in msgs {
+            if src == Src::Menu {
+                self.menu_msg(id, m);
+                continue;
+            }
             if id == VOLUME_ID && src == Src::Volume {
                 self.volume_msg(m);
                 continue;
@@ -1276,6 +1330,7 @@ impl Notch {
             return;
         }
         logging::info("notch", "hotkey_pressed");
+        self.dismissed = false;
         let fg = shell::foreground().map(|f| f.rect);
         let i = fg
             .and_then(|r| {
@@ -1469,6 +1524,7 @@ impl Notch {
             v.gfx = None;
         }
         self.drop_float_gfx();
+        self.close_menu();
         self.drop_volume();
         self.gpu = None;
         let gpu = Gpu::new()?;

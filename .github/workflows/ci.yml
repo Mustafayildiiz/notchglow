@@ -59,10 +59,40 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # ADR 0016: taşınabilir exe Visual C++ çalışma zamanı istemez (NF-12). Ortam
+      # değişkeni .cargo ayarını ezdiği için bayrak burada verilir.
       - name: Sürüm derlemesi
+        env:
+          RUSTFLAGS: -D warnings -C target-feature=+crt-static
         run: cargo build --release --locked -p notchglow
+
       # İmzalama (S-09) CI gizli değişkenleriyle sonraki fazlarda eklenecek.
+      - name: Sürüm dosyaları
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ github.ref_name }}'
+          $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'notchglow').version
+          if ($tag -ne "v$version") { throw "Etiket $tag, Cargo sürümü $version ile uyuşmuyor." }
+          if (-not (Test-Path "docs/surum-notlari/$version.md")) { throw "Sürüm notu yok." }
+          $exe = 'target/release/notchglow.exe'
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+          if ($text -match '(?i)vcruntime\d*\.dll') { throw "Exe Visual C++ çalışma zamanına bağlı." }
+          New-Item -ItemType Directory dist | Out-Null
+          $name = "NotchGlow-$version-x64.exe"
+          Copy-Item $exe "dist/$name"
+          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
+          Copy-Item LICENSE dist/LICENSE.txt
+          Copy-Item crates/ng-render/fonts/OFL.txt dist/Inter-OFL.txt
+          "VERSION=$version" | Add-Content $env:GITHUB_ENV
+
       - name: Taslak sürüm
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" target/release/notchglow.exe --draft --title "${{ github.ref_name }}" --notes "Taslak; yayından önce kullanıcı onayı gerekir."
+        run: |
+          $extra = @()
+          if ($env:VERSION -like '*-*') { $extra += '--prerelease' }
+          gh release create '${{ github.ref_name }}' (Get-ChildItem dist).FullName --draft @extra --title "NotchGlow $env:VERSION" --notes-file "docs/surum-notlari/$env:VERSION.md"

@@ -11,16 +11,17 @@ mod dev;
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ng_core::config::{self, LoadOutcome};
+use ng_core::config::{self, LoadOutcome, ThemeChoice, ToneChoice};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{Event, EventBus, ModuleHost, logging};
 use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
+use ng_platform::tray::{TrayEvent, TrayIcon};
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
@@ -41,6 +42,16 @@ fn dev_args() -> (
     #[cfg(not(feature = "dev"))]
     {
         (None, DevOptions::default(), false, None)
+    }
+}
+
+/// Menüden seçilen temayı yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
+fn save_look(path: Option<&Path>, cfg: &config::Config, theme: ThemeChoice, tone: ToneChoice) {
+    let Some(path) = path else { return };
+    match config::save_look(path, cfg, theme, tone) {
+        Ok(true) => logging::info("config", "look_saved"),
+        Ok(false) => logging::warn("config", "newer_schema_not_written"),
+        Err(_) => logging::warn("config", "save_failed"),
     }
 }
 
@@ -69,7 +80,7 @@ fn main() {
     install_panic_hook();
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
-    let (cfg, outcome) = match &cfg_path {
+    let (mut cfg, outcome) = match &cfg_path {
         Some(p) => config::load(p),
         None => (config::Config::default(), LoadOutcome::Missing),
     };
@@ -126,6 +137,12 @@ fn main() {
             None
         }
     };
+    // Tepsi simgesi (T-24) notch'a değil uygulamaya aittir: notch dursa da çıkış çalışır.
+    let mut tray = TrayIcon::new(&event_loop, &i18n.t("app-name"), ng_notch::tray_image);
+    let exit_label = i18n.t("tray-exit");
+    if notch.is_none() {
+        tray.set_fallback_exit(&exit_label);
+    }
     logging::info("app", "started");
     #[cfg(feature = "dev")]
     if fake_media {
@@ -159,13 +176,38 @@ fn main() {
             Signal::Hotkey(id) => with_notch(&mut notch, |n| n.on_hotkey(id)),
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
             Signal::Events => with_notch(&mut notch, Notch::pump),
+            Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
+            Signal::Tray(TrayEvent::Exit) => return Control::Quit,
+            Signal::Tray(TrayEvent::Menu { x, y }) => {
+                with_notch(&mut notch, |n| n.open_menu(x, y));
+            }
+        }
+        if notch.is_none() {
+            tray.set_fallback_exit(&exit_label);
         }
         let mut quit = false;
         bus.drain(|ev| {
             quit |= ev == Event::Shutdown;
+            if let Event::LookChanged { theme, tone } = ev {
+                cfg.notch.theme = theme;
+                cfg.notch.tone = tone;
+                save_look(cfg_path.as_deref(), &cfg, theme, tone);
+            }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        // Gizleme menüden ya da kısayoldan değişir; her sinyalden sonra bakılır.
+        let hidden = notch.as_ref().is_some_and(Notch::is_dismissed);
+        if tray.set_hidden(hidden) {
+            logging::info(
+                "app",
+                if hidden {
+                    "tray_light_off"
+                } else {
+                    "tray_light_on"
+                },
+            );
+        }
         if quit {
             Control::Quit
         } else {

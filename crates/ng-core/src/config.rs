@@ -404,6 +404,25 @@ pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
     fs::rename(&tmp, path)
 }
 
+/// Notch'ta seçilen temayı ve tonu dosyaya yazar (T-24). Dosya yazımdan hemen önce yeniden
+/// okunur: açılıştan sonra elle değiştirilen ayarlar korunur. Okunamazsa `current` yazılır
+/// (bozuk dosya `.bak` olur). Daha yeni sürümün dosyasına dokunulmaz ve `false` döner.
+pub fn save_look(
+    path: &Path,
+    current: &Config,
+    theme: ThemeChoice,
+    tone: ToneChoice,
+) -> io::Result<bool> {
+    let mut cfg = match load(path) {
+        (_, LoadOutcome::NewerSchema { .. }) => return Ok(false),
+        (fresh, LoadOutcome::Loaded) => fresh,
+        _ => current.clone(),
+    };
+    cfg.notch.theme = theme;
+    cfg.notch.tone = tone;
+    save(path, &cfg).map(|()| true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +432,30 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn saving_the_look_keeps_the_rest() {
+        let d = temp_dir("save-look");
+        let p = d.join(FILE_NAME);
+        let current = Config::default();
+        let look = (ThemeChoice::Duz, ToneChoice::Acik);
+        let write = || save_look(&p, &current, look.0, look.1).unwrap();
+        // Dosya yok: bellekteki ayarlar yazılır.
+        assert!(write());
+        assert_eq!(load(&p).0.notch.theme, look.0);
+        // Açılıştan sonra elle değiştirilen ayar korunur.
+        fs::write(&p, "[notch]\nvisibility = \"fixed\"\n").unwrap();
+        assert!(write());
+        let n = load(&p).0.notch;
+        assert_eq!((n.theme, n.tone), look);
+        assert_eq!(n.visibility, Visibility::Fixed);
+        // Daha yeni sürümün dosyası değişmez.
+        let newer = "schema_version = 99\n";
+        fs::write(&p, newer).unwrap();
+        assert!(!write());
+        assert_eq!(fs::read_to_string(&p).unwrap(), newer);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

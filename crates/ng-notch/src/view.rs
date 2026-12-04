@@ -45,8 +45,8 @@ const RIM_STOPS: [(f32, Color); 3] = [
 /// X-01 parıltısı: Figma 02 "parıltı açık" 22 px bulanık.
 const GLOW_RADIUS: f32 = 22.0;
 /// Figma kapalı notch DROP_SHADOW: yarıçap 24, y +8 (efekt değeri).
-const SHADOW_RADIUS: f32 = 24.0;
-const SHADOW_OFFSET_Y: f32 = 8.0;
+pub(crate) const SHADOW_RADIUS: f32 = 24.0;
+pub(crate) const SHADOW_OFFSET_Y: f32 = 8.0;
 /// Efekt penceresinin notch penceresine göre payı (DIP; ADR 0010).
 pub(crate) const EFFECT_PAD: f32 = 40.0;
 /// Notch kulaklarının yarıçapı (DIP; Figma v2 `231:2`).
@@ -78,6 +78,8 @@ pub(crate) enum Src {
     Float,
     /// Ses çubuğu.
     Volume,
+    /// Tepsi menüsü (T-24).
+    Menu,
 }
 
 pub(crate) type Inbox = Rc<RefCell<VecDeque<(u32, Src, WindowMsg)>>>;
