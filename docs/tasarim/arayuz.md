@@ -55,7 +55,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 | Tema | Koyu | Açık |
 |---|---|---|
-| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %55 |
+| Liquid Glass (varsayılan) | siyah cam %70 | beyaz cam %40 |
 | Material You | tonal mor yüzey, mor vurgu | açık tonal yüzey |
 | Buzlu Cam | buzlu gri cam (#1E1E24 %72) + gren | buzlu açık cam |
 | Düz | opak siyah | opak beyaz |
@@ -63,7 +63,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Albüm tonu** (`color/album-tint`): her tema ve tonun kendi değeri var. Kodda albüm renginden hesaplanır: koyu tonda açıklık 0,13, açık tonda 0,93.
   - Bu ton, temanın yüzey rengine `fx/album-tint-strength` oranında karışır: Liquid Glass %85, Material You %55, Buzlu Cam %50, Düz %35, Yüksek Kontrast %0 (ton yok). Böylece temalar müzik çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
-  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %62 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
+  - Saydamlığı Liquid Glass'ta %72 (koyu) ve %45 (açık), Buzlu Cam'da %74 ve %80; notch, süzülen pencere ve ses çubuğu aynı gövdeyi kullanır. Windows'un saydamlık efektleri kapalıysa hepsi opaktır.
 
 ## 3. Medya durumları
 

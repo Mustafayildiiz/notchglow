@@ -44,3 +44,10 @@ Kullanıcı isteği: yüzen ada tamamen opak görünüyordu, süzülen söz penc
 - Liquid Glass Koyu: `color/surface` %92 → %70, `color/album-tint` %94 → %72. Açık tonda albüm tonu %80 → %62. Figma değişkenleri de değişti. Buzlu Cam zaten %72–78'di.
 - Süzülen söz penceresi de aynı cam katmanını ve aynı dolguyu kullanır.
 - Saydamlık efektleri kapalıysa iki pencere de tam opaktır.
+
+## Ek 2 (2026-12-04): açık tonda daha saydam cam
+Kullanıcı isteği: açık temada saydamlık az geliyordu.
+
+- Liquid Glass Açık: `color/surface` %55 → %40, `color/album-tint` %62 → %45. Figma değişkenleri de değişti. Koyu ton ve diğer temalar aynı.
+- Bedeli okunurluk: simsiyah zeminde ana yazının karşıtlığı yaklaşık 5,6:1'den 3,2:1'e, ikincil yazınınki 3,6:1'den 2,4:1'e iner (sRGB harmanı, `color/surface` üzerinden hesap). Orta tonlu zeminde (0,35 gri) 6,8:1 ve 4,0:1'dir. Çok koyu duvar kâğıdında ikincil yazı zayıf kalırsa değer yükseltilir.
+- Buzlu Cam Açık (%78 / %80) değişmedi.
