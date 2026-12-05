@@ -850,6 +850,29 @@ impl Notch {
         }
     }
 
+    /// Tıklanan söz satırına sarar (yalnızca senkron sözler).
+    fn seek_line(&mut self, i: usize, row: i8) {
+        let c = self.content_for(i);
+        let Some(pr) = c.as_ref().and_then(|c| c.progress) else {
+            return;
+        };
+        let Some(p) = self.pane(c.as_ref()) else {
+            return;
+        };
+        let active = match p.state {
+            Some(LyricsState::Synced(l)) => paint::active_line(Some(pr), Instant::now(), l),
+            _ => -1,
+        };
+        let mut scroll = p.scroll;
+        let Some(at) = scroll.pick(p.state, active, row) else {
+            return;
+        };
+        self.lyrics_scroll = scroll;
+        self.timers.start(BROWSE_TIMER, BROWSE_BACK);
+        self.command(MediaCommand::Seek(at));
+        self.redraw(i);
+    }
+
     /// Ses dalgasını kısa süre oynatır (fare geldi). Yay sürüyorsa yerleşme uygular.
     fn wave_burst(&mut self, i: usize) {
         self.timers.start(ViewTimer::Wave.id(i), WAVE_BURST);
@@ -970,6 +993,11 @@ impl Notch {
                 self.close_panels();
             }
             Hit::Volume => self.volume_toggle(Owner::View(self.views[i].id)),
+            Hit::Line(row) => {
+                if m.can_seek {
+                    self.seek_line(i, row);
+                }
+            }
             Hit::Retry => self.lyrics_command(LyricsCommand::Retry),
             Hit::Progress(r) => {
                 if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
