@@ -659,9 +659,14 @@ impl Worker {
             self.pick = Some(key);
             return;
         }
-        if let MediaCommand::Seek(pos) = c {
-            self.hold = self.hold_for(pos);
-            self.force = true;
+        match c {
+            MediaCommand::Seek(pos) => {
+                self.hold = self.hold_for(pos);
+                self.force = true;
+            }
+            // Başa sarıp atlayabilir: önceki sarmanın hedefi artık beklenmez.
+            MediaCommand::Previous | MediaCommand::Next => self.hold = None,
+            _ => {}
         }
         let Some(t) = self.shown() else {
             return;
