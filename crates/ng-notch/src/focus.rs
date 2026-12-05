@@ -75,29 +75,45 @@ pub fn holes(stack: &[Window], allow: &[String], monitor: RectPx) -> Vec<RectPx>
             covers.push(w.rect);
             continue;
         }
-        let r = RectPx::new(
-            w.rect.left.max(monitor.left),
-            w.rect.top.max(monitor.top),
-            w.rect.right.min(monitor.right),
-            w.rect.bottom.min(monitor.bottom),
-        );
-        if r.width() <= 0 || r.height() <= 0 {
+        let Some(r) = clip(w.rect, monitor) else {
             continue;
-        }
+        };
         let mut pieces = vec![r];
         for c in &covers {
             pieces = pieces.into_iter().flat_map(|p| subtract(p, *c)).collect();
         }
-        out.extend(pieces.into_iter().map(|p| {
-            RectPx::new(
-                p.left - monitor.left,
-                p.top - monitor.top,
-                p.right - monitor.left,
-                p.bottom - monitor.top,
-            )
-        }));
+        out.extend(pieces.into_iter().map(|p| local(p, monitor)));
     }
     out
+}
+
+/// Altına yerleşilemeyen aktif pencerenin delikleri, monitöre göre (F-01): karartma o
+/// durumda pencerenin üstünde durur.
+pub fn window_holes(frames: &[RectPx], monitor: RectPx) -> Vec<RectPx> {
+    frames
+        .iter()
+        .filter_map(|r| clip(*r, monitor))
+        .map(|r| local(r, monitor))
+        .collect()
+}
+
+fn clip(r: RectPx, monitor: RectPx) -> Option<RectPx> {
+    let r = RectPx::new(
+        r.left.max(monitor.left),
+        r.top.max(monitor.top),
+        r.right.min(monitor.right),
+        r.bottom.min(monitor.bottom),
+    );
+    (r.width() > 0 && r.height() > 0).then_some(r)
+}
+
+fn local(r: RectPx, monitor: RectPx) -> RectPx {
+    RectPx::new(
+        r.left - monitor.left,
+        r.top - monitor.top,
+        r.right - monitor.left,
+        r.bottom - monitor.top,
+    )
 }
 
 fn secs(t: f32) -> f64 {
@@ -216,6 +232,19 @@ mod tests {
         r.iter()
             .map(|r| i64::from(r.width()) * i64::from(r.height()))
             .sum()
+    }
+
+    #[test]
+    fn covered_window_holes_are_clipped_to_the_monitor() {
+        let monitor = RectPx::new(1920, 0, 3840, 1080);
+        let frames = [
+            RectPx::new(1800, 100, 2020, 300),
+            RectPx::new(0, 0, 400, 400),
+        ];
+        assert_eq!(
+            window_holes(&frames, monitor),
+            vec![RectPx::new(0, 100, 100, 300)]
+        );
     }
 
     #[test]

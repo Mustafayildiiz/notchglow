@@ -217,6 +217,11 @@ pub fn on_screen(h: Hwnd) -> bool {
     !hidden(handle(h))
 }
 
+/// Pencerenin görünen çerçevesi (DWM), piksel.
+pub fn frame_of(h: Hwnd) -> Option<RectPx> {
+    frame(handle(h))
+}
+
 /// `anchor`ın altındaki görünür pencereler, üstten alta. "Her zaman üstte" pencereler
 /// karartmanın üstünde kaldığı için listede yoktur.
 pub fn below(anchor: Hwnd) -> Vec<Window> {

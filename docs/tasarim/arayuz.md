@@ -151,7 +151,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Karartma:** aktif uygulamanın dışı `color/focus-scrim` ile kararır (koyu / açık: Liquid Glass %55 / %35, Material You %60 / %40, Buzlu cam %50 / %35, Düz %70 / %45, Yüksek kontrast %85 / %60). Saydamlık efektleri kapalıyken de yarı saydamdır. Görev çubuğu, notch ve "her zaman üstte" pencereler kararmaz.
 - **Geçiş (F-04):** yeni etkin pencere hemen parlar, eskisi 240 ms'de kararır; açma ve kapama aynı sürede.
-- **Hangi pencere:** iletişim kutusunda uygulamanın tamamı parlak. Başlat, arama, Alt+Tab, görev çubuğu ve bildirimlerde önceki pencere kalır. Masaüstü öne gelince ya da her şey küçültülünce karartma kalkar.
+- **Hangi pencere:** iletişim kutusunda uygulamanın tamamı parlak. Başlat, arama, Alt+Tab, görev çubuğu ve bildirimlerde önceki pencere kalır. Masaüstü öne gelince ya da her şey küçültülünce karartma kalkar. Yönetici izinli aktif pencere (ör. Görev Yöneticisi) karartmadaki dikdörtgen delikten parlak görünür (ADR 0021).
 - **Kapsam:** varsayılan etkin monitör; `[focus] scope = "all"` bütün monitörler.
 - **Beyaz liste (F-03):** `config.toml` `[focus] allow` (ör. `["spotify", "code.exe"]`). Pencere taşınmaz; görünen kısmı karartılmaz.
 - **Açma / kapama (F-06):** panel düğmesi, tepsi menüsü, Win + Alt + F (`[focus] hotkey`, boş = kapalı). Açılışta kapalıdır.

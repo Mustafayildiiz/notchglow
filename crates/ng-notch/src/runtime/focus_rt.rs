@@ -55,6 +55,9 @@ pub(super) struct FocusMode {
     app: Option<App>,
     /// `layers`in altına konduğu pencere.
     anchor: Option<Hwnd>,
+    /// Altına yerleşilemeyen aktif pencere (yönetici izniyle çalışan uygulama; Windows
+    /// izin vermez). Karartma onun üstüne, pencere boyunda delikle konur.
+    covered: Option<Hwnd>,
     layers: Vec<Layer>,
     /// Sönmekte olan karartmalar.
     leaving: Vec<Layer>,
@@ -72,6 +75,7 @@ impl FocusMode {
             auto: Auto::default(),
             app: None,
             anchor: None,
+            covered: None,
             layers: Vec::new(),
             leaving: Vec::new(),
             watches: Vec::new(),
@@ -212,11 +216,24 @@ impl Notch {
             desktop::below(app.anchor)
         };
         self.watch_allowed(&stack);
+        let covered = self.focus.covered == Some(app.anchor);
+        let own: Vec<RectPx> = if covered {
+            [app.anchor, app.window]
+                .into_iter()
+                .filter_map(desktop::frame_of)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let holes: Vec<Vec<RectPx>> = monitors
             .iter()
-            .map(|m| focus::holes(&stack, &self.focus.cfg.allow, *m))
+            .map(|m| {
+                let mut h = focus::holes(&stack, &self.focus.cfg.allow, *m);
+                h.extend(focus::window_holes(&own, *m));
+                h
+            })
             .collect();
-        let top = (!app.topmost).then_some(app.anchor);
+        let top = (!app.topmost && !covered).then_some(app.anchor);
         let same = self.focus.layers.len() == monitors.len()
             && self
                 .focus
@@ -239,7 +256,9 @@ impl Notch {
                 }
                 // Z sırası başkasınca değişebilir: yerleştirme yalnızca gerekince.
                 if l.above != above || !l.window.follows(above) {
-                    l.window.place_after(above).map_err(|_| window_error())?;
+                    if l.window.place_after(above).is_err() {
+                        return self.focus_cover(app, above, window_error());
+                    }
                     l.above = above;
                 }
                 above = Some(l.window.hwnd());
@@ -253,7 +272,10 @@ impl Notch {
         let mut layers = Vec::with_capacity(monitors.len());
         let mut above = top;
         for (m, h) in monitors.iter().zip(&holes) {
-            let l = layer(&gpu, *m, h, color, above)?;
+            let l = match layer(&gpu, *m, h, color, above) {
+                Ok(l) => l,
+                Err(e) => return self.focus_cover(app, above, e),
+            };
             above = Some(l.window.hwnd());
             layers.push(l);
         }
@@ -273,6 +295,21 @@ impl Notch {
         }
         self.focus.anchor = Some(app.anchor);
         self.focus_retire(old)
+    }
+
+    /// Aktif pencerenin altına yerleşilemedi: bir kez, üstüne delikle konarak denenir.
+    fn focus_cover(
+        &mut self,
+        app: App,
+        above: Option<Hwnd>,
+        error: RenderError,
+    ) -> ng_render::Result<()> {
+        if above != Some(app.anchor) {
+            return Err(error);
+        }
+        logging::info("focus", "anchor_covered");
+        self.focus.covered = Some(app.anchor);
+        self.focus_update(false)
     }
 
     /// Bütün karartmaları söndürür.
