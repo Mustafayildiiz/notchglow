@@ -89,3 +89,10 @@ pomodoro-break-done = Break over
 pomodoro-focus-started = Focus started · { $value } min
 pomodoro-all-done = Sessions done
 pomodoro-all-done-body = { $count } focus · { $sum } min total
+
+# Focus mode (F-01..F-06)
+focus-name = Focus mode
+focus-button-on = Focus on
+focus-menu-on = On
+focus-toast-on = Focus mode on
+focus-toast-off = Focus mode off

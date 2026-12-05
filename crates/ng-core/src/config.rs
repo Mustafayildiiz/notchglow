@@ -28,6 +28,77 @@ pub struct Config {
     pub lyrics: Lyrics,
     pub update: Update,
     pub pomodoro: Pomodoro,
+    pub focus: Focus,
+}
+
+/// Odak modunun karartacağı monitörler (F-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FocusScope {
+    /// Yalnızca aktif pencerenin monitörü (varsayılan).
+    #[default]
+    Active,
+    /// Bütün monitörler.
+    All,
+}
+
+/// Odak modu ayarları (F-01..F-06). Ayarlar penceresi gelene kadar bu dosyadan okunur.
+/// Odak modunun açık olup olmadığı ayar değildir: uygulama kapalı başlatır.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Focus {
+    pub scope: FocusScope,
+    /// Pomodoro odak evresi başlayınca açılsın, mola başlayınca kapansın (F-05).
+    pub auto: bool,
+    /// Karartılmayacak uygulamaların exe adları, ör. `"spotify.exe"` (F-03).
+    pub allow: Vec<String>,
+    /// Global kısayol (F-06); boşsa kapalı.
+    pub hotkey: String,
+}
+
+pub const DEFAULT_FOCUS_HOTKEY: &str = "Win+Alt+F";
+
+impl Default for Focus {
+    fn default() -> Self {
+        Self {
+            scope: FocusScope::default(),
+            auto: true,
+            allow: Vec::new(),
+            hotkey: DEFAULT_FOCUS_HOTKEY.to_owned(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Focus {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let allow = v
+            .get("allow")
+            .and_then(toml::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Self {
+            scope: v
+                .get("scope")
+                .and_then(|s| FocusScope::deserialize(s.clone()).ok())
+                .unwrap_or(def.scope),
+            auto: v
+                .get("auto")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.auto),
+            allow,
+            hotkey: v
+                .get("hotkey")
+                .and_then(toml::Value::as_str)
+                .map_or(def.hotkey, |s| s.trim().to_owned()),
+        })
+    }
 }
 
 /// Sözlerin varsayılan açılma yeri (M-08). Ayarlar penceresi Faz 2'de.
@@ -382,6 +453,7 @@ impl Default for Config {
             lyrics: Lyrics::default(),
             update: Update::default(),
             pomodoro: Pomodoro::default(),
+            focus: Focus::default(),
         }
     }
 }
@@ -615,6 +687,21 @@ mod tests {
         assert!(read("[pomodoro]\n"));
         assert!(!read("[pomodoro]\nsound = false\n"));
         assert!(read("[pomodoro]\nsound = \"hayır\"\n"));
+    }
+
+    #[test]
+    fn focus_defaults_and_lenient_fields() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().focus;
+        assert_eq!(read(""), Focus::default());
+        let d = read("[focus]\nscope = 3\nauto = \"evet\"\nallow = \"spotify\"\n");
+        assert_eq!(d, Focus::default(), "bozuk alan varsayılana döner");
+        let f = read(
+            "[focus]\nscope = \"all\"\nauto = false\nallow = [\" Spotify.EXE \", 3, \"\"]\nhotkey = \"\"\n",
+        );
+        assert_eq!(f.scope, FocusScope::All);
+        assert!(!f.auto);
+        assert_eq!(f.allow, ["spotify.exe"]);
+        assert!(f.hotkey.is_empty());
     }
 
     #[test]

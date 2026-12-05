@@ -734,7 +734,7 @@ impl Surface {
     }
 }
 
-fn create_swap(gpu: &Gpu, size_px: (u32, u32)) -> Result<IDXGISwapChain1> {
+pub(crate) fn create_swap(gpu: &Gpu, size_px: (u32, u32)) -> Result<IDXGISwapChain1> {
     let desc = DXGI_SWAP_CHAIN_DESC1 {
         Width: size_px.0.max(1),
         Height: size_px.1.max(1),
@@ -760,7 +760,7 @@ fn create_swap(gpu: &Gpu, size_px: (u32, u32)) -> Result<IDXGISwapChain1> {
 
 /// # Safety
 /// `swap` bu bağlamın cihazında oluşturulmuş olmalıdır.
-unsafe fn target_bitmap(
+pub(crate) unsafe fn target_bitmap(
     ctx: &ID2D1DeviceContext,
     swap: &IDXGISwapChain1,
     dpi: f32,
@@ -786,7 +786,7 @@ unsafe fn target_bitmap(
 
 /// # Safety
 /// `bmp` bu bağlamın cihazında oluşturulmuş olmalıdır.
-unsafe fn set_target(ctx: &ID2D1DeviceContext, bmp: Option<&ID2D1Bitmap1>) {
+pub(crate) unsafe fn set_target(ctx: &ID2D1DeviceContext, bmp: Option<&ID2D1Bitmap1>) {
     // SAFETY: Çağıranın sözleşmesi; `None` hedefi bırakır.
     unsafe {
         match bmp {

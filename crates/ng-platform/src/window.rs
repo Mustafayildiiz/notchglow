@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_OR,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_DIFF, RGN_OR,
     ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -26,16 +26,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOPMOST, IDC_ARROW,
-    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE,
-    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOP, HWND_TOPMOST,
+    IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
+    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
+    WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -276,6 +276,68 @@ impl PopupWindow {
         Ok(w)
     }
 
+    /// Odak modunun karartma penceresi (F-01): tıklamaları geçirir, etkinleşmez ve
+    /// **topmost değildir**; [`Self::place_after`] ile aktif pencerenin hemen altına konur.
+    pub fn new_dim(class: &str, bounds: RectPx) -> windows::core::Result<Self> {
+        let w = Self::create_band(
+            class,
+            bounds,
+            WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            Box::new(|_| {}),
+            None,
+            false,
+            false,
+        )?;
+        // SAFETY: Katmanlı pencere görünür olmadan önce öznitelik ister; tam opak alfa,
+        // içerik DComp'tan.
+        unsafe { SetLayeredWindowAttributes(w.hwnd, COLORREF(0), 255, LWA_ALPHA)? };
+        Ok(w)
+    }
+
+    /// Z sırasında `above` penceresinin hemen altına koyar; `None`: topmost olmayan
+    /// pencerelerin en üstüne. Başka sürecin penceresine dokunulmaz.
+    pub fn place_after(&self, above: Option<Hwnd>) -> windows::core::Result<()> {
+        let after = above.map_or(HWND_TOP, |a| HWND(a.0 as *mut _));
+        // SAFETY: Yalnızca bu nesneye ait pencerenin z sırası değişir; etkinleştirme yok.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(after),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+    }
+
+    /// Pencerenin tamamından `holes` (pencereye göre piksel) çıkarılır (F-03). Boş listede
+    /// bölge kaldırılır.
+    pub fn set_holes(&self, size: (i32, i32), holes: &[RectPx]) -> bool {
+        // SAFETY: Bölgeler burada oluşturulur; SetWindowRgn başarılıysa sonuncunun
+        // sahipliği sisteme geçer, ara bölgeler silinir.
+        unsafe {
+            if holes.is_empty() {
+                return SetWindowRgn(self.hwnd, None, true) != 0;
+            }
+            let rgn = CreateRectRgn(0, 0, size.0, size.1);
+            if rgn.is_invalid() {
+                return false;
+            }
+            for h in holes {
+                let cut = CreateRectRgn(h.left, h.top, h.right, h.bottom);
+                CombineRgn(Some(rgn), Some(rgn), Some(cut), RGN_DIFF);
+                let _ = DeleteObject(cut.into());
+            }
+            if SetWindowRgn(self.hwnd, Some(rgn), true) == 0 {
+                let _ = DeleteObject(rgn.into());
+                return false;
+            }
+            true
+        }
+    }
+
     /// Bu pencereyi `above` penceresinin hemen altına yerleştirir (ikisi de topmost).
     pub fn place_below(&self, above: Hwnd) -> windows::core::Result<()> {
         // SAFETY: İki pencere de bu sürece aittir; yalnızca z sırası değişir.
@@ -300,6 +362,24 @@ impl PopupWindow {
         nchit: Option<NcHitFn>,
         menu: bool,
     ) -> windows::core::Result<Self> {
+        Self::create_band(class, bounds, extra, handler, nchit, menu, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_band(
+        class: &str,
+        bounds: RectPx,
+        extra: WINDOW_EX_STYLE,
+        handler: Handler,
+        nchit: Option<NcHitFn>,
+        menu: bool,
+        topmost: bool,
+    ) -> windows::core::Result<Self> {
+        let band = if topmost {
+            WS_EX_TOPMOST
+        } else {
+            WINDOW_EX_STYLE(0)
+        };
         let no_activate = if menu {
             WINDOW_EX_STYLE(0)
         } else {
@@ -327,7 +407,7 @@ impl PopupWindow {
             // Sınıf zaten kayıtlıysa 0 döner; CreateWindowExW yine çalışır.
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | no_activate | extra,
+                WS_EX_NOREDIRECTIONBITMAP | band | WS_EX_TOOLWINDOW | no_activate | extra,
                 PCWSTR(class_w.as_ptr()),
                 PCWSTR::null(),
                 WS_POPUP,
@@ -664,6 +744,47 @@ mod tests {
             radius_bottom: 20,
         }));
         w.reassert_topmost().expect("topmost");
+    }
+
+    /// F-01, F-03: karartma penceresi topmost değildir, verilen pencerenin hemen altına
+    /// girer ve delikli bölge kabul eder. Pencereler ekran dışındadır.
+    #[test]
+    #[ignore = "masaüstü oturumu gerekir"]
+    fn dim_window_sits_below_target_and_takes_holes() {
+        use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetWindow, WS_EX_TOPMOST};
+        let bounds = RectPx::new(-2000, -2000, -1800, -1900);
+        let a = PopupWindow::new_dim("NgDimTestA", bounds).expect("pencere");
+        let b = PopupWindow::new_dim("NgDimTestB", bounds).expect("pencere");
+        a.show();
+        b.show();
+        let raw = |w: &PopupWindow| HWND(w.hwnd().raw() as *mut _);
+        let follows = |first: HWND, second: HWND| {
+            let mut at = first;
+            for _ in 0..2048 {
+                // SAFETY: Yalnızca z sırası okunur.
+                match unsafe { GetWindow(at, GW_HWNDNEXT) } {
+                    Ok(n) if n == second => return true,
+                    Ok(n) if !n.is_invalid() => at = n,
+                    _ => break,
+                }
+            }
+            false
+        };
+        b.place_after(Some(a.hwnd())).expect("altına");
+        assert!(follows(raw(&a), raw(&b)));
+        a.place_after(Some(b.hwnd())).expect("altına");
+        assert!(follows(raw(&b), raw(&a)));
+        a.place_after(None).expect("en üste");
+        // SAFETY: Pencere bu sürece aittir; yalnızca okuma.
+        let ex = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+                raw(&a),
+                windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE,
+            )
+        };
+        assert_eq!(ex as u32 & WS_EX_TOPMOST.0, 0, "topmost olmamalı");
+        assert!(a.set_holes((200, 100), &[RectPx::new(10, 10, 60, 50)]));
+        assert!(a.set_holes((200, 100), &[]));
     }
 
     /// S-06: her pencere türü yakalamadan gizlenir. İmleç ve ekran kullanılmaz.

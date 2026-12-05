@@ -221,9 +221,7 @@ fn main() {
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
     let mut notch = match catch_unwind(AssertUnwindSafe(|| {
         Notch::new(
-            &cfg.notch,
-            &cfg.media,
-            &cfg.lyrics,
+            &cfg,
             Texts::from_i18n(&i18n),
             bus.sender(),
             &event_loop,
@@ -355,6 +353,9 @@ fn main() {
                     module: ng_mod_pomodoro::ID,
                     command: Command::Pomodoro(PomodoroCommand::SetSound(cfg.pomodoro.sound)),
                 });
+            }
+            if old.focus != cfg.focus {
+                with_notch(&mut notch, |n| n.apply_focus(&cfg.focus));
             }
             if rebuilds_notch(&old, &cfg) {
                 with_notch(&mut notch, |n| {

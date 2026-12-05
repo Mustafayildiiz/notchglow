@@ -2,8 +2,8 @@
 //! Tepsi simgesi menüsünün yerleşimi ve çizimi (T-24; Figma v2 `250:132408`, ana bileşen
 //! `149:27348`). Saf kod: test edilir.
 //!
-//! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar, NotchGlow taskbar'ı ve
-//! Odak modu yazılınca [`MAIN`]'e eklenir. Güncelleme satırı (S-09, Figma `293:31294`)
+//! Figma'daki altı maddeden yalnızca çalışanlar gösterilir; Ayarlar ve NotchGlow taskbar'ı
+//! yazılınca [`MAIN`]'e eklenir. Güncelleme satırı (S-09, Figma `293:31294`)
 //! yalnızca güncelleme modülü varken görünür. Görünüm sayfası (tema, ton, şekil) Figma
 //! `291:31209`.
 
@@ -64,6 +64,8 @@ pub(crate) enum Item {
     Toggle,
     /// Görünüm sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
     Appearance,
+    /// Odak modunu açar ya da kapatır (F-06).
+    Focus,
     /// Güncelleme satırı: ne yaptığı duruma bağlı.
     Update,
     Exit,
@@ -87,6 +89,7 @@ const MAIN: &[Part] = &[
     Part::Divider,
     Part::Item(Item::Toggle),
     Part::Item(Item::Appearance),
+    Part::Item(Item::Focus),
     Part::Divider,
     Part::Item(Item::Exit),
 ];
@@ -96,6 +99,7 @@ const MAIN_UPDATE: &[Part] = &[
     Part::Divider,
     Part::Item(Item::Toggle),
     Part::Item(Item::Appearance),
+    Part::Item(Item::Focus),
     Part::Item(Item::Update),
     Part::Divider,
     Part::Item(Item::Exit),
@@ -202,6 +206,9 @@ pub(crate) struct MenuCtx<'a> {
     pub body: Body,
     /// Notch kullanıcı tarafından gizli: madde "göster" olur.
     pub dismissed: bool,
+    /// Odak modu açık ve kayıtlı kısayolu (yoksa boş).
+    pub focus_on: bool,
+    pub focus_hotkey: &'a str,
     /// Güncelleme satırının durumu.
     pub update: Option<&'a UpdateStatus>,
     pub hover: Option<Item>,
@@ -301,6 +308,7 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         Item::Toggle if c.dismissed => (Some(Icon::Goz), &c.texts.tray_show, 400),
         Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
         Item::Appearance => (Some(Icon::Palet), &c.texts.tray_appearance, 400),
+        Item::Focus => (Some(Icon::Odak), &c.texts.focus.name, 400),
         Item::Update => (
             Some(Icon::Yenile),
             row.as_ref().map_or(&c.texts.update.check, |r| &r.label),
@@ -370,7 +378,12 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         );
         end -= ROW_PAD;
     }
-    if let Some(value) = row.as_ref().and_then(|r| r.value.as_deref()) {
+    let value = match item {
+        Item::Focus if c.focus_on => Some(c.texts.focus.menu_on.as_str()),
+        Item::Focus => Some(c.focus_hotkey).filter(|k| !k.is_empty()),
+        _ => row.as_ref().and_then(|r| r.value.as_deref()),
+    };
+    if let Some(value) = value {
         let style = TextStyle {
             size: tokens::r#type::TYPE_11,
             weight: 500,
@@ -400,9 +413,9 @@ mod tests {
     #[test]
     fn layout_follows_figma() {
         let ys = |page| items(page).map(|(_, r)| r.y).collect::<Vec<_>>();
-        // Figma `286:31234`: başlık 7–55, satırlar 60, 96, 135.
-        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 135.0]);
-        assert_eq!(height(MAIN_PAGE), 176.0);
+        // Figma `286:31234` ve "Odak modu — taslak": başlık 7–55, satırlar 60, 96, 132, 171.
+        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 132.0, 171.0]);
+        assert_eq!(height(MAIN_PAGE), 212.0);
         // Figma `291:31350`: geri 7, temalar 46..190, tonlar 229 ve 265, şekiller 304 ve 340.
         assert_eq!(
             ys(Page::Look),
@@ -415,12 +428,13 @@ mod tests {
 
     #[test]
     fn update_row_sits_under_appearance() {
-        // Figma `293:31294`: menü 212, satır "Görünüm"ün altında.
+        // Figma `293:31294`: güncelleme satırı odak satırının altında.
         let page = Page::Main { update: true };
         let ys: Vec<f32> = items(page).map(|(_, r)| r.y).collect();
-        assert_eq!(ys, [60.0, 96.0, 132.0, 171.0]);
-        assert_eq!(height(page), 212.0);
-        assert_eq!(hit(page, 100.0, 150.0), Some(Item::Update));
+        assert_eq!(ys, [60.0, 96.0, 132.0, 168.0, 207.0]);
+        assert_eq!(height(page), 248.0);
+        assert_eq!(hit(page, 100.0, 150.0), Some(Item::Focus));
+        assert_eq!(hit(page, 100.0, 185.0), Some(Item::Update));
         assert_eq!(next(page, Some(Item::Update), true), Some(Item::Exit));
     }
 
@@ -444,8 +458,9 @@ mod tests {
         let main = |y| hit(MAIN_PAGE, 100.0, y);
         assert_eq!(main(70.0), Some(Item::Toggle));
         assert_eq!(main(110.0), Some(Item::Appearance));
-        assert_eq!(main(150.0), Some(Item::Exit));
-        for (x, y) in [(100.0, 30.0), (100.0, 132.0), (3.0, 70.0), (100.0, 175.0)] {
+        assert_eq!(main(150.0), Some(Item::Focus));
+        assert_eq!(main(185.0), Some(Item::Exit));
+        for (x, y) in [(100.0, 30.0), (100.0, 168.0), (3.0, 70.0), (100.0, 210.0)] {
             assert_eq!(hit(MAIN_PAGE, x, y), None);
         }
         assert_eq!(hit(Page::Look, 100.0, 20.0), Some(Item::Back));

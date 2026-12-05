@@ -39,11 +39,13 @@ use crate::update::NOTICE_HOLD;
 use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
+mod focus_rt;
 mod menu_rt;
 mod update_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
 use float_rt::{FLOAT_ID, FloatView};
+use focus_rt::{FOCUS_DROP_TIMER, FOCUS_HOTKEY_ID, FocusMode};
 use menu_rt::MenuView;
 use volume_rt::{Owner, VOLUME_ID, VolumeBar};
 
@@ -167,6 +169,8 @@ pub struct DevOptions {
     pub tray_menu: Option<(i32, i32)>,
     /// `tray_menu` tema sayfasında açılsın.
     pub tray_theme_page: bool,
+    /// Odak modu açık başlasın (görsel karşılaştırma, ölçüm).
+    pub focus: bool,
 }
 
 /// Saydamlık ya da güç tasarrufu değişince notch'u uyandırır (ADR 0006).
@@ -248,6 +252,8 @@ pub struct Notch {
     update: Option<ng_core::UpdateStatus>,
     bar: Option<VolumeBar>,
     float: Option<FloatView>,
+    /// Odak modu ve karartma pencereleri (F-01..F-06).
+    focus: FocusMode,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
     _appbar: Option<AppBar>,
@@ -258,14 +264,13 @@ pub struct Notch {
 
 impl Notch {
     pub fn new(
-        cfg: &config::Notch,
-        media: &config::Media,
-        lyrics: &config::Lyrics,
+        config: &config::Config,
         texts: Texts,
         events: EventSender,
         lp: &EventLoop,
         dev: DevOptions,
     ) -> Result<Self, &'static str> {
+        let (cfg, media, lyrics) = (&config.notch, &config.media, &config.lyrics);
         // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
         let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
         let look = look_of(cfg);
@@ -322,6 +327,7 @@ impl Notch {
             update: None,
             bar: None,
             float: None,
+            focus: FocusMode::new(&config.focus, hotkeys),
             views: Vec::new(),
             gpu: Some(gpu),
             _appbar: AppBar::register(lp),
@@ -357,6 +363,9 @@ impl Notch {
                 n.open_theme_page();
             }
         }
+        if dev.focus {
+            n.set_focus(true);
+        }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
         }
@@ -371,6 +380,7 @@ impl Notch {
             wave_progress: self.wave_progress,
             volume: self.volume,
             others: self.selector.select(&self.cfg.priority).secondary.is_some(),
+            focus_on: self.focus.on(),
         }
     }
 
@@ -436,6 +446,7 @@ impl Notch {
         }
         self.refresh_cover();
         self.reevaluate_all();
+        self.focus_sync(false);
     }
 
     /// Temayı, tonu ya da şekli çalışırken değiştirir: pencereler yeni görünümle yeniden kurulur.
@@ -467,9 +478,8 @@ impl Notch {
             self.hotkeys.unregister(HOTKEY_ID);
             register_hotkey(self.hotkeys, cfg);
         }
-        self._hooks
-            .set_location(cfg.visibility == Visibility::Smart);
         self.cfg = cfg.clone();
+        self.update_location_hook();
         self.triggers = Triggers::from(&cfg.triggers);
         self.glow_on = media.glow;
         self.wave_progress = media.progress_style == config::ProgressStyle::Wave;
@@ -492,6 +502,8 @@ impl Notch {
         if float {
             self.close_float();
         }
+        // Karartma rengi temaya bağlıdır: yeniden kurulur.
+        self.focus_reset();
         self.rebuild();
         if float {
             self.open_float();
@@ -1082,7 +1094,7 @@ impl Notch {
         let Some(gpu) = &self.gpu else {
             return Hit::None;
         };
-        let placed = pomodoro::buttons(d, &self.texts.pomodoro, &|s| {
+        let placed = pomodoro::buttons(d, &self.texts.pomodoro, self.focus.on(), &|s| {
             gpu.text_width(s, pomodoro::LABEL_SIZE, pomodoro::LABEL_WEIGHT)
         });
         pomodoro::hit(x, y, &placed).map_or(Hit::None, Hit::Pomodoro)
@@ -1129,7 +1141,10 @@ impl Notch {
                 // kuralı o sırada çalan medyaya geçirmesin.
                 self.tab = Some(POMODORO);
                 self.last_opened = Some(POMODORO);
-                self.pomodoro_command(b.command(d));
+                match b.command(d) {
+                    Some(c) => self.pomodoro_command(c),
+                    None => self.toggle_focus(),
+                }
             }
             return true;
         }
@@ -1522,6 +1537,10 @@ impl Notch {
                 }
                 return true;
             }
+            FOCUS_DROP_TIMER => {
+                self.focus_drop_leaving();
+                return true;
+            }
             _ => {}
         }
         let Some((i, t)) = ViewTimer::parse(id) else {
@@ -1564,6 +1583,13 @@ impl Notch {
 
     /// Global kısayol (N-04): ön plandaki pencerenin monitöründeki notch aç/kapanır.
     pub fn on_hotkey(&mut self, id: i32) {
+        if id == FOCUS_HOTKEY_ID {
+            // F-06: odak modu kısayolu.
+            logging::info("focus", "hotkey_pressed");
+            self.toggle_focus();
+            self.focus_toast();
+            return;
+        }
         if id != HOTKEY_ID || self.views.is_empty() {
             return;
         }
@@ -1588,6 +1614,8 @@ impl Notch {
 
     /// Kabuk olayları (ADR 0011).
     pub fn on_shell(&mut self, ev: ShellEvents) {
+        // F-04: karartma aktif pencereyi izler.
+        self.focus_sync(false);
         if ev.contains(ShellEvents::FULLSCREEN_ON) || ev.contains(ShellEvents::FULLSCREEN_OFF) {
             self.fullscreen_hint = shell::fullscreen_hint();
         }
@@ -1649,6 +1677,9 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
+                if *module == POMODORO {
+                    self.focus_stage(view.pomodoro());
+                }
                 // Oynatıcı değişmiş olabilir: ses düğmesi ekrandaysa yeniden okunur.
                 let shows_volume = self.float_open()
                     || self.views.iter().any(|v| v.machine.phase() == Phase::Open);
@@ -1681,6 +1712,9 @@ impl Notch {
                     self.close_volume();
                 }
                 self.selector.withdraw(module);
+                if *module == POMODORO {
+                    self.focus_stage(None);
+                }
                 self.repaint_settled();
                 self.sync_want();
                 if *module == MEDIA && self.float_open() {
@@ -1766,6 +1800,7 @@ impl Notch {
             v.gfx = None;
         }
         self.drop_float_gfx();
+        self.focus_reset();
         self.close_menu();
         self.drop_volume();
         self.gpu = None;
@@ -1796,6 +1831,7 @@ impl Notch {
             self.update_lyric_timer(i);
         }
         self.rebuild_float_gfx();
+        self.focus_update(false)?;
         self.schedule_float();
         self.sync_want();
         logging::info("notch", "gpu_rebuilt");
@@ -1827,6 +1863,7 @@ fn lyrics_pane<'a>(
 impl Drop for Notch {
     fn drop(&mut self) {
         self.hotkeys.unregister(HOTKEY_ID);
+        self.focus_release();
         for slot in 0..self.views.len() {
             for t in ViewTimer::ALL {
                 self.timers.stop(t.id(slot));

@@ -22,6 +22,7 @@ pub mod icon;
 pub mod image;
 pub mod motion;
 pub mod painter;
+pub mod scrim;
 pub mod surface;
 pub mod transition;
 
@@ -32,6 +33,7 @@ pub use gpu::{Backend, Gpu};
 pub use icon::Icon;
 pub use motion::ShapeMotion;
 pub use painter::{Align, Image, Painter, TextStyle};
+pub use scrim::Scrim;
 pub use surface::Surface;
 
 #[cfg(test)]

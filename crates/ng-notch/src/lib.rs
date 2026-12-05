@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! NotchGlow notch'u (N-01..N-11).
 //!
+//! - `focus`: odak modunun delikleri, geçiş eğrisi ve Pomodoro bağlantısı (F-01..F-06)
 //! - [`state`]: kapalı / hover / kısa genişleme / açık durum makinesi ve tetikleyiciler (N-02, N-04)
 //! - [`layout`]: Figma Şekil token'larından şekiller ve pencere sınırları; geçiş yayları
 //! - [`pomodoro`]: Pomodoro paneli, hapı ve kısa genişlemesi (P-01..P-04)
@@ -15,6 +16,7 @@
 
 mod firefly;
 pub mod float;
+mod focus;
 pub mod layout;
 mod menu;
 mod paint;
