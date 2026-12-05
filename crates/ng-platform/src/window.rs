@@ -25,17 +25,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GWLP_USERDATA,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOP,
-    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE,
-    WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
-    WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
-    WM_SIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GW_HWNDPREV,
+    GWL_EXSTYLE, GWLP_USERDATA, GetWindow, GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT,
+    HTCAPTION, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsWindowVisible, LWA_ALPHA,
+    LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE,
+    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -297,27 +298,63 @@ impl PopupWindow {
     /// Z sırasında `above` penceresinin hemen altına koyar; `None`: topmost olmayan
     /// pencerelerin en üstüne. Başka sürecin penceresine dokunulmaz.
     pub fn place_after(&self, above: Option<Hwnd>) -> windows::core::Result<()> {
-        let after = above.map_or(HWND_TOP, |a| HWND(a.0 as *mut _));
-        // SAFETY: Yalnızca bu nesneye ait pencerenin z sırası değişir; etkinleştirme yok.
-        unsafe {
-            SetWindowPos(
-                self.hwnd,
-                Some(after),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
+        let insert = |after| {
+            // SAFETY: Yalnızca bu nesneye ait pencerenin z sırası değişir; etkinleştirme
+            // yok.
+            unsafe {
+                SetWindowPos(
+                    self.hwnd,
+                    Some(after),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+            }
+        };
+        match above {
+            Some(a) => insert(HWND(a.0 as *mut _)),
+            // Arka plandaki süreçte `HWND_TOP` etkisiz kalır (uygulama denemesi
+            // 2026-12-05): önce topmost yapıp geri almak pencereyi topmost olmayanların
+            // en üstüne koyar.
+            None => insert(HWND_TOPMOST).and_then(|()| insert(HWND_NOTOPMOST)),
         }
     }
 
-    /// Pencere `above`ın hemen altında mı; `None`: sorgulanmaz (en üst sırayı koruması
-    /// gerekmez, başka topmost olmayan pencere öne gelebilir).
+    /// Pencere istenen sırada mı: `above`ın hemen altında; `None` ise üstünde görünür
+    /// topmost olmayan pencere yok.
     pub fn follows(&self, above: Option<Hwnd>) -> bool {
-        let Some(a) = above else { return false };
-        // SAFETY: Yalnızca z sırası okunur; geçersiz tanıtıcıda hata döner.
-        unsafe { GetWindow(HWND(a.0 as *mut _), GW_HWNDNEXT) }.is_ok_and(|n| n == self.hwnd)
+        let get = |h, which| {
+            // SAFETY: Yalnızca z sırası okunur; geçersiz tanıtıcıda ya da uçta hata döner.
+            unsafe { GetWindow(h, which) }
+                .ok()
+                .filter(|n: &HWND| !n.is_invalid())
+        };
+        if let Some(a) = above {
+            return get(HWND(a.0 as *mut _), GW_HWNDNEXT) == Some(self.hwnd);
+        }
+        let mut at = self.hwnd;
+        for _ in 0..2048 {
+            let Some(prev) = get(at, GW_HWNDPREV) else {
+                return true;
+            };
+            // SAFETY: Yalnızca okuma.
+            let (ex, visible) = unsafe {
+                (
+                    GetWindowLongPtrW(prev, GWL_EXSTYLE) as u32,
+                    IsWindowVisible(prev).as_bool(),
+                )
+            };
+            if ex & WS_EX_TOPMOST.0 != 0 {
+                return true;
+            }
+            if visible {
+                return false;
+            }
+            at = prev;
+        }
+        false
     }
 
     /// Pencerenin tamamından `holes` (pencereye göre piksel) çıkarılır (F-03). Boş listede
@@ -783,6 +820,7 @@ mod tests {
         a.place_after(Some(b.hwnd())).expect("altına");
         assert!(follows(raw(&b), raw(&a)));
         a.place_after(None).expect("en üste");
+        assert!(a.follows(None), "üstünde görünür olağan pencere kalmamalı");
         // SAFETY: Pencere bu sürece aittir; yalnızca okuma.
         let ex = unsafe {
             windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(

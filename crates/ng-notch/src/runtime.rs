@@ -1544,6 +1544,9 @@ impl Notch {
             }
             FOCUS_DROP_TIMER => {
                 self.focus_drop_leaving();
+                // Geçiş bildirimi z sırası oturmadan gelebilir: delikler ve sıra geçişin
+                // sonunda bir kez daha okunur (tek atım).
+                self.focus_sync(false);
                 return true;
             }
             _ => {}
