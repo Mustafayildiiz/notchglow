@@ -1,7 +1,7 @@
 # ADR 0021: Odak modunun karartma penceresi
 
 - **Tarih:** 2026-12-05
-- **Durum:** Kabul edildi (gerçek uygulama denemesi bekliyor)
+- **Durum:** Kabul edildi
 - **İlgili:** F-01..F-06, N-07, NF-02, NF-04, S-06, V-03, ADR 0008, ADR 0011
 
 ## Bağlam
@@ -9,6 +9,7 @@ Aktif pencerenin dışı karartılmalı; başka süreçlerin pencerelerine dokun
 
 ## Karar
 - **Odak modu `ng-notch` içindedir**, ayrı modül değildir: GPU cihazını, temayı ve kabuk kancalarını paylaşır; ikinci bir D3D cihazı belleği artırırdı.
+- **Yerleştirme:** arka plandaki süreçte `HWND_TOP` etkisiz kaldığı için "her zaman üstte" pencere aktifken karartma önce topmost yapılıp geri alınır. Ön plan bildirimi z sırası oturmadan gelebildiği için geçişin sonunda delikler ve sıra bir kez yeniden okunur.
 - **Karartma aktif uygulamanın hemen altındaki, topmost olmayan, tıklamaları geçiren penceredir** (`PopupWindow::new_dim`, `place_after`). Yalnızca kendi penceremizin z sırası değişir. Sahipli pencerelerde çapa sahip zincirinin en altıdır; "her zaman üstte" bir pencere aktifse karartma topmost olmayanların en üstüne konur. Görev çubuğu, notch ve diğer topmost pencereler kararmaz.
 - **Ekran boyunda arabellek yoktur:** 8×8 tek renkli swapchain compositor'da monitör boyuna büyütülür (`ng_render::Scrim`).
 - **Geçiş (F-04) iki katmanın opaklık animasyonudur** (240 ms). Yeni pencere hemen parlar; eskisi yeni katman belirirken kararır. Sönen katman `(1 − t) / (1 − α·t)` eğrisiyle iner, toplam karanlık sabit kalır.
