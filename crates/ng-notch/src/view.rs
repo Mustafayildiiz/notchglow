@@ -714,17 +714,20 @@ impl View {
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde
         // kalmasın: içerik katmanı çizginin üstünü gövde rengiyle kapatır.
-        let seam =
-            (attached(shape) && ear_outline(look).is_some()).then(|| style.body(content).fill);
+        let seam = ear_outline(look)
+            .filter(|_| attached(shape))
+            .map(|line| (style.body(content).fill, line));
         // Gövde yüzeyi yalnızca içerik (dolgu ayrı katmanda, `ensure_fill`).
         g.surface.draw(|p| {
             paint::content(p, &ctx);
-            if let Some(fill) = seam {
+            if let Some((fill, line)) = seam {
                 for x in [shape.rect.x, shape.rect.right() - HAIRLINE] {
                     let rect = RectDip::new(x, shape.rect.y, HAIRLINE, EAR_RADIUS);
                     let radii = Radii::default();
                     p.fill_shape(ShapeDip { rect, radii }, fill);
                 }
+                // Kulak yayının gövde içinde kalan ucu (gövde clip'i fazlasını keser).
+                p.notch_ear_lines(shape.rect, EAR_RADIUS, line, HAIRLINE);
             }
         })?;
         let (wave, progress) = paint::decor(&ctx);
