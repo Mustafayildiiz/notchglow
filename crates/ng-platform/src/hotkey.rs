@@ -116,8 +116,8 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         // Odak modunun varsayılanı (F-06) çözülür ve notch kısayolundan farklıdır.
-        assert!(parse("Win+Alt+F").is_some());
-        assert_ne!(parse("Win+Alt+F"), parse("Win+Alt+N"));
+        assert!(parse("Win+Alt+O").is_some());
+        assert_ne!(parse("Win+Alt+O"), parse("Win+Alt+N"));
         for s in [
             "",
             "N",

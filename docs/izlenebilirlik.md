@@ -25,7 +25,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | F-03 | O | 2 | yapıldı (otomatik uygulama denemesi 2026-12-05; kullanıcı denemesi bekliyor) | `[focus] allow`; pencere bölgesinde delik (`ng_notch::focus::holes`), süreç olayları `shell::ProcessWatch` |
 | F-04 | Z | 2 | yapıldı (otomatik uygulama denemesi 2026-12-05; kullanıcı denemesi bekliyor) | 240 ms çapraz geçiş (`focus::cross_out`), compositor opaklığı |
 | F-05 | O | 2 | yapıldı (kural testle ve panel görüntüsüyle; evre geçişi kullanıcı denemesi bekliyor) | `focus::Auto`, `[focus] auto` |
-| F-06 | Z | 2 | yapıldı (otomatik uygulama denemesi 2026-12-05; kullanıcı denemesi bekliyor) | Pomodoro paneli düğmesi, tepsi satırı, `[focus] hotkey` (Win+Alt+F), kısa genişleme |
+| F-06 | Z | 2 | yapıldı (otomatik uygulama denemesi 2026-12-05; kullanıcı denemesi bekliyor) | Pomodoro paneli düğmesi, tepsi satırı, `[focus] hotkey` (Win+Alt+O), kısa genişleme |
 | P-01 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-pomodoro` (ADR 0020): süreler boş gelir, iki süre girilmeden başlamaz; 15/25/45/50 rozetleri yalnızca odak; testler `engine::tests`, `ng_notch::pomodoro::tests` |
 | P-02 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | kalan süre kapalı ve hover hapında; panelde duraklat / devam, sıfırla, atla; saniyelik tek atımlık zamanlayıcı yalnızca süre akarken ve notch görünürken; `docs/tasarim/arayuz.md` |
 | P-03 | O | 2 | yapıldı (ses kulakla denenmedi) | duvar saati alarmı (`ng_platform::alarm`, uykuda geçen süre sayılır), kısa genişleme, sistem bildirim sesi (`ng_platform::sound`), `[pomodoro] sound`; açılma `triggers.auto_open` ayarına uyar |

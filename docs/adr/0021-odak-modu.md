@@ -16,7 +16,7 @@ Aktif pencerenin dışı karartılmalı; başka süreçlerin pencerelerine dokun
 - **Beyaz liste (F-03) pencere bölgesinde deliktir:** listedeki sürecin, üstündeki listede olmayan pencerelerin örtmediği kısmı bölgeden çıkarılır. Eşleşme süreç dosyasının adıyladır (`[focus] allow`; UWP'de barındırılan uygulamanın adı).
 - **Olaylar:** ön plan, taşıma, küçültme kancaları; odak açıkken konum kancası; yalnızca listedeki süreçler için kapanma/gösterme/gizleme ve konum kancaları. Polling yok; kapalıyken pencere de kanca da yoktur.
 - **Pomodoro (F-05)** sunum olaylarındaki evreden izlenir; odak evresi açar, mola kapatır, sıfırlama yalnızca kendiliğinden açılanı kapatır.
-- **Ayar:** `[focus]` `scope = "active" | "all"`, `auto`, `allow`, `hotkey` (varsayılan `Win+Alt+F`, boş = kapalı). Açılışta odak modu kapalıdır.
+- **Ayar:** `[focus]` `scope = "active" | "all"`, `auto`, `allow`, `hotkey` (varsayılan `Win+Alt+O`, boş = kapalı; `Win+Alt+F` kullanıcının makinesinde başka programda kayıtlı olduğu için 2026-12-05'te değiştirildi). Açılışta odak modu kapalıdır.
 
 ## Sonuçlar
 - Karartmanın birleştirme yükü uygulamada değil DWM'dedir; ölçümde `dwm.exe` de izlenir.

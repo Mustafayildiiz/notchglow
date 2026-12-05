@@ -55,7 +55,7 @@ pub struct Focus {
     pub hotkey: String,
 }
 
-pub const DEFAULT_FOCUS_HOTKEY: &str = "Win+Alt+F";
+pub const DEFAULT_FOCUS_HOTKEY: &str = "Win+Alt+O";
 
 impl Default for Focus {
     fn default() -> Self {
