@@ -86,6 +86,7 @@ jobs:
           "$hash  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
           Copy-Item LICENSE dist/LICENSE.txt
           Copy-Item crates/ng-render/fonts/OFL.txt dist/Inter-OFL.txt
+          Copy-Item THIRD-PARTY-LICENSES.txt dist/THIRD-PARTY-LICENSES.txt
           "VERSION=$version" | Add-Content $env:GITHUB_ENV
 
       - name: Taslak sürüm

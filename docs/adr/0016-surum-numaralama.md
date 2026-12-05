@@ -20,11 +20,11 @@ Kullanıcı her sürümde exe'nin GitHub Releases'ta, sürüm numarasıyla yayı
 4. Taslak yayımlanır; `-` içeren sürümler "pre-release" işaretlenir.
 - Her yayın (etiket ve yayımlama) ayrıca kullanıcı onayı ister.
 
-**Dosyalar:** `NotchGlow-<sürüm>-x64.exe`, aynı adla `.sha256` ve `.sig`, `LICENSE.txt`, `Inter-OFL.txt`.
+**Dosyalar:** `NotchGlow-<sürüm>-x64.exe`, aynı adla `.sha256` ve `.sig`, `LICENSE.txt`, `Inter-OFL.txt`, `THIRD-PARTY-LICENSES.txt`.
 
 **Taşınabilirlik:** Yayın derlemesi C çalışma zamanını exe'ye gömer (`crt-static`); CI `vcruntime` bağlantısı görürse durur.
 
 ## Sonuçlar
 - Exe Authenticode imzasızdır; SmartScreen uyarır. Güncelleme imzası ayrıdır (ADR 0018).
 - GitHub'ın `releases/latest` adresi ön sürümleri vermez; güncelleme denetimi sürüm listesini okur.
-- Bağımlılıkların lisans metinlerini toplayan bir bildirim dosyası henüz yok; eklenmelidir.
+- Bağımlılıkların lisans metinleri `THIRD-PARTY-LICENSES.txt` dosyasındadır; `cargo run -p ng-notices` üretir, bağımlılık değişip dosya eskirse test kalır.
