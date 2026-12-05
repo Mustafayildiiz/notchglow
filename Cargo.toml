@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-sign", "tools/ng-tokens", "spikes/*"]
 
 [workspace.package]
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
