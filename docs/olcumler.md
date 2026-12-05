@@ -123,3 +123,31 @@ Aynı yöntem, 20 örnek, tek çekirdek ölçeği. Kullanıcı bilgisayarı kull
 | Pomodoro çalışıyor, kapalı notch (saniyede bir) | 0,0 / 0,0 | 0 |
 
 - Saniyelik yeniden çizim DWM'de ölçülebilir yük getirmedi; kapalı hapta dakika:saniye kalır.
+
+## Odak modu (`faz-2/odak`, 2026-12-05, `fab80a9`)
+`ng-measure` 60 s, başlatmadan 12 s sonra; Liquid Glass Koyu, sabit görünürlük, medya yok. DWM: WMI, 20 örnek, tek çekirdek ölçeği; kullanıcı masaüstünde başka uygulamalar açıkken, kabadır.
+
+| Tarih | Sürüm | Senaryo | CPU % | Döngü/s | WS MB | Özel WS MB | Özel bellek MB | Yöntem |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-05 | fab80a9 | odak kapalı, boşta | 0.000 | 390754 | 8.07 | 2.54 | 37.05 | ng-measure 60s |
+| 2026-12-05 | fab80a9 | odak açık, boşta | 0.000 | 235623 | 7.86 | 2.45 | 37.82 | ng-measure 60s |
+
+| Durum | DWM ortalama % | Ortanca % |
+| --- | --- | --- |
+| NotchGlow yok (önce / sonra) | 0,3 / 0,0 | 0 |
+| Odak kapalı | 6,6 | 5 |
+| Odak açık | 5,6 | 5 |
+
+- Karartma boşta işlemci eklemedi; özel bellek farkı +0,8 MB. DWM'de odak açık, kapalıdan yüksek ölçülmedi.
+- Bu değerler aynı gün Pomodoro dalında ölçülen ~%0'dan yüksek olduğu için `origin/main` ile dönüşümlü karşılaştırıldı (aynı ayar, `dev` özellikli release, odak kapalı, 20 örnek):
+
+| Tur | `origin/main` ortalama / ortanca % | `faz-2/odak` ortalama / ortanca % |
+| --- | --- | --- |
+| 1 | 3,3 / 0 | 7,4 / 8 |
+| 2 | 2,0 / 0 | 2,3 / 0 |
+| 3 | 2,3 / 0 | 6,6 / 5 |
+| 4 | 3,0 / 3 | 4,3 / 5 |
+| 5 | 2,1 / 0 | 2,5 / 3 |
+| Ortalama | 2,5 | 4,6 |
+
+- NotchGlow yokken aynı oturumlarda %0,0–0,3. Dal ortalaması daha yüksek, ama aralıklar örtüşüyor (iki turda neredeyse eşit) ve odak kapalıyken kodda pencere ya da ek kanca kurulmuyor (`focus_update` hemen döner). Sonuç kesin değil; sakin masaüstünde yeniden ölçülmeli.

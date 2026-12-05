@@ -203,7 +203,7 @@ fn header(p: &mut Painter<'_>, c: &Ctx<'_>, icon: Icon, color: Color, text: &str
 }
 
 fn placed(p: &Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) -> Vec<Placed> {
-    buttons(d, &c.texts.pomodoro, &|s| {
+    buttons(d, &c.texts.pomodoro, c.focus_on, &|s| {
         p.text_width(s, LABEL_SIZE, LABEL_WEIGHT)
     })
 }
@@ -216,6 +216,8 @@ fn hovered(c: &Ctx<'_>, b: Button) -> bool {
 enum Kind {
     Primary,
     Secondary,
+    /// Zemini ve çizgisi olmayan düğme (Figma "Tür=Hayalet").
+    Ghost,
 }
 
 /// Yazılı düğme (Figma "Bileşen/Düğme").
@@ -240,6 +242,7 @@ fn button(
             p.stroke_shape(b, alpha(c.c(tokens::color::STROKE), k), 1.0);
             primary
         }
+        Kind::Ghost => primary,
     };
     if at.enabled && hovered(c, at.button) {
         p.fill_shape(b, hover_layer(ink));
@@ -247,7 +250,7 @@ fn button(
     let ink = alpha(ink, k);
     let r = c.at(at.rect);
     let start = match (kind, icon) {
-        (Kind::Primary, Some(_)) => 12.0,
+        (Kind::Primary | Kind::Ghost, Some(_)) => 12.0,
         (Kind::Secondary, Some(_)) => 13.0,
         _ => 0.0,
     };
@@ -266,6 +269,17 @@ fn button(
             style(LABEL_SIZE, LABEL_WEIGHT, ink, Align::Center),
         ),
     }
+}
+
+/// Odak modu düğmesi (F-06).
+fn focus_button(p: &mut Painter<'_>, c: &Ctx<'_>, at: &Placed) {
+    let t = &c.texts.pomodoro;
+    let (kind, label) = if c.focus_on {
+        (Kind::Secondary, &t.focus_mode_on)
+    } else {
+        (Kind::Ghost, &t.focus_mode)
+    };
+    button(p, c, at, kind, Some(Icon::Odak), label);
 }
 
 /// Yuvarlak ikon düğmesi (Figma "Bileşen/İkon Düğme").
@@ -351,6 +365,7 @@ fn setup(p: &mut Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) {
                 );
             }
             Button::Start => button(p, c, &b, Kind::Primary, Some(Icon::Oynat), &t.start),
+            Button::Focus => focus_button(p, c, &b),
             _ => {}
         }
     }
@@ -451,6 +466,7 @@ fn session(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, d: PomodoroDetail) {
             }
             Button::Reset => button(p, c, &b, Kind::Secondary, Some(Icon::Sifirla), &t.reset),
             Button::Skip => icon_button(p, c, &b, Icon::Atla),
+            Button::Focus => focus_button(p, c, &b),
             _ => {}
         }
     }

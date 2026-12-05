@@ -218,6 +218,8 @@ impl Notch {
             look,
             body,
             dismissed,
+            focus_on: self.focus.on(),
+            focus_hotkey: self.focus.hotkey(),
             update: self.update.as_ref(),
             hover: m.hover,
             texts: &self.texts,
@@ -248,6 +250,10 @@ impl Notch {
             Item::Back => {
                 let update = self.update.is_some();
                 self.show_menu(Page::Main { update }, anchor, kept(Item::Appearance));
+            }
+            Item::Focus => {
+                self.close_menu();
+                self.toggle_focus();
             }
             // Menü açık kalır: ilerleme satırda görünür.
             Item::Update => self.update_pick(),

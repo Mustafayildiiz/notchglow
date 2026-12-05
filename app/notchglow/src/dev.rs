@@ -18,6 +18,8 @@
 //! - `--no-media`: medya modülünü kaydetme (görsel karşılaştırmada çalan şey görünmesin)
 //! - `--pomodoro setup|filled|run|short|paused`: Pomodoro'yu açılışta bu duruma getir
 //!   (gerçek modül; `short` 1 dk odak, 1 dk mola, 2 seans). Kayıt `--config` klasöründedir
+//! - `--focus`: odak modu açık başlasın (görsel karşılaştırma, ölçüm)
+//! - `--focus-toast`: odak modunun kısayol bildirimi ekranda kalsın
 //! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 //! - `--update-key <hex> --update-feed <taban adres> --update-dir <yol>`: güncellemeyi sınama
@@ -114,6 +116,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
             "--volume" => o.volume = true,
+            "--focus" => o.focus = true,
+            "--focus-toast" => o.focus_toast = true,
             "--tray-menu" => {
                 let mut n = || args.next().and_then(|v| v.parse().ok());
                 o.tray_menu = n().zip(n());

@@ -18,7 +18,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{firefly, pomodoro, update};
+use crate::{firefly, focus, pomodoro, update};
 
 /// Güncelleme satırı ve bildirimi (S-09).
 #[derive(Debug, Clone, Default)]
@@ -74,6 +74,8 @@ pub struct Texts {
     pub update: UpdateTexts,
     /// Pomodoro metinleri (P-01..P-04).
     pub pomodoro: pomodoro::Texts,
+    /// Odak modu metinleri (F-06).
+    pub focus: focus::Texts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -132,6 +134,7 @@ impl Texts {
                 notice_button: i.t("update-notice-button"),
             },
             pomodoro: pomodoro::Texts::from_i18n(i),
+            focus: focus::Texts::from_i18n(i),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -234,6 +237,8 @@ pub(crate) struct Ctx<'a> {
     pub volume: Option<ng_core::Volume>,
     /// Seçicide ikincil bir öğe de var (N-09 nokta göstergesi).
     pub others: bool,
+    /// Odak modu açık (Pomodoro panelindeki düğme).
+    pub focus_on: bool,
 }
 
 impl Ctx<'_> {
@@ -376,6 +381,23 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     match c.phase {
         Phase::Short if v.icon == update::NOTICE => notice(p, c, v),
+        Phase::Short if v.icon == focus::ID => {
+            p.icon(
+                Icon::Odak,
+                c.at(RectDip::new(16.0, (r.h - 20.0) / 2.0, 20.0, 20.0)),
+                primary,
+            );
+            p.text(
+                &v.primary,
+                c.at(RectDip::new(
+                    46.0,
+                    (r.h - 18.0) / 2.0,
+                    r.w - 46.0 - pad,
+                    18.0,
+                )),
+                style(tokens::r#type::TYPE_13, 600, primary, Align::Start),
+            );
+        }
         Phase::Short => p.text(
             &v.primary,
             RectDip::new(r.x + pad, r.y, r.w - 2.0 * pad, r.h),

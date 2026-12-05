@@ -88,6 +88,7 @@ icons! {
     Sag => "sag",
     Kahve => "kahve",
     Atla => "atla",
+    Odak => "odak",
     Sifirla => "sifirla",
     Arti => "arti",
     Eksi => "eksi",
@@ -175,7 +176,7 @@ mod tests {
                 assert!(!s.contains(bad), "{} içinde {bad}", i.figma_name());
             }
         }
-        assert_eq!(Icon::ALL.len(), 37);
+        assert_eq!(Icon::ALL.len(), 38);
     }
 
     #[test]

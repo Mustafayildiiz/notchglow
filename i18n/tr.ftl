@@ -89,3 +89,10 @@ pomodoro-break-done = Mola bitti
 pomodoro-focus-started = Odak başladı · { $value } dk
 pomodoro-all-done = Seanslar bitti
 pomodoro-all-done-body = { $count } odak · toplam { $sum } dk
+
+# Odak modu (F-01..F-06)
+focus-name = Odak modu
+focus-button-on = Odak açık
+focus-menu-on = Açık
+focus-toast-on = Odak modu açık
+focus-toast-off = Odak modu kapalı

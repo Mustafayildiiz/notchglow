@@ -33,7 +33,8 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN, SHAppBarMessage, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    CHILDID_SELF, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_STYLE, GetClassNameW,
     GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     KillTimer, OBJID_WINDOW, PostMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
@@ -59,6 +60,12 @@ impl ShellEvents {
     pub const LOCATION: Self = Self(8);
     pub const FULLSCREEN_ON: Self = Self(16);
     pub const FULLSCREEN_OFF: Self = Self(32);
+    /// İzlenen bir sürecin penceresi taşındı, gizlendi, göründü ya da kapandı
+    /// ([`ProcessWatch`]; birleştirilmiş).
+    pub const WINDOWS: Self = Self(64);
+
+    /// Birleştirme zamanlayıcısıyla gelen bitler.
+    const COALESCED: u8 = Self::LOCATION.0 | Self::WINDOWS.0;
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0 && other.0 != 0
@@ -111,7 +118,7 @@ pub(crate) fn push(ev: ShellEvents) {
     if hwnd == 0 {
         return;
     }
-    if ev.contains(ShellEvents::LOCATION) {
+    if ev.0 & ShellEvents::COALESCED != 0 {
         if !COALESCING.with(|c| c.replace(true)) {
             // SAFETY: Döngü penceresi bu iş parçacığına aittir; geri çağırma yok (WM_TIMER).
             unsafe {
@@ -141,9 +148,9 @@ pub(crate) fn take_posted() -> ShellEvents {
     POSTED.with(|p| p.set(false));
     PENDING.with(|p| {
         let all = p.get();
-        let keep = all & ShellEvents::LOCATION.0;
+        let keep = all & ShellEvents::COALESCED;
         p.set(keep);
-        ShellEvents(all & !ShellEvents::LOCATION.0)
+        ShellEvents(all & !ShellEvents::COALESCED)
     })
 }
 
@@ -154,19 +161,20 @@ pub(crate) fn take_coalesced(hwnd: isize) -> ShellEvents {
     let _ = unsafe { KillTimer(Some(HWND(hwnd as *mut _)), SHELL_COALESCE_TIMER as usize) };
     PENDING.with(|p| {
         let all = p.get();
-        p.set(all & !ShellEvents::LOCATION.0);
-        ShellEvents(all & ShellEvents::LOCATION.0)
+        p.set(all & !ShellEvents::COALESCED);
+        ShellEvents(all & ShellEvents::COALESCED)
     })
 }
 
 /// İletilemeyen olayları geri koyar (işleyici meşguldü) ve yeniden dener.
 pub(crate) fn requeue(ev: ShellEvents) {
-    let rest = ShellEvents(ev.0 & !ShellEvents::LOCATION.0);
+    let rest = ShellEvents(ev.0 & !ShellEvents::COALESCED);
     if !rest.is_empty() {
         push(rest);
     }
-    if ev.contains(ShellEvents::LOCATION) {
-        push(ShellEvents::LOCATION);
+    let late = ShellEvents(ev.0 & ShellEvents::COALESCED);
+    if !late.is_empty() {
+        push(late);
     }
 }
 
@@ -187,6 +195,84 @@ unsafe extern "system" fn win_event(
             push(ev);
         }
     });
+}
+
+/// Tek bir sürecin pencere değişiklikleri (F-03: beyaz listedeki pencerenin deliği onu
+/// izlesin). Kanca yalnızca o sürece kurulur; diğer uygulamaların olayları süreci
+/// uyandırmaz. Bırakılınca kaldırılır. Yalnızca UI iş parçacığında.
+pub struct ProcessWatch {
+    pid: u32,
+    /// Kapanma/gösterme/gizleme aralığı ve konum olayı. Aradaki olaylar (z sırası, odak,
+    /// seçim, durum) istenmez: yoksa izlenen uygulamada çalışırken sürekli uyanılır.
+    hooks: [HWINEVENTHOOK; 2],
+}
+
+unsafe extern "system" fn process_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    _hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    // Panik buradan dışarı taşamaz (extern "system"); geri çağrı yalnızca bit kurar.
+    let _ = std::panic::catch_unwind(|| {
+        if watched(event, id_object, id_child) {
+            push(ShellEvents::WINDOWS);
+        }
+    });
+}
+
+/// Pencerenin kendisini ilgilendiren ve yerini ya da görünürlüğünü değiştiren olay mı.
+fn watched(event: u32, id_object: i32, id_child: i32) -> bool {
+    matches!(
+        event,
+        EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_LOCATIONCHANGE
+    ) && id_object == OBJID_WINDOW.0
+        && id_child == CHILDID_SELF as i32
+}
+
+impl ProcessWatch {
+    pub fn new(pid: u32) -> Option<Self> {
+        let hook = |from, to| {
+            // SAFETY: Geri çağrı süreç dışı (OUTOFCONTEXT) ve bu iş parçacığında çağrılır.
+            // Kanca `Drop`'ta kaldırılır.
+            unsafe {
+                SetWinEventHook(
+                    from,
+                    to,
+                    None,
+                    Some(process_event),
+                    pid,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            }
+        };
+        let this = Self {
+            pid,
+            hooks: [
+                hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+                hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+            ],
+        };
+        // Biri kurulamazsa diğeri `Drop` ile kaldırılır.
+        this.hooks.iter().all(|h| !h.is_invalid()).then_some(this)
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+}
+
+impl Drop for ProcessWatch {
+    fn drop(&mut self) {
+        for h in self.hooks.iter().filter(|h| !h.is_invalid()) {
+            // SAFETY: Kanca bu nesne tarafından kuruldu ve henüz kaldırılmadı.
+            let _ = unsafe { UnhookWinEvent(*h) };
+        }
+    }
 }
 
 fn hook(event: u32) -> Option<HWINEVENTHOOK> {
@@ -450,6 +536,21 @@ mod tests {
         assert!(!posted.contains(ShellEvents::LOCATION));
         assert_eq!(take_coalesced(0), ShellEvents::LOCATION);
         assert!(take_posted().is_empty() && take_coalesced(0).is_empty());
+    }
+
+    #[test]
+    fn watched_window_changes() {
+        assert!(watched(EVENT_OBJECT_DESTROY, OBJID_WINDOW.0, 0));
+        assert!(watched(EVENT_OBJECT_LOCATIONCHANGE, OBJID_WINDOW.0, 0));
+        assert!(
+            !watched(EVENT_OBJECT_LOCATIONCHANGE, OBJID_CARET.0, 0),
+            "imleç"
+        );
+        assert!(!watched(EVENT_OBJECT_HIDE, OBJID_WINDOW.0, 3), "alt öğe");
+        assert!(!watched(0x800C, OBJID_WINDOW.0, 0), "ad değişimi");
+        push(ShellEvents::WINDOWS);
+        assert!(take_posted().is_empty());
+        assert_eq!(take_coalesced(0), ShellEvents::WINDOWS);
     }
 
     #[test]

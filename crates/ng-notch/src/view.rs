@@ -116,6 +116,8 @@ pub(crate) struct Style {
     pub volume: Option<ng_core::Volume>,
     /// Seçicide ikincil bir öğe de var (N-09).
     pub others: bool,
+    /// Odak modu açık.
+    pub focus_on: bool,
 }
 
 impl Style {
@@ -484,6 +486,7 @@ impl View {
             wave_progress: style.wave_progress,
             volume: style.volume,
             others: style.others,
+            focus_on: style.focus_on,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
@@ -514,6 +517,7 @@ impl View {
             wave_progress: style.wave_progress,
             volume: style.volume,
             others: style.others,
+            focus_on: style.focus_on,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
@@ -715,6 +719,7 @@ impl View {
             wave_progress: style.wave_progress,
             volume: style.volume,
             others: style.others,
+            focus_on: style.focus_on,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde
