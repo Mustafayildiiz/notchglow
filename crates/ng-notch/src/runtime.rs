@@ -1021,6 +1021,9 @@ impl Notch {
     }
 
     fn command(&mut self, c: MediaCommand) {
+        if let MediaCommand::Seek(to) = c {
+            self.selector.seek(MEDIA, to, Instant::now());
+        }
         if self.selector.get(MEDIA).is_some() {
             let _ = self.events.send(Event::Command {
                 module: MEDIA,

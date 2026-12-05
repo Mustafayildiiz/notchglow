@@ -7,6 +7,8 @@
 //! sırada `Interaction` nerede duruyorsa o konumdan yarışır. Eşit sıradakilerden en son
 //! güncellenen önce gelir.
 
+use std::time::{Duration, Instant};
+
 use ng_core::{ModuleId, PriorityClass, PriorityItem, ViewState};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,16 @@ impl Selector {
         match self.items.iter_mut().find(|i| i.module == module) {
             Some(slot) => *slot = p,
             None => self.items.push(p),
+        }
+    }
+
+    /// Sarma gönderildi: modülün yanıtı gelene kadar çizim eski konuma dönmesin diye
+    /// sunumun ilerlemesi hedefe alınır. Sıra (yakınlık) değişmez.
+    pub fn seek(&mut self, module: ModuleId, to: Duration, now: Instant) {
+        let item = self.items.iter_mut().find(|i| i.module == module);
+        if let Some(p) = item.and_then(|i| i.view.progress.as_mut()) {
+            p.position = to.min(p.duration);
+            p.at = now;
         }
     }
 
@@ -205,6 +217,24 @@ mod tests {
         ];
         s.set_interaction(None);
         assert_eq!(s.select(&order).primary, Some("media"));
+    }
+
+    #[test]
+    fn seek_moves_progress_until_module_answers() {
+        let t0 = std::time::Instant::now();
+        let mut s = Selector::new();
+        let mut v = view();
+        v.progress = Some(ng_core::Progress {
+            position: std::time::Duration::from_secs(10),
+            at: t0,
+            duration: std::time::Duration::from_secs(100),
+            rate: 1.0,
+        });
+        s.present("media", Media, v);
+        s.seek("media", std::time::Duration::from_secs(500), t0);
+        let p = s.get("media").and_then(|p| p.view.progress).unwrap();
+        assert_eq!(p.position, p.duration, "süreyi aşmaz");
+        s.seek("yok", std::time::Duration::ZERO, t0);
     }
 
     #[test]
