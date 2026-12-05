@@ -286,6 +286,8 @@ pub struct SessionItem {
 pub enum UpdateCommand {
     /// Günde bir kendiliğinden denetimi açar ya da kapatır (`[update] check`, V-04).
     SetAuto(bool),
+    /// Beta kanalını açar ya da kapatır (`[update] beta`).
+    SetBeta(bool),
     /// Şimdi denetle.
     Check,
     /// Bulunan sürümü indir.

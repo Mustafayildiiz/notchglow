@@ -45,6 +45,8 @@ struct Found {
 pub(crate) enum Msg {
     /// Kendiliğinden denetim açıldı ya da kapandı; açılınca gecikmiş denetim hemen yapılır.
     SetAuto(bool),
+    /// Beta kanalı değişti; sıradaki denetimde geçerlidir.
+    SetBeta(bool),
     Check,
     Download,
     Stop,
@@ -101,6 +103,7 @@ fn run(rx: &Receiver<Msg>, w: &mut Worker) {
             }
             Some(Msg::Download) => w.download(),
             Some(Msg::SetAuto(on)) => w.settings.auto = on,
+            Some(Msg::SetBeta(on)) => w.settings.beta = on,
             Some(Msg::Stop) => return,
         }
     }
@@ -186,7 +189,8 @@ impl Worker {
     fn look(&self) -> Result<Option<Found>, &'static str> {
         let source = &self.settings.source;
         let list = fetch(&source.list_url, MAX_FEED)?;
-        let Some(c) = feed::newest(&list, &self.settings.current, false, source)? else {
+        let Some(c) = feed::newest(&list, &self.settings.current, self.settings.beta, source)?
+        else {
             return Ok(None);
         };
         let sig = fetch_url(&c.signature, manifest::MAX_LEN)?;

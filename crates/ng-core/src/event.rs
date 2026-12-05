@@ -15,6 +15,7 @@ use crate::module::ModuleId;
 use crate::present::{
     Command, LyricsState, PriorityClass, TrackKey, UpdateStatus, ViewState, Volume,
 };
+use crate::setting::SettingChange;
 use crate::timer::TimerId;
 
 /// Modüller arası tek iletişim yolu. Modüller birbirini doğrudan çağırmaz.
@@ -72,6 +73,10 @@ pub enum Event {
         tone: ToneChoice,
         shape: ShapeChoice,
     },
+    /// Ayarlar penceresinde bir ayar değişti; uygulama yazar ve uygular (S-01, V-04).
+    Setting(SettingChange),
+    /// Ayarlar penceresi istendi (tepsi menüsü).
+    OpenSettings,
     /// Güncelleme durumu değişti (S-09). Bu olayı hiç almayan arayüz güncelleme
     /// özelliğini göstermez (anahtarsız derleme).
     Update(UpdateStatus),

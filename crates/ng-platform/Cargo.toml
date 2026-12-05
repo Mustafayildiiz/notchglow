@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 ng-core.workspace = true
+# `#[implement]` ürettiği kodda bu crate'i adıyla ister (UI Automation sağlayıcısı).
+windows-core.workspace = true
 
 [dependencies.windows]
 workspace = true
@@ -29,6 +31,7 @@ features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Ole",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
@@ -36,6 +39,7 @@ features = [
     "Win32_System_Variant",
     "Win32_System_WindowsProgramming",
     "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",

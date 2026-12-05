@@ -10,17 +10,22 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
-    GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, WS_EX_LAYERED, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use crate::app_icon::process_image_path;
 use crate::geom::RectPx;
 use crate::shell::is_transient;
+use crate::wide::wide;
 use crate::window::Hwnd;
 
 /// Z sırasında en çok bu kadar pencere gezilir (sıra gezerken değişirse döngü kalmasın).
@@ -217,6 +222,126 @@ pub fn on_screen(h: Hwnd) -> bool {
     !hidden(handle(h))
 }
 
+/// Penceresi açık bir uygulama.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningApp {
+    /// Süreç dosyasının adı, küçük harf (ör. `code.exe`).
+    pub exe: String,
+    /// Exe'nin sürüm bilgisindeki açıklaması; yoksa uzantısız dosya adı.
+    pub name: String,
+}
+
+/// Penceresi açık (küçültülmüş olabilir) uygulamalar, ada göre sıralı; her exe bir kez.
+/// Karartılmayacak uygulama seçimi için (F-03).
+pub fn apps() -> Vec<RunningApp> {
+    // SAFETY: Parametresiz sorgu.
+    let own = unsafe { GetCurrentProcessId() };
+    let mut out: Vec<RunningApp> = Vec::new();
+    let mut at = top();
+    for _ in 0..MAX_WALK {
+        let Some(h) = at else { break };
+        at = next(h);
+        if ex_style(h) & WS_EX_TOOLWINDOW.0 != 0 || owner(h).is_some() || !listed(h) {
+            continue;
+        }
+        let mut pid = pid_of(h);
+        if pid == own || matches!(class_of(h).as_str(), "Progman" | "WorkerW") {
+            continue;
+        }
+        let Some(mut path) = process_image_path(pid) else {
+            continue;
+        };
+        if file_name(&path) == FRAME_HOST {
+            let Some(inner) = core_window_pid(h) else {
+                continue;
+            };
+            pid = inner;
+            match process_image_path(pid) {
+                Some(p) => path = p,
+                None => continue,
+            }
+        }
+        let exe = file_name(&path);
+        if exe.is_empty() || exe == FRAME_HOST || out.iter().any(|a| a.exe == exe) {
+            continue;
+        }
+        let name = description(&path).unwrap_or_else(|| stem(&path));
+        out.push(RunningApp { exe, name });
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+/// Başlığı olan, görünür ve başka sanal masaüstünde ya da askıda olmayan pencere.
+fn listed(h: HWND) -> bool {
+    let mut cloaked = 0u32;
+    // SAFETY: Çıkış tamponu yerel ve boyutu veriliyor; yalnızca okuma.
+    unsafe {
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_CLOAKED,
+            std::ptr::from_mut(&mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        );
+        IsWindowVisible(h).as_bool() && cloaked == 0 && GetWindowTextLengthW(h) > 0
+    }
+}
+
+fn stem(path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    file.rsplit_once('.').map_or(file, |(s, _)| s).to_owned()
+}
+
+/// Exe'nin sürüm kaynağındaki `FileDescription`.
+fn description(path: &str) -> Option<String> {
+    let path = wide(path);
+    // SAFETY: Yol NUL sonlu ve çağrılar boyunca yaşar. Tampon sistemin bildirdiği
+    // boyuttadır; `VerQueryValueW`'nin döndürdüğü işaretçiler bu tamponun içini gösterir
+    // ve tampon yaşarken, bildirilen uzunluk kadar okunur.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0u32;
+        let translation = wide(r"\VarFileInfo\Translation");
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            PCWSTR(translation.as_ptr()),
+            &mut ptr,
+            &mut len,
+        )
+        .as_bool()
+            || len < 4
+        {
+            return None;
+        }
+        let pair = std::ptr::read_unaligned(ptr.cast::<[u16; 2]>());
+        let query = wide(&format!(
+            r"\StringFileInfo\{:04x}{:04x}\FileDescription",
+            pair[0], pair[1]
+        ));
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            PCWSTR(query.as_ptr()),
+            &mut ptr,
+            &mut len,
+        )
+        .as_bool()
+            || len == 0
+        {
+            return None;
+        }
+        let text = std::slice::from_raw_parts(ptr.cast::<u16>(), len as usize);
+        let n = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+        let text = String::from_utf16_lossy(&text[..n]).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+}
+
 /// Pencerenin görünen çerçevesi (DWM), piksel.
 pub fn frame_of(h: Hwnd) -> Option<RectPx> {
     frame(handle(h))
@@ -301,6 +426,22 @@ mod tests {
         );
         assert_eq!(classify("Notepad", true, false), Kind::Keep, "bu süreç");
         assert_eq!(classify("Notepad", false, true), Kind::Keep, "küçültülmüş");
+    }
+
+    #[test]
+    fn stem_drops_folder_and_extension() {
+        assert_eq!(stem(r"C:\Program Files\App\Code.exe"), "Code");
+        assert_eq!(stem("tool"), "tool");
+    }
+
+    #[test]
+    #[ignore = "masaüstü oturumu gerekir"]
+    fn description_of_a_system_exe() {
+        let root = std::env::var("SystemRoot").expect("SystemRoot");
+        let d = description(&format!(r"{root}\explorer.exe"));
+        assert!(d.is_some_and(|d| !d.is_empty()));
+        let list = apps();
+        assert!(list.iter().all(|a| !a.exe.is_empty() && !a.name.is_empty()));
     }
 
     #[test]

@@ -128,11 +128,17 @@ pub struct Update {
     /// Günde bir kendiliğinden denetle ve yeni sürümü indir. Kapalıyken ağ isteği yalnızca
     /// kullanıcı menüden istediğinde gider.
     pub check: bool,
+    /// Beta kanalı: kararlı sürümdeyken ön sürümler de alınır. Ön sürüm çalıştırılıyorsa
+    /// ön sürümler her durumda alınır (ADR 0018).
+    pub beta: bool,
 }
 
 impl Default for Update {
     fn default() -> Self {
-        Self { check: true }
+        Self {
+            check: true,
+            beta: false,
+        }
     }
 }
 
@@ -144,6 +150,10 @@ impl<'de> Deserialize<'de> for Update {
             check: v
                 .get("check")
                 .map_or(Self::default().check, |x| x.as_bool().unwrap_or(false)),
+            beta: v
+                .get("beta")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
         })
     }
 }
@@ -678,6 +688,14 @@ mod tests {
         assert!(read("[update]\n"));
         assert!(!read("[update]\ncheck = false\n"));
         assert!(!read("[update]\ncheck = \"hayır\"\n"));
+    }
+
+    #[test]
+    fn beta_channel_defaults_off() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().update.beta;
+        assert!(!read(""));
+        assert!(read("[update]\nbeta = true\n"));
+        assert!(!read("[update]\nbeta = \"evet\"\n"));
     }
 
     #[test]
