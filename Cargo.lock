@@ -143,6 +143,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-pomodoro"
+version = "0.1.0-beta.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "ng-mod-update"
 version = "0.1.0-beta.1"
 dependencies = [
@@ -223,6 +233,7 @@ dependencies = [
  "ng-core",
  "ng-mod-lyrics",
  "ng-mod-media",
+ "ng-mod-pomodoro",
  "ng-mod-update",
  "ng-notch",
  "ng-platform",

@@ -133,11 +133,25 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - 6 s kalır; üstüne gelince bekler ve panele açılmaz. Düğme dışına tıklama paneli açar. Sürüm başına bir kez.
 - Yalnızca Liquid Glass koyu çizili; diğer tema ve tonlar temanın değişkenlerinden türetildi. Üstüne gelme zemini ve İngilizce metinler de türetildi.
 
+### Pomodoro (P-01..P-04; kullanıcı onayı 2026-12-05, Figma bölümü `303:32033`)
+
+- **Sekme:** ikinci sekme (zamanlayıcı). Gösterilen modülün sekmesi birincil renkte. Sekme tıklaması paneli değiştirir; panel kapanınca seçim unutulur ve kapalı notch öncelik sırasına döner.
+- **Süre ayarı** (400×288): başlık ikon 16 + "Yeni seans" (12, ikincil; y 56). Satırlar 32 (y 84 / 128 / 172): ad 13; sağda eksi 32, değer 56×28 (13 yarı kalın), artı 32 (x 252). Boş süre "— dk" ikincil renkte; odak değeri vurgu renginde. Rozetler 15 / 25 / 45 / 50 dk (y 216, yükseklik 16, 11) yalnızca odak süresini doldurur; seçili olan vurgu dolgulu. "Başlat" (y 244, sağa dayalı) iki süre girilmeden kapalıdır (%40). Seans sayısı 4 gelir. Sınırlar: odak 1–180, mola 1–60, seans 1–12; eksi ve artı birer dakika / seans.
+- **Seans** (400×224): başlık "Odak seansı 2/4" ya da "Mola · 2/4 bitti", sağda "Sonraki: mola 5 dk" / "Sonraki: odak 25 dk" / "Son seans". Sayaç 44 yarı kalın (y 84), sağda seans noktaları 10×10, adım 16 (y 103): biten dolu, süren %50, bekleyen iz renginde. İlerleme 360×4 (y 152). Düğmeler (y 178): "Duraklat" / "Devam et" (birincil), "Sıfırla" (ikincil), atla (ikon düğmesi 32).
+  - Molada ikon, sayaç, noktalar ve ilerleme `color/success`. Duraklatılınca başlığa "· duraklatıldı" eklenir; sayaç ve ilerleme ek soluklaştırma olmadan `color/text-secondary`.
+  - "Odak modu" düğmesi Odak modu yazılınca eklenir (dilim 3).
+- **Önceki seans sorusu** (400×204): kart 360×132 (y 56, köşe 14), ikon 20, başlık 15 yarı kalın, iki satır açıklama 13; sağda "İptal et" ve "Devam et". Süresi dolmuşsa "Önceki seansın süresi dolmuş" ve "Molaya geç" / "Odağa geç"; son odaksa yalnızca "Tamam". Soru cevaplanana kadar süre durur.
+- **Kapalı ve hover** (220×36 / 236×40): ikon 16 (x 16), "Odak" / "Mola" / "Duraklatıldı" (12, ikincil; x 38), sağda "DD:SS" (13 yarı kalın, sağdan 16). Molada ikon ve süre `color/success`; duraklatılmışta duraklat ikonu ve ikincil süre. Başka bir öğe de varsa (ör. medya) Figma "Birden fazla modül": ikon ve vurgu renginde süre solda, iki nokta (5×5, adım 9) sağda. Bekleyen soru "Duraklatıldı" görünümündedir.
+- **Bitiş** (kısa genişleme 240×40): ikon 20 (x 16), başlık 13 yarı kalın ve altında 12 (x 46), sağda "2/4". "Odak bitti / Mola başladı · 5 dk" (kahve, başarı), "Mola bitti / Odak başladı · 25 dk" (zamanlayıcı, birincil), "Seanslar bitti / 4 odak · toplam 100 dk" (onay, başarı; yalnızca kendiliğinden tamamlanan odaklar sayılır). Süre 2 s (bölüm 4).
+- **Davranış (kullanıcı kararı 2026-12-05):** evre bitince sıradaki kendiliğinden başlar; son odaktan sonra mola, ayrıca uzun mola yoktur; "Sıfırla" bütün seansı bitirir ve süre ayarına döner; girişler uygulama kapanana kadar kalır. Uygulama kapalıyken süre durur; çökme ya da elektrik kesintisinde geçen süre sayılır.
+- **Ses:** Windows ses şemasının bildirim sesi; `config.toml` `[pomodoro] sound = false` ile kapanır (ayar penceresi dilim 4). Bitişte kendiliğinden açılma `[notch] triggers.auto_open` ayarına uyar; ses ondan bağımsızdır.
+- Figma'daki taslak ekranlar eksik durumlar için türetildi; kodda ayrıca türetilenler: hover hapı, düğmelerin üstüne gelme katmanı, süresi dolmuş sorunun "Odağa geç" ve "Tamam" biçimleri, İngilizce metinler ve diğer tema ile tonlar (temanın değişkenlerinden).
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
-- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi şimdilik yalnızca güncelleme bildirimi kullanıyor (S-09, 3. bölüm).
+- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi güncelleme bildirimi (S-09) ve Pomodoro bitişi (P-03) kullanıyor (3. bölüm).
 
 | Olay | Görünüm (v2) |
 |---|---|

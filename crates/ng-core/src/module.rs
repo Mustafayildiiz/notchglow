@@ -128,6 +128,8 @@ impl ModuleHost {
         for slot in &mut self.slots {
             if slot.state == ModuleState::Running {
                 let _ = catch_unwind(AssertUnwindSafe(|| slot.module.shutdown()));
+                // Oturum kapanışında hemen, döngü bitince yeniden çağrılır: bir kez yeter.
+                slot.state = ModuleState::Disabled;
             }
         }
     }

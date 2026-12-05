@@ -114,6 +114,8 @@ pub(crate) struct Style {
     pub wave_progress: bool,
     /// Oynatıcının bilinen ses düzeyi (ses düğmesi).
     pub volume: Option<ng_core::Volume>,
+    /// Seçicide ikincil bir öğe de var (N-09).
+    pub others: bool,
 }
 
 impl Style {
@@ -481,6 +483,7 @@ impl View {
             wave_live: false,
             wave_progress: style.wave_progress,
             volume: style.volume,
+            others: style.others,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
@@ -510,6 +513,7 @@ impl View {
             wave_live: false,
             wave_progress: style.wave_progress,
             volume: style.volume,
+            others: style.others,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
@@ -710,6 +714,7 @@ impl View {
             wave_live: self.wave_burst || phase == Phase::Open,
             wave_progress: style.wave_progress,
             volume: style.volume,
+            others: style.others,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde

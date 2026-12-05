@@ -15,6 +15,9 @@
 //! - `--lyrics`: açık panel söz görünümüyle başlasın
 //! - `--float`: süzülen söz penceresi açık başlasın (görsel karşılaştırma; konum
 //!   `state.toml`'a yazılmaz)
+//! - `--no-media`: medya modülünü kaydetme (görsel karşılaştırmada çalan şey görünmesin)
+//! - `--pomodoro setup|filled|run|short|paused`: Pomodoro'yu açılışta bu duruma getir
+//!   (gerçek modül; `short` 1 dk odak, 1 dk mola, 2 seans). Kayıt `--config` klasöründedir
 //! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 //! - `--update-key <hex> --update-feed <taban adres> --update-dir <yol>`: güncellemeyi sınama
@@ -26,8 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ng_core::{
-    Detail, ImageHandle, LyricLine, LyricsState, MediaDetail, PlayStatus, Progress, SessionItem,
-    ViewState,
+    Detail, ImageHandle, LyricLine, LyricsState, MediaDetail, PlayStatus, PomodoroCommand,
+    PomodoroField, Progress, SessionItem, ViewState,
 };
 use ng_notch::DevOptions;
 use ng_notch::state::Phase;
@@ -38,8 +41,11 @@ pub struct Dev {
     pub config: Option<PathBuf>,
     pub notch: DevOptions,
     pub fake_media: bool,
+    pub no_media: bool,
     pub fake_lyrics: Option<LyricsState>,
     pub update: DevUpdate,
+    /// Açılışta Pomodoro modülüne gönderilecek komutlar (`--pomodoro`).
+    pub pomodoro: Vec<PomodoroCommand>,
 }
 
 /// Güncelleme sınaması (`--update-*`).
@@ -50,12 +56,41 @@ pub struct DevUpdate {
     pub dir: Option<PathBuf>,
 }
 
+/// `--pomodoro` değerinin komutları.
+fn pomodoro_commands(kind: &str) -> Vec<PomodoroCommand> {
+    use PomodoroCommand as C;
+    let more = |field, n| std::iter::repeat_n(C::Adjust(field, 1), n);
+    let mut out = Vec::new();
+    match kind {
+        "filled" | "run" | "paused" => {
+            out.push(C::Preset(25));
+            out.extend(more(PomodoroField::Break, 5));
+        }
+        "short" => {
+            out.push(C::Preset(1));
+            out.extend(more(PomodoroField::Break, 1));
+            out.push(C::Adjust(PomodoroField::Sessions, -1));
+            out.push(C::Adjust(PomodoroField::Sessions, -1));
+        }
+        _ => {}
+    }
+    if matches!(kind, "run" | "paused" | "short") {
+        out.push(C::Start);
+    }
+    if kind == "paused" {
+        out.push(C::Pause);
+    }
+    out
+}
+
 pub fn parse(args: impl Iterator<Item = String>) -> Dev {
     let mut cfg = None;
     let mut fake_media = false;
+    let mut no_media = false;
     let mut fake_lyrics = None;
     let mut o = DevOptions::default();
     let mut update = DevUpdate::default();
+    let mut pomodoro = Vec::new();
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -69,9 +104,13 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             }
             "--no-glass" => o.no_glass = true,
             "--fake-media" => fake_media = true,
+            "--no-media" => no_media = true,
             "--update-key" => update.key = args.next(),
             "--update-feed" => update.feed = args.next(),
             "--update-dir" => update.dir = args.next().map(PathBuf::from),
+            "--pomodoro" => {
+                pomodoro = pomodoro_commands(args.next().as_deref().unwrap_or_default());
+            }
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
             "--volume" => o.volume = true,
@@ -100,8 +139,10 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
         config: cfg,
         notch: o,
         fake_media,
+        no_media,
         fake_lyrics,
         update,
+        pomodoro,
     }
 }
 

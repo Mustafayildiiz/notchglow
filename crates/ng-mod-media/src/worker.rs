@@ -41,7 +41,7 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
 use windows::core::{HSTRING, IUnknown, Interface};
 
-use crate::model::{self, Caps, Snapshot, Timeline, WithdrawGate};
+use crate::model::{self, Caps, SeekHold, Snapshot, Timeline, WithdrawGate};
 use crate::{ID, color};
 
 /// Kapağın uzun kenarı (piksel). Açık paneldeki 64 DIP kapak 2× ölçekte de keskin kalır.
@@ -92,8 +92,13 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
     w.resync();
     w.publish();
     loop {
-        // Ertelenmiş geri çekme varsa en geç o ana kadar beklenir (polling değil).
-        let first = match w.gate.deadline() {
+        // Ertelenmiş geri çekme ya da süren sarma varsa en geç o ana kadar beklenir
+        // (polling değil).
+        let deadline = [w.gate.deadline(), w.hold.as_ref().map(SeekHold::until)]
+            .into_iter()
+            .flatten()
+            .min();
+        let first = match deadline {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(m) => Some(m),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -105,6 +110,7 @@ fn run(rx: &Receiver<Msg>, tx: Sender<Msg>, events: EventSender) {
             },
         };
         let Some(first) = first else {
+            w.release_hold_if_due();
             w.withdraw_if_due();
             continue;
         };
@@ -184,6 +190,11 @@ struct Worker {
     current: Option<u64>,
     /// Geri çekme ertelemesi (bkz. [`WithdrawGate`]).
     gate: WithdrawGate,
+    /// Son sarma (bkz. [`SeekHold`]).
+    hold: Option<SeekHold>,
+    /// Sıradaki görünüm aynı sayılsa da gönderilir: sarmada notch hedefi kendisi çizer,
+    /// oynatıcı reddederse gerçek konum geri gelmelidir.
+    force: bool,
     /// Uygulama ikonları (AUMID → ikon; bulunamadıysa `None`, yeniden denenmez).
     app_icons: HashMap<String, Option<ImageHandle>>,
     /// Tarayıcı oturumlarının küçük kapağı (oturum → başlık, ikon); başlık değişince yenilenir.
@@ -212,6 +223,8 @@ impl Worker {
             snaps: Vec::new(),
             current: None,
             gate: WithdrawGate::default(),
+            hold: None,
+            force: false,
             app_icons: HashMap::new(),
             thumbs: HashMap::new(),
         }
@@ -481,6 +494,16 @@ impl Worker {
 
     /// Seçer, (tam okumada) kapağı yeniler, görünümü kurar ve değiştiyse gönderir.
     /// `only`: yalnızca bu oturumlardan biri gösteriliyorsa görünüm yeniden kurulur.
+    /// Sarma süresi dolduysa oturumun gerçek konumu yeniden okunur.
+    fn release_hold_if_due(&mut self) {
+        let now = Instant::now();
+        if self.hold.as_ref().is_some_and(|h| now >= h.until())
+            && let Some(h) = self.hold.take()
+        {
+            self.publish_timelines(&[h.key]);
+        }
+    }
+
     /// Ertelenen geri çekmenin süresi dolduysa gönderir.
     fn withdraw_if_due(&mut self) {
         if self.gate.due(Instant::now()) && self.last.take().is_some() {
@@ -517,14 +540,22 @@ impl Worker {
             self.refresh_cover(chosen, &snaps);
             self.snaps = snaps;
         }
-        let view = model::view(
+        let mut view = model::view(
             &self.snaps,
             chosen,
             self.cover.image.clone(),
             self.cover.accent,
             now,
         );
-        if self.last.as_ref().is_some_and(|l| same(l, &view, now)) {
+        if self.hold.as_ref().is_some_and(|h| now >= h.until()) {
+            self.hold = None;
+        }
+        if let (Some(h), Some(p)) = (&self.hold, view.progress) {
+            let s = &self.snaps[chosen];
+            view.progress = Some(h.apply(s.key, &s.title, p, now));
+        }
+        let force = std::mem::take(&mut self.force);
+        if !force && self.last.as_ref().is_some_and(|l| same(l, &view, now)) {
             return;
         }
         self.last = Some(view.clone());
@@ -585,6 +616,20 @@ impl Worker {
         self.tracked.iter().find(|t| t.key == key)
     }
 
+    /// Gösterilen oturum için sarma kaydı.
+    fn hold_for(&self, target: Duration) -> Option<SeekHold> {
+        let key = self.shown()?.key;
+        let s = self.snaps.iter().find(|s| s.key == key)?;
+        let duration = s.timeline?.duration;
+        Some(SeekHold {
+            key,
+            title: s.title.clone(),
+            duration,
+            target: target.min(duration),
+            at: Instant::now(),
+        })
+    }
+
     /// Gösterilen oynatıcının ses düzeyini ayarlar (verildiyse) ve sonucu bildirir.
     fn volume(&self, level: Option<u8>, muted: Option<bool>) {
         let s = self
@@ -613,6 +658,15 @@ impl Worker {
         if let MediaCommand::Select(key) = c {
             self.pick = Some(key);
             return;
+        }
+        match c {
+            MediaCommand::Seek(pos) => {
+                self.hold = self.hold_for(pos);
+                self.force = true;
+            }
+            // Başa sarıp atlayabilir: önceki sarmanın hedefi artık beklenmez.
+            MediaCommand::Previous | MediaCommand::Next => self.hold = None,
+            _ => {}
         }
         let Some(t) = self.shown() else {
             return;
@@ -661,6 +715,9 @@ impl Worker {
         };
         if !matches!(ok, Ok(true)) {
             logging::info(ID, "smtc_command_refused");
+            if matches!(c, MediaCommand::Seek(_)) {
+                self.hold = None;
+            }
         }
     }
 }

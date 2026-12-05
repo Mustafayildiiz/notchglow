@@ -27,6 +27,7 @@ pub struct Config {
     pub media: Media,
     pub lyrics: Lyrics,
     pub update: Update,
+    pub pomodoro: Pomodoro,
 }
 
 /// Sözlerin varsayılan açılma yeri (M-08). Ayarlar penceresi Faz 2'de.
@@ -72,6 +73,31 @@ impl<'de> Deserialize<'de> for Update {
             check: v
                 .get("check")
                 .map_or(Self::default().check, |x| x.as_bool().unwrap_or(false)),
+        })
+    }
+}
+
+/// Pomodoro ayarları (P-03). Süreler ayar değildir: her seans için girilir (P-01).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Pomodoro {
+    /// Seans ya da mola bitince ses çalınsın.
+    pub sound: bool,
+}
+
+impl Default for Pomodoro {
+    fn default() -> Self {
+        Self { sound: true }
+    }
+}
+
+impl<'de> Deserialize<'de> for Pomodoro {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        Ok(Self {
+            sound: v
+                .get("sound")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(Self::default().sound),
         })
     }
 }
@@ -355,6 +381,7 @@ impl Default for Config {
             media: Media::default(),
             lyrics: Lyrics::default(),
             update: Update::default(),
+            pomodoro: Pomodoro::default(),
         }
     }
 }
@@ -579,6 +606,15 @@ mod tests {
         assert!(read("[update]\n"));
         assert!(!read("[update]\ncheck = false\n"));
         assert!(!read("[update]\ncheck = \"hayır\"\n"));
+    }
+
+    #[test]
+    fn pomodoro_sound_defaults_on() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().pomodoro.sound;
+        assert!(read(""));
+        assert!(read("[pomodoro]\n"));
+        assert!(!read("[pomodoro]\nsound = false\n"));
+        assert!(read("[pomodoro]\nsound = \"hayır\"\n"));
     }
 
     #[test]

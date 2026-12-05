@@ -154,6 +154,53 @@ pub fn view(
     }
 }
 
+/// Sarmadan sonra oynatıcının eski konumu bildirebildiği süre.
+pub const SEEK_HOLD: Duration = Duration::from_secs(3);
+/// Bildirilen konum hedefe bu kadar yakınsa sarma işlenmiş sayılır.
+const SEEK_SLACK: Duration = Duration::from_millis(1500);
+
+/// Gönderilen sarma. Oynatıcı yeni konumu hemen bildirmez; süre dolana kadar hedefle
+/// uyuşmayan bildirimler yerine beklenen konum gösterilir (çubuk eski yerine sıçramasın).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeekHold {
+    pub key: u64,
+    pub title: String,
+    pub duration: Duration,
+    pub target: Duration,
+    pub at: Instant,
+}
+
+impl SeekHold {
+    pub fn until(&self) -> Instant {
+        self.at + SEEK_HOLD
+    }
+
+    /// `reported` yerine gösterilecek ilerleme. Parça ya da oturum değiştiyse ve süre
+    /// dolduysa bildirilen aynen döner.
+    pub fn apply(&self, key: u64, title: &str, reported: Progress, now: Instant) -> Progress {
+        if now >= self.until()
+            || key != self.key
+            || title != self.title
+            || reported.duration != self.duration
+        {
+            return reported;
+        }
+        let elapsed = now.saturating_duration_since(self.at);
+        let pos = reported.position_at(now);
+        // Üst sınır oynatma hızından bağımsız: sarmadan sonra duraklatılmış olabilir.
+        let fastest = elapsed.mul_f32(reported.rate.max(1.0));
+        if pos + SEEK_SLACK >= self.target && pos <= self.target + fastest + SEEK_SLACK {
+            return reported;
+        }
+        let expected = self.target + elapsed.mul_f32(reported.rate.max(0.0));
+        Progress {
+            position: expected.min(self.duration),
+            at: now,
+            ..reported
+        }
+    }
+}
+
 /// `GetCurrentSession`'ın döndürdüğü oturumu listedekilerle eşler. Bu çağrı listedeki
 /// nesnenin aynısını döndürmez (ölçüm 2026-11-29: `IUnknown` göstericisi farklı), bu yüzden
 /// nesne kimliği tutmazsa uygulama kimliğine (AUMID), o da birden çok oturuma çıkıyorsa
@@ -472,5 +519,44 @@ mod tests {
         assert_eq!(previous_plan(None, true), &[Skip]);
         assert_eq!(previous_plan(Some(s(42)), true), &[SeekStart, Skip]);
         assert_eq!(previous_plan(Some(s(42)), false), &[Skip, Skip]);
+    }
+
+    #[test]
+    fn seek_hold_hides_stale_positions() {
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        let report = |pos: u64, at: Instant, rate: f32| Progress {
+            position: s(pos),
+            at,
+            duration: s(200),
+            rate,
+        };
+        let hold = SeekHold {
+            key: 1,
+            title: "a".into(),
+            duration: s(200),
+            target: s(120),
+            at: t0,
+        };
+        let now = t0 + Duration::from_millis(300);
+        // İleri ve geri sarmada eski konum gizlenir.
+        for old in [30, 180] {
+            let shown = hold.apply(1, "a", report(old, now, 1.0), now);
+            assert_eq!(shown.position, Duration::from_millis(120_300));
+        }
+        let paused = hold.apply(1, "a", report(30, now, 0.0), now);
+        assert_eq!(paused.position, s(120));
+        // Hedefi doğrulayan bildirim aynen geçer; sonra gelen eski bildirim yine gizlenir.
+        let fresh = report(120, now, 1.0);
+        assert_eq!(hold.apply(1, "a", fresh, now), fresh);
+        assert_ne!(
+            hold.apply(1, "a", report(30, now, 1.0), now).position,
+            s(30)
+        );
+        // Parça ya da oturum değişince ve süre dolunca oynatıcıya uyulur.
+        let old = report(30, now, 1.0);
+        assert_eq!(hold.apply(1, "b", old, now), old);
+        assert_eq!(hold.apply(2, "a", old, now), old);
+        assert_eq!(hold.apply(1, "a", old, hold.until()), old);
     }
 }

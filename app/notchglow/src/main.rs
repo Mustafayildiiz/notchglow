@@ -18,7 +18,9 @@ use std::rc::Rc;
 use ng_core::config::{self, ConfigFile, LoadOutcome, Reread};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
-use ng_core::{Command, Event, EventBus, EventSender, ModuleHost, UpdateCommand, logging};
+use ng_core::{
+    Command, Event, EventBus, EventSender, ModuleHost, PomodoroCommand, UpdateCommand, logging,
+};
 use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
@@ -30,20 +32,31 @@ const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 /// Geliştirici seçenekleri yalnızca `dev` özelliğiyle derlenir (ölçüm ve görsel
 /// karşılaştırma); üründe yapılandırma her zaman `%APPDATA%\NotchGlow`'dan okunur.
 /// Dördüncü değer: sahte söz durumu (`--fake-lyrics`); varsa söz modülü kaydedilmez.
+/// Beşinci: açılışta Pomodoro'ya gönderilecek komutlar (`--pomodoro`). Altıncı: medya
+/// modülü kaydedilmesin (`--no-media`).
 fn dev_args() -> (
     Option<PathBuf>,
     DevOptions,
     bool,
     Option<ng_core::LyricsState>,
+    Vec<PomodoroCommand>,
+    bool,
 ) {
     #[cfg(feature = "dev")]
     {
         let d = dev::parse(std::env::args().skip(1));
-        (d.config, d.notch, d.fake_media, d.fake_lyrics)
+        (
+            d.config,
+            d.notch,
+            d.fake_media,
+            d.fake_lyrics,
+            d.pomodoro,
+            d.no_media,
+        )
     }
     #[cfg(not(feature = "dev"))]
     {
-        (None, DevOptions::default(), false, None)
+        (None, DevOptions::default(), false, None, Vec::new(), false)
     }
 }
 
@@ -127,7 +140,7 @@ fn main() {
 
     ng_platform::dpi::enable_per_monitor_v2();
 
-    let (cfg_override, dev, fake_media, fake_lyrics) = dev_args();
+    let (cfg_override, dev, fake_media, fake_lyrics, pomodoro_start, no_media) = dev_args();
     let app_dir = config::app_dir();
     if let Some(d) = &app_dir {
         logging::init(&d.join("logs"));
@@ -142,6 +155,13 @@ fn main() {
         update::relaunch(s);
         return;
     }
+    // Geliştirici yapılandırmasıyla çalışırken seans kaydı da onun yanındadır: ölçüm ve
+    // deneme kullanıcının seansına dokunmaz.
+    let pomodoro_record = cfg_override
+        .as_ref()
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+        .or_else(config::local_dir)
+        .map(|d| d.join(ng_mod_pomodoro::store::FILE_NAME));
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
     let (mut cfg_file, mut cfg, outcome) = match cfg_path {
@@ -168,7 +188,7 @@ fn main() {
     let bus = EventBus::new(Box::new(event_loop.waker()));
     let host = Rc::new(RefCell::new(ModuleHost::new(bus.sender())));
     // Medya (M-01..M-05): SMTC iş parçacığı; içerik sunum olaylarıyla notch'a gider.
-    if !fake_media {
+    if !fake_media && !no_media {
         host.borrow_mut()
             .register(Box::new(ng_mod_media::MediaModule::new()));
     }
@@ -182,6 +202,14 @@ fn main() {
         host.borrow_mut()
             .register(Box::new(ng_mod_lyrics::LyricsModule::new()));
     }
+    // Pomodoro (P-01..P-04, ADR 0020).
+    host.borrow_mut()
+        .register(Box::new(ng_mod_pomodoro::PomodoroModule::new(
+            ng_mod_pomodoro::Settings {
+                path: pomodoro_record,
+                sound: cfg.pomodoro.sound,
+            },
+        )));
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;
@@ -222,6 +250,12 @@ fn main() {
         logging::warn("capture", "hide_failed");
     }
     logging::info("app", "started");
+    for c in pomodoro_start {
+        let _ = bus.sender().send(Event::Command {
+            module: ng_mod_pomodoro::ID,
+            command: Command::Pomodoro(c),
+        });
+    }
     #[cfg(feature = "dev")]
     if fake_media {
         let view = dev::fake_media();
@@ -249,7 +283,12 @@ fn main() {
     let loop_restart = Rc::clone(&restart);
     let code = event_loop.run(move |signal| {
         match signal {
-            Signal::EndSession => return Control::Quit,
+            // Oturum kapanırken süreç bu iletiden hemen sonra bitirilebilir: modüller
+            // (süren seansın kaydı) burada kapatılır.
+            Signal::EndSession => {
+                loop_host.borrow_mut().shutdown_all();
+                return Control::Quit;
+            }
             // Modül zamanlayıcıları (TimerRegistry) olay olarak modüllere gider (ADR 0008).
             Signal::Timer(id) if id < APP_TIMER_BASE => {
                 let _ = tx.send(Event::TimerFired(TimerId(id)));
@@ -309,6 +348,12 @@ fn main() {
                 loop_host.borrow_mut().dispatch(&Event::Command {
                     module: ng_mod_update::ID,
                     command: Command::Update(UpdateCommand::SetAuto(cfg.update.check)),
+                });
+            }
+            if old.pomodoro.sound != cfg.pomodoro.sound {
+                loop_host.borrow_mut().dispatch(&Event::Command {
+                    module: ng_mod_pomodoro::ID,
+                    command: Command::Pomodoro(PomodoroCommand::SetSound(cfg.pomodoro.sound)),
                 });
             }
             if rebuilds_notch(&old, &cfg) {

@@ -136,8 +136,22 @@ impl ViewState {
     pub fn media(&self) -> Option<&MediaDetail> {
         match self.detail.as_deref() {
             Some(Detail::Media(m)) => Some(m),
-            None => None,
+            _ => None,
         }
+    }
+
+    /// Pomodoro ayrıntısı varsa.
+    pub fn pomodoro(&self) -> Option<PomodoroDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Pomodoro(p)) => Some(*p),
+            _ => None,
+        }
+    }
+
+    /// Yalnızca kendi sekmesinde gösterilen içerik (süre ayarı): kapalı notch'ta yer
+    /// tutmaz, öncelik seçici onu atlar.
+    pub fn idle(&self) -> bool {
+        matches!(self.pomodoro(), Some(PomodoroDetail::Setup { .. }))
     }
 }
 
@@ -146,6 +160,84 @@ impl ViewState {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Detail {
     Media(MediaDetail),
+    Pomodoro(PomodoroDetail),
+}
+
+/// Pomodoro evresi (P-01..P-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroPhase {
+    Focus,
+    Break,
+}
+
+/// Pomodoro panelinin verisi. Süre [`ViewState::progress`]'tedir: konum evrede geçen
+/// süre, `rate` çalışırken 1, dururken 0. Metinleri notch dile göre kurar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroDetail {
+    /// Seans yok: süre ayarı (P-01). Kapalı notch'ta yer tutmaz (bkz. [`ViewState::idle`]).
+    Setup {
+        focus_min: Option<u16>,
+        break_min: Option<u16>,
+        sessions: u8,
+    },
+    /// Süren ya da duraklatılmış seans (P-02). `session` 1'den başlar; mola, aynı
+    /// numaralı odaktan sonraki moladır.
+    Session {
+        phase: PomodoroPhase,
+        session: u8,
+        total: u8,
+        focus_min: u16,
+        break_min: u16,
+        paused: bool,
+    },
+    /// Önceki çalışmadan kalan seans; kullanıcı karar verene kadar süre durur (P-04).
+    /// `expired`: kapanış anı bilinmiyor ve evrenin süresi dolmuş.
+    Resume {
+        phase: PomodoroPhase,
+        session: u8,
+        total: u8,
+        expired: bool,
+    },
+    /// Evre kendiliğinden bitti: kısa genişleme (P-03). `done`, `done_min`: tamamlanan
+    /// odak sayısı ve toplam dakikası.
+    Ended {
+        phase: PomodoroPhase,
+        session: u8,
+        total: u8,
+        focus_min: u16,
+        break_min: u16,
+        done: u8,
+        done_min: u32,
+    },
+}
+
+/// Süre ayarındaki alan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroField {
+    Focus,
+    Break,
+    Sessions,
+}
+
+/// Notch'tan Pomodoro modülüne komutlar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroCommand {
+    /// Alanı bir adım azaltır ya da artırır.
+    Adjust(PomodoroField, i8),
+    /// Odak süresini hazır değere getirir (dakika).
+    Preset(u16),
+    Start,
+    Pause,
+    Resume,
+    /// Bütün seansı bitirir.
+    Reset,
+    /// Evreyi atlayıp sıradakine geçer.
+    Skip,
+    /// Önceki seansa devam (süresi dolmuşsa sıradaki evreye geçer).
+    ContinueSaved,
+    DiscardSaved,
+    /// Bitiş sesi (`[pomodoro] sound`).
+    SetSound(bool),
 }
 
 /// Oynatma durumu (SMTC `PlaybackStatus`'un notch'un ilgilendiği kısmı).
@@ -229,6 +321,8 @@ pub enum Command {
     Lyrics(LyricsCommand),
     /// Güncelleme modülüne (S-09).
     Update(UpdateCommand),
+    /// Pomodoro modülüne (P-01..P-04).
+    Pomodoro(PomodoroCommand),
 }
 
 /// Söz komutları (M-06, ADR 0013).

@@ -67,6 +67,10 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-12-05 | f9c4410 | canlı ayar (V-04): boşta, geliştirici derlemesi, geçici ayar, notch pencere altında gizli | 0.005 | 1432450 | 6.84 | 2.55 | 41.70 | ng-measure 60s; açılıştan 20 s sonra |
 | 2026-12-05 | f9c4410 | canlı ayar: 29 ayar değişimi sonrası boşta | 0.000 | 281158 | 3.27 | 1.21 | 44.11 | ng-measure 60s |
 | 2026-12-05 | f9c4410 | canlı ayar birikme denetimi: açılış / 50 / 150 / 250 değişim sonrası | 0.000 | — | 6.33 / 2.48 / 2.52 / 2.50 | 2.32 / 0.88 / 0.91 / 0.89 | 41.61 / 43.77 / 43.97 / 44.02 | ng-measure 5s; commit ilk değişimlerde ~2 MB artıp sabit kalıyor |
+| 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro boşta (seans yok), kapalı notch | 0.000 | 147516 | 8.02 | 2.53 | 37.26 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 120s |
+| 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro çalışıyor, kapalı notch (saniyede bir) | 0.007 | 3410588 | 9.09 | 3.07 | 37.73 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 120s |
+| 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro duraklatılmış, kapalı notch | 0.000 | 70017 | 2.88 | 1.23 | 39.66 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 60s |
+| 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro çalışıyor, açık panel (saniyede bir) | 0.023 | 6331258 | 9.77 | 3.50 | 40.34 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 60s |
 
 ## DWM yükü (adım 4, 2026-11-29)
 - **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.
@@ -108,3 +112,14 @@ Aynı yöntem, 20 örnek, tek çekirdek ölçeği. Kullanıcı bilgisayarı kull
 
 - 2026-11-29'da görünür cam, içerik durgunken %6–15 ölçülmüştü; bu ölçümde %0. Cam yükü arkadaki pencere değiştikçe oluşur, bu yüzden arkada video oynarken yine artabilir.
 - Açık panelin yükü canlı ses dalgasındandır ve panel kapanınca biter (kullanıcı kararı 2026-11-29).
+
+## DWM yükü (Pomodoro dalı, 2026-12-05)
+2026-11-29 yöntemi (WMI), 20 örnek, tek çekirdek ölçeği; Liquid Glass görünür ve sabit, medya yok. Kullanıcı bilgisayarı kullanabildiği için değerler kabadır.
+
+| Durum | Ortalama % (iki tur) | Ortanca % |
+| --- | --- | --- |
+| NotchGlow yok (üç tur) | 0,5 / 0,0 / 0,0 | 0 |
+| Seans yok, kapalı notch | 0,0 / 0,2 | 0 |
+| Pomodoro çalışıyor, kapalı notch (saniyede bir) | 0,0 / 0,0 | 0 |
+
+- Saniyelik yeniden çizim DWM'de ölçülebilir yük getirmedi; kapalı hapta dakika:saniye kalır.
