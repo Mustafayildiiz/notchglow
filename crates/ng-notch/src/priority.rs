@@ -87,7 +87,7 @@ impl Selector {
     }
 
     pub fn select(&self, order: &[PriorityItem]) -> Selection {
-        let mut ranked: Vec<&Presentation> = self.items.iter().collect();
+        let mut ranked: Vec<&Presentation> = self.items.iter().filter(|i| !i.view.idle()).collect();
         ranked.sort_by(|a, b| {
             self.rank(a, order)
                 .cmp(&self.rank(b, order))
@@ -114,6 +114,33 @@ mod tests {
     #[test]
     fn empty_selects_nothing() {
         assert_eq!(Selector::new().select(&DEFAULT), Selection::default());
+    }
+
+    #[test]
+    fn idle_setup_never_competes() {
+        let setup = ViewState {
+            detail: Some(Box::new(ng_core::Detail::Pomodoro(
+                ng_core::PomodoroDetail::Setup {
+                    focus_min: None,
+                    break_min: None,
+                    sessions: 4,
+                },
+            ))),
+            ..view()
+        };
+        let mut s = Selector::new();
+        s.present("pomodoro", Pomodoro, setup);
+        assert_eq!(s.select(&DEFAULT), Selection::default());
+        assert!(s.get("pomodoro").is_some(), "kendi sekmesinde gösterilir");
+        s.present("media", Media, view());
+        s.set_interaction(Some("pomodoro"));
+        assert_eq!(
+            s.select(&DEFAULT),
+            Selection {
+                primary: Some("media"),
+                secondary: None
+            }
+        );
     }
 
     #[test]

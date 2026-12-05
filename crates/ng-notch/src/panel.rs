@@ -32,6 +32,9 @@ pub const OPEN_MAX_H: f32 = LIST_Y + 6.0 + ROW_STEP * MAX_ROWS as f32 + LIST_FOO
 
 /// Modül sekmeleri: x 30'dan 36×28, adım 38 (Figma "Bileşen/Modül Sekmeleri"; v2: 400 genişlik).
 pub const TAB_COUNT: usize = 9;
+/// Modülü olan sekmeler.
+pub const TAB_MEDIA: usize = 0;
+pub const TAB_POMODORO: usize = 1;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
@@ -68,6 +71,8 @@ pub enum Hit {
     Line(i8),
     /// "Senkronize et".
     Sync,
+    /// Pomodoro panelinin düğmesi.
+    Pomodoro(crate::pomodoro::Button),
 }
 
 impl Hit {

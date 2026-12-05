@@ -3,6 +3,7 @@
 //! içinde bulunur; her blokta `// SAFETY:` açıklaması zorunludur
 //! (`clippy::undocumented_unsafe_blocks`).
 //!
+//! - [`alarm`]: duvar saatine göre tek atımlık uyandırma (P-02, P-03, NF-04)
 //! - [`app_icon`]: uygulama ikonu (Shell; M-05 seçici)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
@@ -12,6 +13,7 @@
 //! - [`guard`]: WndProc için panik yalıtımı (NF-06)
 //! - [`http`]: WinHTTP ile bloklayan GET (ADR 0013, NF-08)
 //! - [`single_instance`]: tek örnek kilidi
+//! - [`sound`]: Windows bildirim sesi (P-03)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
@@ -21,6 +23,7 @@
 //! - [`watch`]: klasör değişim bildirimi (V-04)
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
+pub mod alarm;
 pub mod app_icon;
 pub mod audio;
 pub mod clock;
@@ -37,6 +40,7 @@ pub mod monitor;
 pub mod process;
 pub mod shell;
 pub mod single_instance;
+pub mod sound;
 pub mod tray;
 pub mod watch;
 pub mod window;

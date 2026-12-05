@@ -28,6 +28,9 @@ pub enum Event {
     },
     /// Kayıtlı bir zamanlayıcı tetiklendi.
     TimerFired(TimerId),
+    /// Modülün duvar saati alarmı çaldı (`ng_platform::alarm`). Yalnızca `module`
+    /// kimlikli modül işler.
+    Alarm { module: ModuleId },
     /// Bir modülün görünürlüğü değişti; zamanlayıcılar yeniden değerlendirilir.
     VisibilityChanged { module: ModuleId, visible: bool },
     /// Ayar klasöründe bir değişiklik oldu: uygulama ayar dosyasını yeniden okur (V-04).

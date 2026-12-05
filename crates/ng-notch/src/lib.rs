@@ -3,6 +3,7 @@
 //!
 //! - [`state`]: kapalı / hover / kısa genişleme / açık durum makinesi ve tetikleyiciler (N-02, N-04)
 //! - [`layout`]: Figma Şekil token'larından şekiller ve pencere sınırları; geçiş yayları
+//! - [`pomodoro`]: Pomodoro paneli, hapı ve kısa genişlemesi (P-01..P-04)
 //! - [`priority`]: öncelik seçici, tek ana öğe + bir ikincil nokta (N-09, 8.1 #11/#12)
 //! - [`visibility`]: Sabit / Göz atma / Akıllı ve tam ekranda gizleme (N-07, N-10)
 //! - [`placement`]: monitör modu ve açılış ekranı (N-05, N-11)
@@ -19,6 +20,7 @@ mod menu;
 mod paint;
 pub mod panel;
 pub mod placement;
+pub mod pomodoro;
 pub mod priority;
 pub mod runtime;
 mod scroll;

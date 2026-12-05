@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use ng_core::config::{self, MonitorMode, Visibility};
 use ng_core::{
     Command, Event, EventSender, LyricLine, LyricsCommand, LyricsState, MediaCommand, ModuleId,
-    TrackKey, ViewState, Waker, logging,
+    PomodoroCommand, PomodoroDetail, TrackKey, ViewState, Waker, logging,
 };
 use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
@@ -66,6 +66,7 @@ const LYRIC_SLACK: Duration = Duration::from_millis(15);
 /// Şarkıyı sunan ve sözleri veren modüller (ADR 0008 eki 2).
 const MEDIA: ModuleId = "media";
 const LYRICS: ModuleId = "lyrics";
+use crate::pomodoro::{self, ID as POMODORO};
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -220,6 +221,8 @@ pub struct Notch {
     glass_on: bool,
     selector: Selector,
     last_opened: Option<ModuleId>,
+    /// Açık panelde sekmeden seçilen modül; panel kapanınca unutulur.
+    tab: Option<ModuleId>,
     fullscreen_hint: FullscreenHint,
     /// Aktif monitör modunda notch'un bulunduğu monitör.
     active: Option<RectPx>,
@@ -300,6 +303,7 @@ impl Notch {
             glass_on: has_glass && effects_available() && !dev.no_glass,
             selector: Selector::new(),
             last_opened: None,
+            tab: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
             dismissed: false,
@@ -366,6 +370,7 @@ impl Notch {
             glow: self.glow_on,
             wave_progress: self.wave_progress,
             volume: self.volume,
+            others: self.selector.select(&self.cfg.priority).secondary.is_some(),
         }
     }
 
@@ -522,6 +527,9 @@ impl Notch {
 
     /// Açık panelde gösterilen modül (N-11 açılış ekranı).
     fn open_module(&self) -> Option<ModuleId> {
+        if let Some(m) = self.tab {
+            return Some(m);
+        }
         let sel = self.selector.select(&self.cfg.priority).primary;
         let avail: Vec<ModuleId> = self.selector.modules().collect();
         placement::open_screen(
@@ -542,9 +550,13 @@ impl Notch {
         let c = self.content_for(i);
         let media = c.as_ref().and_then(|v| v.media()).is_some();
         let rows = paint::selector_rows(c.as_ref(), self.views[i].ui);
-        let h = match self.layout_of(c.as_ref()) {
-            Some(l) => l.height(),
-            None => panel::open_height(media, rows),
+        let h = match (
+            self.layout_of(c.as_ref()),
+            c.as_ref().and_then(|v| v.pomodoro()),
+        ) {
+            (Some(l), _) => l.height(),
+            (None, Some(d)) => pomodoro::open_height(d),
+            (None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
         self.views[i].layout.set_open_height(h);
@@ -672,6 +684,12 @@ impl Notch {
             self.timers.stop(BROWSE_TIMER);
             self.lyrics_scroll = Scroll::default();
         }
+        if to != Phase::Open && !other_open {
+            // Etkileşim panelle biter: kapalı notch yeniden öncelik sırasına döner
+            // (süren Pomodoro'nun kalan süresi görünür kalır, P-02).
+            self.tab = None;
+            self.selector.set_interaction(None);
+        }
         if to == Phase::Short {
             // Bildirim yazısına göre genişler; diğer kısa genişlemeler en küçük genişlikte.
             let w = self.notice_of(i).map_or(0.0, |n| n.width);
@@ -769,27 +787,32 @@ impl Notch {
     fn update_clock(&mut self, i: usize) {
         let v = &self.views[i];
         let c = self.content_for(i);
-        let shows_time = self
-            .layout_of(c.as_ref())
-            .is_none_or(|l| l == LyricsLayout::Lines);
-        let need = v.shown
-            && !v.animating
-            && v.machine.phase() == Phase::Open
-            && v.ui.drag.is_none()
-            && shows_time
-            && c.and_then(|c| c.progress).is_some_and(|p| p.rate > 0.0);
-        if need {
-            self.timers.start(ViewTimer::Clock.id(i), CLOCK_TICK);
+        let phase = v.machine.phase();
+        let pomodoro = c.as_ref().is_some_and(|c| c.pomodoro().is_some());
+        let pill = matches!(phase, Phase::Closed | Phase::Hover);
+        let settled = v.shown && !v.animating;
+        let progress = c.as_ref().and_then(|c| c.progress);
+        let wait = if !settled {
+            None
+        } else if pomodoro {
+            // Kalan süre: gösterilen saniye değişeceği ana tek atımlık (NF-04).
+            (phase == Phase::Open || pill && !v.hiding)
+                .then(|| pomodoro::tick_wait(progress, Instant::now()))
+                .flatten()
         } else {
-            self.timers.stop(ViewTimer::Clock.id(i));
+            let shows_time = self
+                .layout_of(c.as_ref())
+                .is_none_or(|l| l == LyricsLayout::Lines);
+            let playing = progress.is_some_and(|p| p.rate > 0.0);
+            (phase == Phase::Open && v.ui.drag.is_none() && shows_time && playing)
+                .then_some(CLOCK_TICK)
+        };
+        match wait {
+            Some(d) => self.timers.start(ViewTimer::Clock.id(i), d),
+            None => self.timers.stop(ViewTimer::Clock.id(i)),
         }
         // Kapalı/hover hapta saat: yalnızca görünürken, dakika başında (polling yok).
-        let v = &self.views[i];
-        let pill = v.shown
-            && !v.hiding
-            && !v.animating
-            && matches!(v.machine.phase(), Phase::Closed | Phase::Hover);
-        if pill {
+        if settled && pill && !v.hiding && !pomodoro {
             let wait = ng_platform::clock::now().until_next_minute() + MINUTE_SLACK;
             self.timers.start(ViewTimer::Minute.id(i), wait);
         } else {
@@ -977,6 +1000,9 @@ impl Notch {
         }
         let (dx, dy) = self.panel_point(i, x, y);
         let c = self.content_for(i);
+        if let Some(d) = c.as_ref().and_then(|c| c.pomodoro()) {
+            return Some(self.pomodoro_hit(d, dx, dy));
+        }
         if let Some(pane) = self.pane(c.as_ref()) {
             let unsynced = pane.unsynced(c.as_ref().and_then(|c| c.progress), Instant::now());
             return Some(panel::hit_test_lyrics(dx, dy, pane.layout, unsynced));
@@ -995,12 +1021,68 @@ impl Notch {
     }
 
     fn command(&mut self, c: MediaCommand) {
-        if let Some(module) = self.open_module() {
+        if self.selector.get(MEDIA).is_some() {
             let _ = self.events.send(Event::Command {
-                module,
+                module: MEDIA,
                 command: Command::Media(c),
             });
         }
+    }
+
+    fn pomodoro_command(&self, c: PomodoroCommand) {
+        let _ = self.events.send(Event::Command {
+            module: POMODORO,
+            command: Command::Pomodoro(c),
+        });
+    }
+
+    /// Açık panelde sekmeye tıklama: gösterilecek modülü değiştirir. Modülü olmayan sekme
+    /// bir şey yapmaz.
+    fn select_tab(&mut self, i: usize, tab: usize) {
+        let target = match tab {
+            panel::TAB_MEDIA => MEDIA,
+            panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
+            _ => return,
+        };
+        let content = self.content_for(i);
+        let shown = match content.as_ref().and_then(|c| c.pomodoro()) {
+            Some(_) => POMODORO,
+            None => MEDIA,
+        };
+        if target == shown {
+            // Söz görünümünde medya sekmesi medya görünümüne döner.
+            if target == MEDIA && self.layout_of(content.as_ref()).is_some() {
+                self.set_lyrics_view(i, false);
+            }
+            return;
+        }
+        self.tab = Some(target);
+        self.last_opened = Some(target);
+        self.selector.set_interaction(Some(target));
+        self.views[i].ui.selector = false;
+        self.views[i].ui.hover = Hit::None;
+        self.fit_open(i);
+        self.animate(i, Phase::Open, SpringKind::Open);
+        // Panel değişirken kapanan ses çubuğu yeniden açılmaz.
+        self.bar_again = false;
+        if target == MEDIA {
+            self.command(MediaCommand::ReadVolume);
+        }
+    }
+
+    /// Paneldeki Pomodoro düğmeleri; ölçü çizimle aynı yazı genişliğinden alınır.
+    fn pomodoro_hit(&self, d: PomodoroDetail, x: f32, y: f32) -> Hit {
+        let tab = panel::hit_test(x, y, false, None);
+        if tab != Hit::None {
+            return tab;
+        }
+        let Some(gpu) = &self.gpu else {
+            return Hit::None;
+        };
+        let placed = pomodoro::buttons(d, &self.texts.pomodoro, &|s| {
+            gpu.text_width(s, pomodoro::LABEL_SIZE, pomodoro::LABEL_WEIGHT)
+        });
+        pomodoro::hit(x, y, &placed).map_or(Hit::None, Hit::Pomodoro)
     }
 
     fn panel_move(&mut self, i: usize, x: i32, y: i32) {
@@ -1033,19 +1115,29 @@ impl Notch {
             self.restart_for_update();
             return true;
         }
+        if let Hit::Tab(k) = hit {
+            self.select_tab(i, k);
+            return true;
+        }
         let content = self.content_for(i);
+        if let Hit::Pomodoro(b) = hit {
+            if let Some(d) = content.as_ref().and_then(|c| c.pomodoro()) {
+                // "Sıfırla" ya da "İptal et" sonrası panel süre ayarında kalır; açılış ekranı
+                // kuralı o sırada çalan medyaya geçirmesin.
+                self.tab = Some(POMODORO);
+                self.last_opened = Some(POMODORO);
+                self.pomodoro_command(b.command(d));
+            }
+            return true;
+        }
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
-            // Medya yokken yalnızca sekmeler var; Faz 1'de tek sekme (medya).
-            return matches!(hit, Hit::Tab(_));
+            return false;
         };
         let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
-            // Bildirim düğmesi yukarıda işlendi.
-            Hit::None | Hit::Notice => return false,
-            // Söz görünümünde medya sekmesi medya görünümüne döner.
-            Hit::Tab(0) if lyrics_on => self.set_lyrics_view(i, false),
-            Hit::Tab(_) => {}
+            // Bildirim düğmesi, sekmeler ve Pomodoro düğmeleri yukarıda işlendi.
+            Hit::None | Hit::Notice | Hit::Tab(_) | Hit::Pomodoro(_) => return false,
             // M-08: varsayılan yer pencereyse sözler süzülen pencerede açılır.
             Hit::Lyrics if !lyrics_on && self.lyrics_go_window() => {
                 self.open_float();
@@ -1322,7 +1414,11 @@ impl Notch {
                 }
                 (Src::Notch, WindowMsg::LButtonDown { x, y }) => {
                     // Kullanıcının etkileşimde olduğu öğe (8.1 #11; ADR 0008).
-                    let sel = self.selector.select(&self.cfg.priority).primary;
+                    let sel = if self.views[i].machine.phase() == Phase::Open {
+                        self.open_module()
+                    } else {
+                        self.selector.select(&self.cfg.priority).primary
+                    };
                     self.selector.set_interaction(sel);
                     if !self.panel_click(i, x, y) {
                         self.step(i, Input::Click);

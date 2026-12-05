@@ -18,7 +18,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{firefly, update};
+use crate::{firefly, pomodoro, update};
 
 /// Güncelleme satırı ve bildirimi (S-09).
 #[derive(Debug, Clone, Default)]
@@ -72,6 +72,8 @@ pub struct Texts {
     pub tray_appearance: String,
     /// Güncelleme metinleri (S-09).
     pub update: UpdateTexts,
+    /// Pomodoro metinleri (P-01..P-04).
+    pub pomodoro: pomodoro::Texts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -129,6 +131,7 @@ impl Texts {
                 ready: split("update-ready"),
                 notice_button: i.t("update-notice-button"),
             },
+            pomodoro: pomodoro::Texts::from_i18n(i),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -229,16 +232,18 @@ pub(crate) struct Ctx<'a> {
     pub wave_progress: bool,
     /// Oynatıcının bilinen ses düzeyi (ses düğmesi).
     pub volume: Option<ng_core::Volume>,
+    /// Seçicide ikincil bir öğe de var (N-09 nokta göstergesi).
+    pub others: bool,
 }
 
 impl Ctx<'_> {
-    fn at(&self, b: RectDip) -> RectDip {
+    pub(crate) fn at(&self, b: RectDip) -> RectDip {
         RectDip::new(self.shape.rect.x + b.x, self.shape.rect.y + b.y, b.w, b.h)
     }
     fn media(&self) -> Option<(&ViewState, &MediaDetail)> {
         self.content.and_then(|v| v.media().map(|m| (v, m)))
     }
-    fn c(&self, t: ng_theme::ByThemeTone<Color>) -> Color {
+    pub(crate) fn c(&self, t: ng_theme::ByThemeTone<Color>) -> Color {
         t.at(self.look)
     }
     /// Oturum ikonunun GPU görseli (yüklenmişse).
@@ -254,7 +259,7 @@ pub(crate) fn selector_rows(v: Option<&ViewState>, ui: Ui) -> Option<usize> {
     (ui.selector && !m.sessions.is_empty()).then(|| m.sessions.len().min(ROWS))
 }
 
-fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
+pub(crate) fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
     TextStyle {
         size,
         weight,
@@ -263,7 +268,7 @@ fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
     }
 }
 
-fn rounded(r: RectDip, radius: f32) -> ShapeDip {
+pub(crate) fn rounded(r: RectDip, radius: f32) -> ShapeDip {
     ShapeDip {
         rect: r,
         radii: Radii::new(radius, radius),
@@ -297,6 +302,12 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 
 /// İçeriği çizer (gövde dolgusundan sonra).
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    if let Some((v, d)) = c.content.and_then(|v| v.pomodoro().map(|d| (v, d))) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        return pomodoro::paint::content(p, c, v, d);
+    }
     match (c.phase, c.media()) {
         (Phase::Closed | Phase::Hover, Some((v, _))) => {
             // Tasarım v2 (`231:2`): solda dalga, ortada yazı (Semi Bold 13), sağda kapak.
@@ -391,8 +402,8 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
     }
 }
 
-/// Modül sekmeleri: dokuzu da çizilir; Faz 1'de yalnızca medya var, diğerleri soluk
-/// (kullanıcı kararı 2026-11-29).
+/// Modül sekmeleri: dokuzu da çizilir; gösterilen modülün sekmesi birincil renkte,
+/// diğerleri (henüz olmayanlar dahil) soluk (kullanıcı kararı 2026-11-29).
 fn tabs(p: &mut Painter<'_>, c: &Ctx<'_>) {
     const ICONS: [Icon; panel::TAB_COUNT] = [
         Icon::Muzik,
@@ -405,9 +416,13 @@ fn tabs(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Icon::Agent,
         Icon::Zil,
     ];
+    let shown = match c.content.and_then(ViewState::pomodoro) {
+        Some(_) => panel::TAB_POMODORO,
+        None => panel::TAB_MEDIA,
+    };
     // Tasarım v2: seçili sekmenin arkasında hap yok; seçili ikon birincil renkte.
     for (i, icon) in ICONS.iter().enumerate() {
-        let color = if i == 0 {
+        let color = if i == shown {
             c.c(tokens::color::TEXT_PRIMARY)
         } else {
             // Figma 04: etkin olmayan sekme `color/text-secondary` %74.
@@ -709,7 +724,7 @@ fn controls_row(p: &mut Painter<'_>, c: &Ctx<'_>, m: &MediaDetail, dy: f32) {
 }
 
 /// Figma "Durum katmanı": `color/text-primary`, görünür opaklık %8.
-fn hover_layer(primary: Color) -> Color {
+pub(crate) fn hover_layer(primary: Color) -> Color {
     Color {
         a: HOVER_ALPHA,
         ..primary
@@ -1042,6 +1057,8 @@ pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>, slide: f32) {
 pub(crate) enum Elem {
     /// Medya dışı içerik ya da kısa genişleme: bütün gövde.
     Body,
+    /// Pomodoro panelinin sekmeler altı.
+    Panel,
     Cover,
     Title,
     Subtitle,
@@ -1069,6 +1086,7 @@ impl Elem {
         matches!(
             self,
             Elem::Body
+                | Elem::Panel
                 | Elem::Title
                 | Elem::Subtitle
                 | Elem::Lines
@@ -1084,6 +1102,15 @@ impl Elem {
 pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
     use panel::LyricsLayout as L;
     let r = RectDip::new;
+    if c.content.is_some_and(|v| v.pomodoro().is_some()) {
+        return match c.phase {
+            Phase::Open => vec![
+                (Elem::Tabs, c.at(tabs_rect())),
+                (Elem::Panel, c.at(pomodoro::body(c.shape.rect.h))),
+            ],
+            _ => vec![(Elem::Body, c.shape.rect)],
+        };
+    }
     let Some((_, m)) = c.media() else {
         return match (c.phase, c.content) {
             (Phase::Open, None) => vec![
