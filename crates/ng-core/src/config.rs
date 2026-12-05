@@ -421,36 +421,87 @@ fn quarantine(path: &Path) -> LoadOutcome {
     LoadOutcome::Corrupt { backup }
 }
 
-pub fn save(path: &Path, cfg: &Config) -> io::Result<()> {
+/// Atomik yazar; yazılan metni döndürür.
+pub fn save(path: &Path, cfg: &Config) -> io::Result<String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let text = toml::to_string_pretty(cfg).map_err(io::Error::other)?;
     let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, text)?;
+    fs::write(&tmp, &text)?;
     // Windows'ta std::fs::rename hedefin üzerine yazar (MOVEFILE_REPLACE_EXISTING).
-    fs::rename(&tmp, path)
+    fs::rename(&tmp, path)?;
+    Ok(text)
 }
 
-/// Notch'ta seçilen temayı, tonu ve şekli dosyaya yazar (T-24). Dosya yazımdan hemen önce yeniden
-/// okunur: açılıştan sonra elle değiştirilen ayarlar korunur. Okunamazsa `current` yazılır
-/// (bozuk dosya `.bak` olur). Daha yeni sürümün dosyasına dokunulmaz ve `false` döner.
-pub fn save_look(
-    path: &Path,
-    current: &Config,
-    theme: ThemeChoice,
-    tone: ToneChoice,
-    shape: ShapeChoice,
-) -> io::Result<bool> {
-    let mut cfg = match load(path) {
-        (_, LoadOutcome::NewerSchema { .. }) => return Ok(false),
-        (fresh, LoadOutcome::Loaded) => fresh,
-        _ => current.clone(),
-    };
-    cfg.notch.theme = theme;
-    cfg.notch.tone = tone;
-    cfg.notch.shape = shape;
-    save(path, &cfg).map(|()| true)
+/// Çalışan uygulamanın ayar dosyası (S-01, V-04): bütün yazmalar tek yoldan geçer ve
+/// dosyanın son görülen metni tutulur; böylece uygulamanın kendi yazımı ve klasördeki
+/// başka dosyalar yeniden yükleme sayılmaz.
+#[derive(Debug)]
+pub struct ConfigFile {
+    path: PathBuf,
+    seen: Option<String>,
+}
+
+/// [`ConfigFile::reread`] sonucu.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reread {
+    /// Metin son görülenle aynı, dosya yok ya da boş: yapılacak bir şey yok.
+    Unchanged,
+    /// Dosya değişti ve okunabildi.
+    Changed(Box<Config>),
+    /// Dosya değişti ama çözümlenemedi (ör. yarım kayıt). Dosyaya dokunulmaz.
+    Invalid,
+}
+
+impl ConfigFile {
+    /// Dosyayı açılışta okur ([`load`] kurallarıyla: bozuk dosya `.bak` olur).
+    pub fn open(path: PathBuf) -> (Self, Config, LoadOutcome) {
+        let (cfg, outcome) = load(&path);
+        let seen = fs::read_to_string(&path).ok();
+        (Self { path, seen }, cfg, outcome)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Dosyayı çalışırken yeniden okur. [`load`]'dan farkı: hiçbir dosyayı taşımaz.
+    pub fn reread(&mut self) -> Reread {
+        let Ok(text) = fs::read_to_string(&self.path) else {
+            return Reread::Unchanged;
+        };
+        // Boş metin, düzenleyicinin yazmadan önce dosyayı boşaltmasıdır.
+        if text.trim().is_empty() || self.seen.as_deref() == Some(text.as_str()) {
+            return Reread::Unchanged;
+        }
+        let parsed = toml::from_str::<Config>(&text);
+        self.seen = Some(text);
+        match parsed {
+            Ok(cfg) => Reread::Changed(Box::new(cfg)),
+            Err(_) => Reread::Invalid,
+        }
+    }
+
+    /// Ayarı değiştirip yazar. Dosya yazımdan hemen önce yeniden okunur: açılıştan sonra
+    /// elle değiştirilen alanlar korunur. Okunamazsa `current` temel alınır (bozuk dosya
+    /// `.bak` olur). Daha yeni sürümün dosyasına dokunulmaz ve `None` döner. Dönen değer
+    /// dosyaya yazılan ayardır.
+    pub fn update(
+        &mut self,
+        current: &Config,
+        change: impl FnOnce(&mut Config),
+    ) -> io::Result<Option<Config>> {
+        let mut cfg = match load(&self.path) {
+            (_, LoadOutcome::NewerSchema { .. }) => return Ok(None),
+            (fresh, LoadOutcome::Loaded) => fresh,
+            _ => current.clone(),
+        };
+        change(&mut cfg);
+        let text = save(&self.path, &cfg)?;
+        self.seen = Some(text);
+        Ok(Some(cfg))
+    }
 }
 
 #[cfg(test)]
@@ -465,34 +516,59 @@ mod tests {
     }
 
     #[test]
-    fn saving_the_look_keeps_the_rest() {
-        let d = temp_dir("save-look");
+    fn updating_keeps_the_rest() {
+        let d = temp_dir("update");
         let p = d.join(FILE_NAME);
-        let current = Config::default();
-        let look = (ThemeChoice::Duz, ToneChoice::Acik);
-        let write = || save_look(&p, &current, look.0, look.1, ShapeChoice::Notch).unwrap();
+        let (mut file, current, _) = ConfigFile::open(p.clone());
+        let look = |c: &mut Config| {
+            c.notch.theme = ThemeChoice::Duz;
+            c.notch.shape = ShapeChoice::Notch;
+        };
         // Dosya yok: bellekteki ayarlar yazılır.
-        assert!(write());
-        assert_eq!(load(&p).0.notch.theme, look.0);
-        // Açılıştan sonra elle değiştirilen ayar korunur.
+        assert!(file.update(&current, look).unwrap().is_some());
+        assert_eq!(load(&p).0.notch.theme, ThemeChoice::Duz);
+        // Açılıştan sonra elle değiştirilen ayar korunur ve yazılan ayar döner.
         fs::write(
             &p,
             "[general]\nhide_from_capture = true\n[notch]\nvisibility = \"fixed\"\n[update]\ncheck = false\n",
         )
         .unwrap();
-        assert!(write());
-        let saved = load(&p).0;
-        assert!(saved.general.hide_from_capture);
-        assert!(!saved.update.check);
-        let n = saved.notch;
-        assert_eq!((n.theme, n.tone), look);
-        assert_eq!(n.shape, ShapeChoice::Notch);
-        assert_eq!(n.visibility, Visibility::Fixed);
+        let written = file.update(&current, look).unwrap().unwrap();
+        assert_eq!(written, load(&p).0);
+        assert!(written.general.hide_from_capture);
+        assert!(!written.update.check);
+        assert_eq!(written.notch.theme, ThemeChoice::Duz);
+        assert_eq!(written.notch.shape, ShapeChoice::Notch);
+        assert_eq!(written.notch.visibility, Visibility::Fixed);
         // Daha yeni sürümün dosyası değişmez.
         let newer = "schema_version = 99\n";
         fs::write(&p, newer).unwrap();
-        assert!(!write());
+        assert!(file.update(&current, look).unwrap().is_none());
         assert_eq!(fs::read_to_string(&p).unwrap(), newer);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reread_reports_only_outside_changes() {
+        let d = temp_dir("reread");
+        let p = d.join(FILE_NAME);
+        let (mut file, current, _) = ConfigFile::open(p.clone());
+        assert_eq!(file.reread(), Reread::Unchanged, "dosya yok");
+        file.update(&current, |c| c.notch.theme = ThemeChoice::Duz)
+            .unwrap();
+        assert_eq!(file.reread(), Reread::Unchanged, "kendi yazımımız");
+        fs::write(&p, "[general]\nlanguage = \"en\"\n").unwrap();
+        let Reread::Changed(cfg) = file.reread() else {
+            panic!("elle değişiklik görülmeli");
+        };
+        assert_eq!(cfg.general.language, Language::En);
+        assert_eq!(file.reread(), Reread::Unchanged, "aynı metin");
+        fs::write(&p, "").unwrap();
+        assert_eq!(file.reread(), Reread::Unchanged, "boşaltılmış dosya");
+        fs::write(&p, "[general\n").unwrap();
+        assert_eq!(file.reread(), Reread::Invalid);
+        assert!(p.exists(), "çalışırken bozuk dosya taşınmaz");
+        assert!(!p.with_extension("toml.bak").exists());
         let _ = fs::remove_dir_all(&d);
     }
 

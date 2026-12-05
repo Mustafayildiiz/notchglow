@@ -30,7 +30,7 @@ pub enum Event {
     TimerFired(TimerId),
     /// Bir modülün görünürlüğü değişti; zamanlayıcılar yeniden değerlendirilir.
     VisibilityChanged { module: ModuleId, visible: bool },
-    /// Yapılandırma yeniden yüklendi.
+    /// Ayar klasöründe bir değişiklik oldu: uygulama ayar dosyasını yeniden okur (V-04).
     ConfigChanged,
     /// Modül notch'ta içerik sunuyor veya sunumunu güncelliyor (ADR 0008). Görünüm
     /// kutulanır: küçük olaylar kanalda büyük bir enum taşımasın.

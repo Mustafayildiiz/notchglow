@@ -192,6 +192,8 @@ pub struct SessionItem {
 /// Güncelleme komutları (S-09).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateCommand {
+    /// Günde bir kendiliğinden denetimi açar ya da kapatır (`[update] check`, V-04).
+    SetAuto(bool),
     /// Şimdi denetle.
     Check,
     /// Bulunan sürümü indir.

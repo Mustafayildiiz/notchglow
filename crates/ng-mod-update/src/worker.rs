@@ -43,6 +43,8 @@ struct Found {
 }
 
 pub(crate) enum Msg {
+    /// Kendiliğinden denetim açıldı ya da kapandı; açılınca gecikmiş denetim hemen yapılır.
+    SetAuto(bool),
     Check,
     Download,
     Stop,
@@ -98,6 +100,7 @@ fn run(rx: &Receiver<Msg>, w: &mut Worker) {
                 }
             }
             Some(Msg::Download) => w.download(),
+            Some(Msg::SetAuto(on)) => w.settings.auto = on,
             Some(Msg::Stop) => return,
         }
     }

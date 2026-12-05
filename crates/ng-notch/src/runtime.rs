@@ -178,6 +178,16 @@ fn watch_effects(changed: &Arc<AtomicBool>, waker: HwndWaker) -> Option<EffectsW
     .ok()
 }
 
+/// Notch kısayolunu (N-04) açıksa kaydeder.
+fn register_hotkey(hotkeys: HotkeyHandle, cfg: &config::Notch) {
+    if cfg.triggers.hotkey {
+        match hotkeys.register(HOTKEY_ID, &cfg.hotkey) {
+            Ok(()) => logging::info("notch", "hotkey_registered"),
+            Err(e) => logging::warn("notch", e.kind()),
+        }
+    }
+}
+
 pub struct Notch {
     cfg: config::Notch,
     /// X-01 parıltısı (`[media] glow`).
@@ -265,12 +275,7 @@ impl Notch {
         let mut hooks = ShellHooks::install(lp);
         hooks.set_location(cfg.visibility == Visibility::Smart);
         let hotkeys = lp.hotkeys();
-        if cfg.triggers.hotkey {
-            match hotkeys.register(HOTKEY_ID, &cfg.hotkey) {
-                Ok(()) => logging::info("notch", "hotkey_registered"),
-                Err(e) => logging::warn("notch", e.kind()),
-            }
-        }
+        register_hotkey(hotkeys, cfg);
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         let mut n = Self {
             cfg: cfg.clone(),
@@ -439,6 +444,37 @@ impl Notch {
         self.cfg.theme = theme;
         self.cfg.tone = tone;
         self.cfg.shape = shape;
+        self.refresh_look();
+        let _ = self.events.send(Event::LookChanged { theme, tone, shape });
+    }
+
+    /// Değişen ayar dosyasını yeniden başlatmadan uygular (V-04): tema ve şekil, görünürlük,
+    /// monitör, tetikleyiciler, kısayol, öncelik, medya ve söz ayarları, arayüz metinleri.
+    /// Açık menü kapanır; süzülen söz penceresi açık kalır.
+    pub fn apply_config(
+        &mut self,
+        cfg: &config::Notch,
+        media: &config::Media,
+        lyrics: &config::Lyrics,
+        texts: Texts,
+    ) {
+        if self.cfg.hotkey != cfg.hotkey || self.cfg.triggers.hotkey != cfg.triggers.hotkey {
+            self.hotkeys.unregister(HOTKEY_ID);
+            register_hotkey(self.hotkeys, cfg);
+        }
+        self._hooks
+            .set_location(cfg.visibility == Visibility::Smart);
+        self.cfg = cfg.clone();
+        self.triggers = Triggers::from(&cfg.triggers);
+        self.glow_on = media.glow;
+        self.wave_progress = media.progress_style == config::ProgressStyle::Wave;
+        self.lyrics_cfg = lyrics.clone();
+        self.texts = texts;
+        self.refresh_look();
+    }
+
+    /// `cfg` ve metinlerle bütün pencereleri yeniden kurar.
+    fn refresh_look(&mut self) {
         self.look = look_of(&self.cfg);
         let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
         if !has_glass {
@@ -455,7 +491,6 @@ impl Notch {
         if float {
             self.open_float();
         }
-        let _ = self.events.send(Event::LookChanged { theme, tone, shape });
     }
 
     fn commit(&mut self) {
