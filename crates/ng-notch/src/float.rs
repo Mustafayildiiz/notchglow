@@ -14,7 +14,7 @@ use ng_theme::{Color, Look, tokens};
 
 use crate::paint::{self, Texts};
 use crate::panel;
-use crate::scroll::{LayerKey, Scroll};
+use crate::scroll::{self, LayerKey, Scroll};
 use crate::view::Body;
 
 /// Varsayılan ve en küçük boyut (DIP).
@@ -48,6 +48,8 @@ pub enum FHit {
     Retry,
     /// Ses çubuğunun tutamacı.
     Volume,
+    /// Senkron söz satırı: ortadaki satıra göre sıra.
+    Line(i8),
 }
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
@@ -207,6 +209,12 @@ impl FloatLayout {
         }
         if inside(self.volume_hit(), x, y) {
             return FHit::Volume;
+        }
+        let a = self.synced_area();
+        if inside(a, x, y)
+            && let Some(k) = scroll::row_at(y - a.y, a.h, a.h / 2.0, SYNCED_STEP)
+        {
+            return FHit::Line(k);
         }
         FHit::None
     }
@@ -613,6 +621,11 @@ mod tests {
             l.hit(t.x + t.w / 2.0, t.y + 2.0, true, false),
             FHit::Progress(0.5)
         );
+        let a = l.synced_area();
+        let mid = a.y + a.h / 2.0;
+        assert_eq!(l.hit(190.0, mid, true, false), FHit::Line(0));
+        assert_eq!(l.hit(190.0, mid + SYNCED_STEP, true, false), FHit::Line(1));
+        assert_eq!(l.hit(190.0, mid, false, false), FHit::None);
         assert_eq!(l.nchit(150.0, 20.0), NcHit::Caption);
         assert_eq!(l.nchit(375.0, 291.0), NcHit::ResizeBottomRight);
         assert_eq!(l.nchit(190.0, 150.0), NcHit::Client);

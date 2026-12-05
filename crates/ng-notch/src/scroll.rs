@@ -4,6 +4,7 @@
 //! - Senkron sözlerde görünüm etkin satırı izler. Tekerlek çevrilince serbest gezilir,
 //!   [`BROWSE_BACK`] sonra etkin satıra dönülür.
 //! - Düz metinde yalnızca tekerlek kaydırır.
+//! - Senkron sözlerde satıra tıklamak şarkıyı o satıra sarar; görünüm o satıra gelir.
 //! - Konum değişince satırlar eski yerinden yenisine kayar; önceki kayma bitmeden yenisi
 //!   başlarsa kalan yol eklenir, sıçrama olmaz.
 //!
@@ -67,10 +68,32 @@ impl Scroll {
         to != from
     }
 
+    /// Satıra tıklandı (`row`: ortadaki satıra göre sıra, [`row_at`]). Görünüm o satıra
+    /// gelir ve gezinme gibi sonra etkin satıra döner. Dönen değer sarılacak zaman; düz
+    /// metinde ve satır olmayan yerde `None`.
+    pub fn pick(&mut self, state: Option<&LyricsState>, active: i64, row: i8) -> Option<Duration> {
+        let Some(LyricsState::Synced(lines)) = state else {
+            return None;
+        };
+        let idx = self.position(state, active) + i64::from(row);
+        let at = lines.get(usize::try_from(idx).ok()?)?.at;
+        self.browse = Some(idx);
+        self.rest = 0;
+        Some(at)
+    }
+
     /// Senkron sözlerde geziliyor mu (dönüş zamanlayıcısı gerekir).
     pub fn browsing(self, state: Option<&LyricsState>) -> bool {
         self.browse.is_some() && matches!(state, Some(LyricsState::Synced(_)))
     }
+}
+
+/// Satır alanında `y` (alanın üstünden) hangi satıra denk geliyor: ortadaki satıra göre
+/// sıra. `center`: ortadaki satırın merkezi. Merkezi alanın dışında kalan satır sayılmaz.
+pub(crate) fn row_at(y: f32, area_h: f32, center: f32, step: f32) -> Option<i8> {
+    let k = ((y - center) / step).round();
+    let c = center + k * step;
+    (y >= 0.0 && y < area_h && c >= 0.0 && c <= area_h).then_some(k as i8)
 }
 
 /// Söz katmanının kimliği: aynıysa katman yeniden kurulmaz (süre etiketi, hover gibi
@@ -167,6 +190,35 @@ mod tests {
         // İlk satırdan önce de çevrilebilir.
         assert!(s.wheel(120, st, -1, 5));
         assert_eq!(s.position(st, -1), 0);
+    }
+
+    #[test]
+    fn click_picks_visible_synced_line() {
+        // Notch satır alanı: 112 yüksek, ortadaki satır 54'te, adım 22,5: beş satır.
+        let at = |y| row_at(y, 112.0, 54.0, 22.5);
+        assert_eq!(at(54.0), Some(0));
+        assert_eq!(at(9.0), Some(-2));
+        assert_eq!(at(99.0), Some(2));
+        assert_eq!(at(111.5), None, "altıncı satır görünmez");
+        assert_eq!(at(-1.0), None);
+        assert_eq!(at(112.0), None);
+
+        let st = synced(20);
+        let st = Some(&st);
+        let mut s = Scroll::default();
+        assert_eq!(s.pick(st, 5, 2), Some(Duration::from_secs(7)));
+        assert_eq!(s.position(st, 5), 7, "tıklanan satır ortaya gelir");
+        assert!(s.browsing(st));
+        // Gezerken tıklama görünen satıra göredir.
+        assert_eq!(s.pick(st, 7, -1), Some(Duration::from_secs(6)));
+        assert_eq!(Scroll::default().pick(st, 0, -2), None, "ilk satırdan önce");
+        assert_eq!(
+            Scroll::default().pick(st, 19, 1),
+            None,
+            "son satırdan sonra"
+        );
+        let st = plain(20);
+        assert_eq!(Scroll::default().pick(Some(&st), -1, 0), None, "düz metin");
     }
 
     #[test]

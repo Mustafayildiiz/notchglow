@@ -521,7 +521,31 @@ impl Notch {
                 }
             }
             FHit::Prev | FHit::Toggle | FHit::Next => {}
+            FHit::Line(row) => {
+                if m.as_ref().is_some_and(|m| m.can_seek) {
+                    self.float_seek_line(row);
+                }
+            }
         }
+    }
+
+    /// Tıklanan söz satırına sarar (yalnızca senkron sözler).
+    fn float_seek_line(&mut self, row: i8) {
+        let progress = self.selector.get(MEDIA).and_then(|p| p.view.progress);
+        let (Some(pr), Some(lyrics)) = (progress, self.float_lyrics()) else {
+            return;
+        };
+        let active = match &lyrics {
+            LyricsState::Synced(l) => paint::active_line(Some(pr), Instant::now(), l),
+            _ => -1,
+        };
+        let Some(f) = self.float.as_mut() else { return };
+        let Some(at) = f.scroll.pick(Some(&lyrics), active, row) else {
+            return;
+        };
+        self.timers.start(super::FLOAT_BROWSE_TIMER, BROWSE_BACK);
+        self.command(MediaCommand::Seek(at));
+        self.redraw_float();
     }
 
     /// Cihaz kaybında GPU bırakılmadan önce yüzey bırakılır (DComp hedefi pencere başına

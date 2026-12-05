@@ -77,6 +77,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - Satırlar yerinden yenisine kayar (240 ms); notch ve süzülen pencere aynı kuralı kullanır.
 - Fare tekerleği sözlerde gezdirir (bir çentik iki satır). Senkron sözlerde tekerlek durduktan 4 sn sonra çalan satıra dönülür; düz metin kaldığı yerde durur.
+- Senkron sözlerde satıra tıklamak şarkıyı o satıra sarar (kullanıcı 2026-12-05); notch ve süzülen pencerede aynı. Tıklanan satır ortaya gelir, 4 sn sonra görünüm çalan satırı izler. Düz metinde ve sarmaya izin vermeyen oynatıcıda tıklama bir şey yapmaz. Görünüm değişmez; üstüne gelme vurgusu çizilmedi.
 - Gezerken çalan satır nerede görünüyorsa orada vurgulu kalır.
 
 ### Medya ses çubuğu (M-02, kullanıcı tasarımı `268:32503`, 2026-12-04)

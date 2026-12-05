@@ -18,6 +18,8 @@
 
 use ng_render::RectDip;
 
+use crate::scroll;
+
 /// Açık panel yükseklikleri.
 pub const OPEN_EMPTY_H: f32 = 168.0;
 pub const OPEN_MEDIA_H: f32 = 230.0;
@@ -62,13 +64,15 @@ pub enum Hit {
     Volume,
     /// Güncelleme bildiriminin düğmesi (kısa genişleme).
     Notice,
+    /// Söz satırı: ortadaki satıra göre sıra.
+    Line(i8),
 }
 
 impl Hit {
     /// Aynı öğe mi (ilerlemede oran farkı önemsiz).
     pub fn same_target(self, other: Hit) -> bool {
         match (self, other) {
-            (Hit::Progress(_), Hit::Progress(_)) => true,
+            (Hit::Progress(_), Hit::Progress(_)) | (Hit::Line(_), Hit::Line(_)) => true,
             (a, b) => a == b,
         }
     }
@@ -376,6 +380,12 @@ pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
                 let t = track();
                 return Hit::Progress(((x - t.x) / t.w).clamp(0.0, 1.0));
             }
+            let a = lines_area();
+            if inside(a)
+                && let Some(k) = scroll::row_at(y - a.y, a.h, LINE_ACTIVE_Y, LINE_STEP)
+            {
+                return Hit::Line(k);
+            }
         }
         LyricsLayout::Error => {
             if inside(retry()) {
@@ -603,9 +613,10 @@ mod tests {
         );
         let (x, y) = c(tab(0));
         assert_eq!(hit_test_lyrics(x, y, Error), Hit::Tab(0));
-        // Satır alanı tıklanamaz.
         let (x, y) = c(lines_area());
-        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::None);
+        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::Line(0));
+        assert_eq!(hit_test_lyrics(x, y - LINE_STEP, Lines), Hit::Line(-1));
+        assert_eq!(hit_test_lyrics(x, y, Status), Hit::None);
     }
 
     #[test]
