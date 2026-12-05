@@ -30,16 +30,16 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | P-02 | Z | 2 | planlandı |  |
 | P-03 | O | 2 | planlandı |  |
 | P-04 | Ol | 2 | planlandı |  |
-| S-01 | Z | 2 | planlandı |  |
+| S-01 | Z | 2 | yapılıyor | tek oku-değiştir-yaz yolu ve canlı yenileme (ADR 0019); ayar penceresi dilim 4 (kendi D2D çizimimiz, kullanıcı kararı 2026-12-05) |
 | S-02 | O | 2 | planlandı |  |
-| S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN) |
+| S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN); dil `config.toml` değişince canlı uygulanır (ADR 0019) |
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
-| S-06 | O | 1 | yapıldı | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5 |
+| S-06 | O | 1 | yapıldı | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5; `config.toml` değişince yeniden başlatmadan uygulanır (ADR 0019) |
 | V-01 | Z | 1 | yapıldı | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
 | V-02 | Z | 1 | yapıldı | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1); şekil tepsi menüsünden seçilir ve `config.toml`'a yazılır (ADR 0015), ayarlar penceresi Faz 2 |
 | V-03 | Z | 1 | yapıldı | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
-| V-04 | O | 2 | planlandı |  |
+| V-04 | O | 2 | yapıldı | ADR 0019; `config::ConfigFile`, ng-platform `watch::DirWatch`, `Notch::apply_config`; tema ve şekil tepsi menüsünden ve `config.toml` değişince yeniden başlatmadan uygulanır. Ayar penceresi dilim 4 |
 | V-05 | Z | 1 | yapıldı | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
 | C-01 | Z | 3 | planlandı |  |
 | C-02 | Z | 3 | planlandı |  |
@@ -127,12 +127,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50) |
 | NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0; elle kare denetimi v1 kapısında (Faz 2) |
-| NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
+| NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs; ayar klasörü değişim bildirimiyle izlenir (ng-platform/src/watch.rs) |
 | NF-05 | — | 2 | planlandı |  |
 | NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs; app: notch `catch_unwind` ile yalıtılır (ADR 0008) |
 | NF-07 | — | 1 | ertelendi | Çoklu ekran ve karışık DPI: kullanıcı kararı 2026-12-05, zamanını kullanıcı bildirecek (Faz 1'in bilinen istisnası) |
 | NF-08 | — | tümü | yapılıyor | Ağ yalnızca: LRCLIB (sözler ekrandayken, ADR 0013); `api.github.com`, `github.com`, `release-assets.githubusercontent.com` (güncelleme, `[update] check = false` ile kendiliğinden denetim kapanır, ADR 0018). Telemetri yok |
-| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar) |
+| NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar); çalışırken bozuk ayar dosyası taşınmaz, eski ayar sürer (ADR 0019) |
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
 | NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | planlandı |  |

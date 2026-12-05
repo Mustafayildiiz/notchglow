@@ -15,14 +15,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ng_core::config::{self, LoadOutcome};
+use ng_core::config::{self, ConfigFile, LoadOutcome, Reread};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
-use ng_core::{Event, EventBus, ModuleHost, logging};
+use ng_core::{Command, Event, EventBus, EventSender, ModuleHost, UpdateCommand, logging};
 use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
 use ng_platform::tray::{TrayEvent, TrayIcon};
+use ng_platform::watch::DirWatch;
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
@@ -46,15 +47,67 @@ fn dev_args() -> (
     }
 }
 
-/// Menüden seçilen görünümü yazar. Yazılamazsa seçim bu oturumda geçerli kalır.
-fn save_look(path: Option<&Path>, cfg: &config::Config) {
-    let Some(path) = path else { return };
+/// Menüden seçilen görünümü yazar. Dosya yazımdan önce okunduğu için elle yapılmış başka
+/// değişiklikler de dönen ayardadır. Yazılamazsa `None`: seçim bu oturumda geçerli kalır.
+fn save_look(file: &mut ConfigFile, cfg: &config::Config) -> Option<config::Config> {
     let n = &cfg.notch;
-    match config::save_look(path, cfg, n.theme, n.tone, n.shape) {
-        Ok(true) => logging::info("config", "look_saved"),
-        Ok(false) => logging::warn("config", "newer_schema_not_written"),
-        Err(_) => logging::warn("config", "save_failed"),
+    let (theme, tone, shape) = (n.theme, n.tone, n.shape);
+    let written = file.update(cfg, |c| {
+        c.notch.theme = theme;
+        c.notch.tone = tone;
+        c.notch.shape = shape;
+    });
+    match written {
+        Ok(Some(c)) => {
+            logging::info("config", "look_saved");
+            Some(c)
+        }
+        Ok(None) => {
+            logging::warn("config", "newer_schema_not_written");
+            None
+        }
+        Err(_) => {
+            logging::warn("config", "save_failed");
+            None
+        }
     }
+}
+
+/// Dışarıdan değişen ayar dosyasını okur. Çözümlenemezse eski ayar kalır.
+fn reread(file: &mut ConfigFile) -> Option<config::Config> {
+    match file.reread() {
+        Reread::Changed(c) => Some(*c),
+        Reread::Unchanged => None,
+        Reread::Invalid => {
+            logging::warn("config", "reload_invalid");
+            None
+        }
+    }
+}
+
+/// Ayar klasörünü izler; her değişiklik [`Event::ConfigChanged`] olur (V-04).
+fn watch_config(file: &ConfigFile, events: EventSender) -> Option<DirWatch> {
+    let dir = match file.path().parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let watch = DirWatch::new(dir, move || {
+        // Alıcı kapanmışsa uygulama kapanıyordur.
+        let _ = events.send(Event::ConfigChanged);
+    });
+    if watch.is_none() {
+        logging::warn("config", "watch_failed");
+    }
+    watch
+}
+
+/// Notch pencerelerinin yeniden kurulmasını gerektiren bir ayar mı değişti? Güncelleme
+/// ayarı yalnızca modülü ilgilendirir.
+fn rebuilds_notch(old: &config::Config, new: &config::Config) -> bool {
+    old.general != new.general
+        || old.notch != new.notch
+        || old.media != new.media
+        || old.lyrics != new.lyrics
 }
 
 /// Notch çağrılarını paniğe karşı yalıtır (ADR 0008: notch bir modül değildir). Panik
@@ -91,14 +144,17 @@ fn main() {
     }
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
-    let (mut cfg, outcome) = match &cfg_path {
-        Some(p) => config::load(p),
-        None => (config::Config::default(), LoadOutcome::Missing),
+    let (mut cfg_file, mut cfg, outcome) = match cfg_path {
+        Some(p) => {
+            let (file, cfg, outcome) = ConfigFile::open(p);
+            (Some(file), cfg, outcome)
+        }
+        None => (None, config::Config::default(), LoadOutcome::Missing),
     };
     if let LoadOutcome::Corrupt { .. } = outcome {
         logging::warn("config", "corrupt_reset_to_defaults");
     }
-    let i18n = I18n::new(cfg.general.language);
+    let mut i18n = I18n::new(cfg.general.language);
     // S-06: ilk pencereden önce; sonradan kurulan pencereler de aynı ayarı alır.
     ng_platform::window::set_hide_from_capture(cfg.general.hide_from_capture);
 
@@ -158,7 +214,7 @@ fn main() {
     };
     // Tepsi simgesi (T-24) notch'a değil uygulamaya aittir: notch dursa da çıkış çalışır.
     let mut tray = TrayIcon::new(&event_loop, &i18n.t("app-name"), ng_notch::tray_image);
-    let exit_label = i18n.t("tray-exit");
+    let mut exit_label = i18n.t("tray-exit");
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);
     }
@@ -183,6 +239,10 @@ fn main() {
         }
     }
 
+    // Ayar dosyası elle ya da (sonra) ayar penceresinden değişince canlı uygulanır (V-04).
+    let _watch = cfg_file
+        .as_ref()
+        .and_then(|f| watch_config(f, bus.sender()));
     let tx = bus.sender();
     let loop_host = Rc::clone(&host);
     let restart = Rc::new(Cell::new(false));
@@ -210,6 +270,8 @@ fn main() {
             tray.set_fallback_exit(&exit_label);
         }
         let mut quit = false;
+        // Boşaltma sırasında toplanır, sonra bir kez uygulanır.
+        let mut next = None;
         bus.drain(|ev| {
             quit |= matches!(ev, Event::Shutdown | Event::RestartForUpdate);
             if ev == Event::RestartForUpdate {
@@ -219,11 +281,42 @@ fn main() {
                 cfg.notch.theme = theme;
                 cfg.notch.tone = tone;
                 cfg.notch.shape = shape;
-                save_look(cfg_path.as_deref(), &cfg);
+                if let Some(f) = cfg_file.as_mut() {
+                    next = save_look(f, &cfg).or(next.take());
+                }
+            }
+            if ev == Event::ConfigChanged
+                && let Some(f) = cfg_file.as_mut()
+            {
+                next = reread(f).or(next.take());
             }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        if let Some(new) = next.filter(|c| *c != cfg) {
+            let old = std::mem::replace(&mut cfg, new);
+            logging::info("config", "applied");
+            if old.general.language != cfg.general.language {
+                i18n = I18n::new(cfg.general.language);
+                exit_label = i18n.t("tray-exit");
+                if notch.is_none() {
+                    tray.set_fallback_exit(&exit_label);
+                }
+            }
+            // S-06: yeniden kurulan pencereler yeni ayarı alır.
+            ng_platform::window::set_hide_from_capture(cfg.general.hide_from_capture);
+            if old.update.check != cfg.update.check {
+                loop_host.borrow_mut().dispatch(&Event::Command {
+                    module: ng_mod_update::ID,
+                    command: Command::Update(UpdateCommand::SetAuto(cfg.update.check)),
+                });
+            }
+            if rebuilds_notch(&old, &cfg) {
+                with_notch(&mut notch, |n| {
+                    n.apply_config(&cfg.notch, &cfg.media, &cfg.lyrics, Texts::from_i18n(&i18n));
+                });
+            }
+        }
         if ng_platform::window::take_hide_from_capture_failure() {
             logging::warn("capture", "hide_failed");
         }

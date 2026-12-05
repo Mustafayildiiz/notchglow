@@ -93,6 +93,7 @@ impl Module for UpdateModule {
             && let Some(tx) = &self.tx
         {
             let _ = tx.send(match c {
+                UpdateCommand::SetAuto(on) => worker::Msg::SetAuto(*on),
                 UpdateCommand::Check => worker::Msg::Check,
                 UpdateCommand::Download => worker::Msg::Download,
             });

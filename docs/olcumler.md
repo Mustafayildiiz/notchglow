@@ -64,6 +64,9 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-12-04 | 06b69a2 | süzülen söz penceresi ve ses çubuğu açık | 0.017 | 6974605 | 11.10 | 3.97 | 41.28 | ng-measure 45s; geliştirici derlemesi, sahte medya çalıyor; kullanıcı bilgisayarı kullanabildi; boşta değil |
 | 2026-12-04 | 06b69a2 | 40 aç/kapa sonrası kapalı (birikme denetimi) | 0.000 | 62579 | 1.21 | 0.55 | 41.59 | ng-measure 45s; commit büyümedi |
 | 2026-12-05 | d7eeb50 | **Faz 1 kapanış**: ürün derlemesi, kullanıcının ayarı, notch kapalı, kullanıcı dokunmadan | 0.000 | 540354 | 10.75 | 3.40 | 46.90 | ng-measure 60s; başlatmadan dakikalar sonra; tepe WS 74,19 MB (kırpmadan önce); tek monitör |
+| 2026-12-05 | f9c4410 | canlı ayar (V-04): boşta, geliştirici derlemesi, geçici ayar, notch pencere altında gizli | 0.005 | 1432450 | 6.84 | 2.55 | 41.70 | ng-measure 60s; açılıştan 20 s sonra |
+| 2026-12-05 | f9c4410 | canlı ayar: 29 ayar değişimi sonrası boşta | 0.000 | 281158 | 3.27 | 1.21 | 44.11 | ng-measure 60s |
+| 2026-12-05 | f9c4410 | canlı ayar birikme denetimi: açılış / 50 / 150 / 250 değişim sonrası | 0.000 | — | 6.33 / 2.48 / 2.52 / 2.50 | 2.32 / 0.88 / 0.91 / 0.89 | 41.61 / 43.77 / 43.97 / 44.02 | ng-measure 5s; commit ilk değişimlerde ~2 MB artıp sabit kalıyor |
 
 ## DWM yükü (adım 4, 2026-11-29)
 - **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.

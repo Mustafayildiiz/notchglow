@@ -842,16 +842,22 @@ fn open_lyrics(
     }
 }
 
-/// "Senkronize et" düğmesi (M-06; Figma `295:31911`): yarı saydam vurgu dolgusu, Yüksek
-/// Kontrast'ta tam. Notch ve süzülen pencere ortak.
+/// "Senkronize et" dolgusunun opaklığı. Yüksek Kontrast ve Material You'da tamdır: yarı
+/// saydam dolguda Material You yazı karşıtlığı 4,5:1'in altında kalıyordu (kullanıcı
+/// kararı 2026-12-05).
+fn sync_alpha(theme: ng_theme::Theme) -> f32 {
+    match theme {
+        ng_theme::Theme::YuksekKontrast | ng_theme::Theme::MaterialYou => 1.0,
+        _ => SYNC_ALPHA,
+    }
+}
+
+/// "Senkronize et" düğmesi (M-06; Figma `295:31911`): yarı saydam vurgu dolgusu
+/// ([`sync_alpha`]). Notch ve süzülen pencere ortak.
 pub(crate) fn sync_button(p: &mut Painter<'_>, look: Look, b: RectDip, text: &str, hover: bool) {
     let on = tokens::color::ON_ACCENT.at(look);
     let accent = tokens::color::ACCENT.at(look);
-    let alpha = if look.theme == ng_theme::Theme::YuksekKontrast {
-        1.0
-    } else {
-        SYNC_ALPHA
-    };
+    let alpha = sync_alpha(look.theme);
     let b = rounded(b, SYNC_RADIUS);
     p.fill_shape(
         b,
@@ -1515,6 +1521,40 @@ pub(crate) fn glow(look: Look, v: Option<&ViewState>, enabled: bool) -> Option<C
 mod tests {
     use super::*;
     use ng_core::{Detail, SessionItem};
+
+    /// WCAG karşıtlığı (opak renkler).
+    fn contrast(a: Color, b: Color) -> f32 {
+        let lum = |c: Color| {
+            let f = |v: f32| {
+                if v <= 0.040_45 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        };
+        let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
+        x.max(y) / x.min(y)
+    }
+
+    #[test]
+    fn sync_button_text_is_readable_on_material_you() {
+        let theme = ng_theme::Theme::MaterialYou;
+        assert_eq!(sync_alpha(theme), 1.0);
+        for tone in [ng_theme::Tone::Koyu, ng_theme::Tone::Acik] {
+            let look = Look {
+                theme,
+                tone,
+                ..Look::default()
+            };
+            let ratio = contrast(
+                tokens::color::ACCENT.at(look),
+                tokens::color::ON_ACCENT.at(look),
+            );
+            assert!(ratio >= 4.5, "{tone:?}: {ratio}");
+        }
+    }
 
     fn media(live: bool, sessions: usize) -> ViewState {
         ViewState {
