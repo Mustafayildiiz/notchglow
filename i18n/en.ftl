@@ -25,6 +25,7 @@ lyrics-error-title = The lyrics service didn't respond
 lyrics-error-body = Music keeps playing. Trying again automatically in { $secs } s.
 lyrics-error-body-manual = Music keeps playing.
 lyrics-retry = Try again
+lyrics-sync = Sync
 lyrics-window-idle-title = Nothing is playing
 lyrics-window-idle-body = Lyrics appear here when music starts
 # Tray icon menu (T-24)

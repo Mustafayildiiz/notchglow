@@ -5,7 +5,8 @@
 //! yeniden tıklanınca ya da fare çekildikten bir süre sonra kapanır. Çubuk ayrı bir
 //! penceredir: yalnızca açıkken vardır. Fare çubuğun üstündeyken panel açık kalır.
 //!
-//! Ses düzeyi panel, söz penceresi ya da çubuk açılınca bir kez okunur, sonra yalnızca ayarlanınca güncellenir (polling yok).
+//! Ses düzeyi panel, söz penceresi ya da çubuk açılınca ve fare tutamaca ya da çubuğa geri
+//! geldikçe okunur, ayarlanınca güncellenir (polling yok).
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -75,7 +76,9 @@ impl Notch {
         self.bar_hover = over.then_some(owner);
         if over {
             self.timers.stop(super::VOLUME_CLOSE_TIMER);
-            if !self.volume_open_for(owner) {
+            if self.volume_open_for(owner) {
+                self.command(MediaCommand::ReadVolume);
+            } else {
                 self.timers.start(super::VOLUME_DWELL_TIMER, DWELL);
             }
         } else {
@@ -368,6 +371,10 @@ impl Notch {
                 let changed = !hit.same_target(b.hover);
                 b.hover = hit;
                 if entered {
+                    // Bu arada karıştırıcıdan ya da oynatıcıdan değişmiş olabilir.
+                    if !dragging {
+                        self.command(MediaCommand::ReadVolume);
+                    }
                     self.timers.stop(super::VOLUME_CLOSE_TIMER);
                     // Fare çubuktayken panel açık kalır.
                     if let Owner::View(id) = owner

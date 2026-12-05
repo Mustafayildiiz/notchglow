@@ -320,6 +320,12 @@ impl Notch {
         let style = self.style();
         let volume_open = self.volume_open_for(Owner::Float);
         let Some(f) = self.float.as_mut() else { return };
+        // Gezilen satır etkin olduysa görünüm yeniden etkin satırı izler.
+        if let Some(st @ LyricsState::Synced(l)) = &lyrics {
+            let progress = content.as_ref().and_then(|c| c.progress);
+            f.scroll
+                .settle(Some(st), paint::active_line(progress, Instant::now(), l));
+        }
         let layout = f.layout();
         let hover = f.hover;
         let Some(surface) = f.surface.as_mut() else {
@@ -405,9 +411,12 @@ impl Notch {
         let retry = matches!(lyrics, Some(LyricsState::Failed { .. }));
         let Some(f) = self.float.as_mut() else { return };
         let s = f.scale.get().max(0.1);
+        let unsynced = float::unsynced(lyrics.as_ref(), f.scroll, progress, Instant::now());
         match m {
             WindowMsg::MouseMove { x, y } => {
-                let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
+                let hit = f
+                    .layout()
+                    .hit(x as f32 / s, y as f32 / s, media, retry, unsynced);
                 let old = std::mem::replace(&mut f.hover, hit);
                 if (old == FHit::Volume) != (hit == FHit::Volume) {
                     self.volume_handle(Owner::Float, hit == FHit::Volume);
@@ -427,7 +436,9 @@ impl Notch {
                 }
             }
             WindowMsg::LButtonDown { x, y } => {
-                let hit = f.layout().hit(x as f32 / s, y as f32 / s, media, retry);
+                let hit = f
+                    .layout()
+                    .hit(x as f32 / s, y as f32 / s, media, retry, unsynced);
                 self.float_click(hit);
             }
             WindowMsg::Wheel { delta } if f.hover == FHit::Volume => self.volume_wheel(delta),
@@ -439,10 +450,7 @@ impl Notch {
                 };
                 let rows = f.layout().plain_rows();
                 let moved = f.scroll.wheel(delta, Some(&lyrics), active, rows);
-                let browsing = f.scroll.browsing(Some(&lyrics));
-                if browsing {
-                    self.timers.start(super::FLOAT_BROWSE_TIMER, BROWSE_BACK);
-                }
+                self.timers.stop(super::FLOAT_BROWSE_TIMER);
                 if moved {
                     self.redraw_float();
                 }
@@ -505,6 +513,13 @@ impl Notch {
             FHit::Close => self.close_float(),
             FHit::Back => self.back_to_notch(),
             FHit::Retry => self.lyrics_command(LyricsCommand::Retry),
+            FHit::Sync => {
+                self.timers.stop(super::FLOAT_BROWSE_TIMER);
+                if let Some(f) = self.float.as_mut() {
+                    f.reset_scroll();
+                }
+                self.redraw_float();
+            }
             FHit::Prev if m.as_ref().is_some_and(|m| m.can_prev) => {
                 self.command(MediaCommand::Previous)
             }

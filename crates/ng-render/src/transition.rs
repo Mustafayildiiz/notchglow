@@ -33,11 +33,14 @@ pub enum Role {
     Exit,
 }
 
-/// Bir öğe: eski ve yeni dikdörtgeni (pencereye göre DIP) ve rolü. `Enter`'da `from`,
-/// `Exit`'te `to` kullanılmaz.
+/// Bir öğe: eski ve yeni dikdörtgeni (pencereye göre DIP) ve rolü. `Enter`'da `from` ve
+/// `start`, `Exit`'te `to` kullanılmaz.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Element {
+    /// Eski sahne yüzeyindeki yeri.
     pub from: RectDip,
+    /// Ekranda harekete başladığı yer: `from`; yarıda kesilen geçişte o an durduğu yer.
+    pub start: RectDip,
     pub to: RectDip,
     pub role: Role,
 }
@@ -213,17 +216,18 @@ pub(crate) unsafe fn build(
         for el in elements {
             match el.role {
                 Role::Move => {
-                    piece(dcomp, container, new, el.to, el.from, el.to, scale, params)?;
+                    piece(dcomp, container, new, el.to, el.start, el.to, scale, params)?;
                 }
                 Role::Morph => {
                     // Metin ölçeklenmez, yalnızca kayar: eski hal kendi boyunda yeni yere
                     // doğru kayarken söner, yeni hal kendi boyunda eski yerden gelir.
                     // Ölçeklenen metin bulanık, iki boyutta üst üste görünüyordu.
-                    let (f, t) = (el.from, el.to);
+                    let (f, s, t) = (el.from, el.start, el.to);
+                    let old_start = RectDip::new(s.x, s.y, f.w, f.h);
                     let old_end = RectDip::new(t.x, t.y, f.w, f.h);
-                    let fx = piece(dcomp, container, old, f, f, old_end, scale, params)?;
+                    let fx = piece(dcomp, container, old, f, old_start, old_end, scale, params)?;
                     opacity(dcomp, &fx, 1.0, 0.0, MORPH_OUT_DELAY, MORPH_OUT)?;
-                    let new_start = RectDip::new(f.x, f.y, t.w, t.h);
+                    let new_start = RectDip::new(s.x, s.y, t.w, t.h);
                     let fx = piece(dcomp, container, new, t, new_start, t, scale, params)?;
                     opacity(dcomp, &fx, 0.0, 1.0, 0.0, MORPH_IN)?;
                 }
@@ -233,7 +237,7 @@ pub(crate) unsafe fn build(
                 }
                 Role::Exit => {
                     let fx = piece(
-                        dcomp, container, old, el.from, el.from, el.from, scale, params,
+                        dcomp, container, old, el.from, el.start, el.start, scale, params,
                     )?;
                     opacity(dcomp, &fx, 1.0, 0.0, 0.0, EXIT)?;
                 }

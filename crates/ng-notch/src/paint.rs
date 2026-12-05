@@ -59,6 +59,7 @@ pub struct Texts {
     pub lyrics_error_auto: (String, String),
     pub lyrics_error_manual: String,
     pub lyrics_retry: String,
+    pub lyrics_sync: String,
     /// Süzülen pencerede çalan yokken (M-07).
     pub float_idle_title: String,
     pub float_idle_body: String,
@@ -107,6 +108,7 @@ impl Texts {
             volume_none: i.t("media-volume-none"),
             lyrics_error_manual: i.t("lyrics-error-body-manual"),
             lyrics_retry: i.t("lyrics-retry"),
+            lyrics_sync: i.t("lyrics-sync"),
             float_idle_title: i.t("lyrics-window-idle-title"),
             float_idle_body: i.t("lyrics-window-idle-body"),
             app_name: i.t("app-name"),
@@ -171,6 +173,15 @@ pub(crate) struct LyricsPane<'a> {
 }
 
 impl LyricsPane<'_> {
+    /// "Senkronize et" görünür mü (senkron sözlerde görünüm etkin satırdan ayrı).
+    pub fn unsynced(&self, progress: Option<ng_core::Progress>, now: Instant) -> bool {
+        let Some(LyricsState::Synced(lines)) = self.state else {
+            return false;
+        };
+        self.scroll
+            .unsynced(self.state, active_line(progress, now, lines))
+    }
+
     /// Söz durumundan yerleşim.
     /// Yükleniyor da satır yerleşimindedir: sözler gelince panel ikinci kez büyümesin
     /// (kullanıcı şartı 2026-11-30, kesintisiz açılış). Bulunamazsa bir kez küçülür.
@@ -188,6 +199,9 @@ impl LyricsPane<'_> {
 const APP_TILE: Color = Color::rgba(0.95, 0.45, 0.30, 1.0);
 /// Düğmenin hover katmanı (Figma "Durum katmanı" `color/text-primary`; görünür opaklık).
 const HOVER_ALPHA: f32 = 0.08;
+/// "Senkronize et" düğmesinin dolgu opaklığı ve köşesi (Figma `295:31911`).
+const SYNC_ALPHA: f32 = 0.7;
+const SYNC_RADIUS: f32 = 10.0;
 /// Figma 04: etkin olmayan sekme ikonunun çizgi opaklığı.
 const TAB_IDLE_ALPHA: f32 = 0.74;
 /// Seçicide en fazla satır.
@@ -754,6 +768,15 @@ fn open_lyrics(
                 c.at(panel::source()),
                 style(tokens::r#type::TYPE_11, 400, disabled, Align::Center),
             );
+            if l.unsynced(progress_of(c), c.now) {
+                sync_button(
+                    p,
+                    c.look,
+                    c.at(panel::sync_button()),
+                    &c.texts.lyrics_sync,
+                    c.ui.hover == Hit::Sync,
+                );
+            }
             progress_row(p, c, v, m, 112.0);
             controls_row(p, c, m, 112.0);
         }
@@ -819,6 +842,34 @@ fn open_lyrics(
     }
 }
 
+/// "Senkronize et" düğmesi (M-06; Figma `295:31911`): yarı saydam vurgu dolgusu, Yüksek
+/// Kontrast'ta tam. Notch ve süzülen pencere ortak.
+pub(crate) fn sync_button(p: &mut Painter<'_>, look: Look, b: RectDip, text: &str, hover: bool) {
+    let on = tokens::color::ON_ACCENT.at(look);
+    let accent = tokens::color::ACCENT.at(look);
+    let alpha = if look.theme == ng_theme::Theme::YuksekKontrast {
+        1.0
+    } else {
+        SYNC_ALPHA
+    };
+    let b = rounded(b, SYNC_RADIUS);
+    p.fill_shape(
+        b,
+        Color {
+            a: accent.a * alpha,
+            ..accent
+        },
+    );
+    if hover {
+        p.fill_shape(b, hover_layer(on));
+    }
+    p.text(
+        text,
+        b.rect,
+        style(tokens::r#type::TYPE_11, 600, on, Align::Center),
+    );
+}
+
 /// Güncelleme bildirimi (S-09; Figma `250:137810`): logo, ileti, "Yeniden başlat".
 fn notice(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState) {
     let width = |s: &str| p.text_width(s, tokens::r#type::TYPE_13, 600);
@@ -880,6 +931,7 @@ pub(crate) fn layer_key(
     LayerKey {
         lines,
         active,
+        unsynced: scroll.unsynced(state, active),
         pos: scroll.position(state, active),
         rect,
     }
@@ -944,7 +996,11 @@ pub(crate) fn lyric_lines(p: &mut Painter<'_>, c: &Ctx<'_>, slide: f32) {
             if a < 0 {
                 row(p, "", a - pos, true, disabled);
             }
+            let unsynced = l.scroll.unsynced(l.state, a);
             for k in visible.clone() {
+                if unsynced && k >= i64::from(panel::SYNC_ROW) {
+                    break;
+                }
                 let idx = pos + k;
                 let Some(line) = usize::try_from(idx).ok().and_then(|i| lines.get(i)) else {
                     continue;
@@ -1128,39 +1184,46 @@ fn tabs_rect() -> RectDip {
     RectDip::new(a.x, a.y, b.right() - a.x, a.h)
 }
 
-/// İki sahneden geçiş öğeleri: ortak öğeler kayar (metinler birbirine geçerek), yeniler
-/// belirir, eskiler söner.
 /// Ortak öğenin kayarak geçebileceği en büyük yatay mesafe (DIP, merkezler arası).
 const MAX_SLIDE_X: f32 = 80.0;
 
+/// Yatayda çok yer değiştiren öğe uçmaz (v2: kapak kapalıda sağda, açıkta solda; dalga
+/// tersi): eski yerinde söner, yeni yerinde belirir. Uçarken başlığın üstünden geçip
+/// birbirine giriyordu (kare kaydı 2026-11-30).
+fn jumps(from: RectDip, to: RectDip) -> bool {
+    let (a, b) = (from.x + from.w / 2.0, to.x + to.w / 2.0);
+    (a - b).abs() > MAX_SLIDE_X
+}
+
+/// İki sahneden geçiş öğeleri: ortak öğeler kayar (metinler birbirine geçerek), yeniler
+/// belirir, eskiler söner.
+///
+/// `old`: eski sahne yüzeyindeki yerler; `at`: öğelerin ekranda durduğu yerler (yerleşmiş
+/// görünümde `old` ile aynı, yarıda kesilen geçişte [`in_flight`]).
 pub(crate) fn transition(
     old: &[(Elem, RectDip)],
+    at: &[(Elem, RectDip)],
     new: &[(Elem, RectDip)],
 ) -> Vec<ng_render::transition::Element> {
     use ng_render::transition::{Element, Role};
     let mut out = Vec::with_capacity(old.len() + new.len());
-    // Yatayda çok yer değiştiren öğe uçmaz (v2: kapak kapalıda sağda, açıkta solda; dalga
-    // tersi): eski yerinde söner, yeni yerinde belirir. Uçarken başlığın üstünden geçip
-    // birbirine giriyordu (kare kaydı 2026-11-30).
-    let jumps = |from: RectDip, to: RectDip| {
-        let (a, b) = (from.x + from.w / 2.0, to.x + to.w / 2.0);
-        (a - b).abs() > MAX_SLIDE_X
-    };
-    let shared = |e: Elem| -> Option<RectDip> {
-        old.iter()
-            .find(|(o, _)| *o == e)
-            .map(|&(_, r)| r)
-            .filter(|&from| new.iter().any(|&(n, to)| n == e && !jumps(from, to)))
+    let shared = |e: Elem| -> Option<(RectDip, RectDip)> {
+        let (from, start) = (rect_of(old, e)?, rect_of(at, e)?);
+        new.iter()
+            .any(|&(n, to)| n == e && !jumps(start, to))
+            .then_some((from, start))
     };
     for &(e, to) in new {
         match shared(e) {
-            Some(from) => out.push(Element {
+            Some((from, start)) => out.push(Element {
                 from,
+                start,
                 to,
                 role: if e.morphs() { Role::Morph } else { Role::Move },
             }),
             None => out.push(Element {
                 from: to,
+                start: to,
                 to,
                 role: Role::Enter,
             }),
@@ -1168,14 +1231,46 @@ pub(crate) fn transition(
     }
     for &(e, from) in old {
         if shared(e).is_none() {
+            let start = rect_of(at, e).unwrap_or(from);
             out.push(Element {
                 from,
-                to: from,
+                start,
+                to: start,
                 role: Role::Exit,
             });
         }
     }
     out
+}
+
+fn rect_of(scene: &[(Elem, RectDip)], e: Elem) -> Option<RectDip> {
+    scene.iter().find(|(o, _)| *o == e).map(|&(_, r)| r)
+}
+
+/// Yarıda kesilen geçişte `target` sahnesinin öğelerinin ekranda durduğu yerler: geçişin
+/// başladığı yerlerden (`start`) hedefe yayın `k` ilerlemesi kadar. Başta olmayan (beliren)
+/// öğe hedef yerindedir.
+pub(crate) fn in_flight(
+    start: &[(Elem, RectDip)],
+    target: &[(Elem, RectDip)],
+    k: f32,
+) -> Vec<(Elem, RectDip)> {
+    let mix = |a: f32, b: f32| a + (b - a) * k;
+    target
+        .iter()
+        .map(|&(e, to)| {
+            let from = rect_of(start, e)
+                .filter(|&from| !jumps(from, to))
+                .unwrap_or(to);
+            let at = RectDip::new(
+                mix(from.x, to.x),
+                mix(from.y, to.y),
+                mix(from.w, to.w),
+                mix(from.h, to.h),
+            );
+            (e, at)
+        })
+        .collect()
 }
 
 /// Süsleri (dalga, ilerleme, söz satırları) durgun olarak çizer: geçiş yüzeyinde öğeler
@@ -1515,7 +1610,7 @@ mod tests {
             (Elem::Cover, r(5.0, 40.0)),
             (Elem::Title, r(30.0, 40.0)),
         ];
-        let t = transition(&old, &new);
+        let t = transition(&old, &old, &new);
         let role = |x: f32, y: f32| t.iter().find(|e| e.to == r(x, y)).map(|e| e.role);
         assert_eq!(role(0.0, 0.0), Some(Role::Enter), "sekmeler belirir");
         assert_eq!(role(5.0, 40.0), Some(Role::Move), "kapak kayar");
@@ -1536,6 +1631,21 @@ mod tests {
             "dalga söner"
         );
         assert_eq!(t.len(), 4);
+    }
+
+    #[test]
+    fn interrupted_transition_starts_where_elements_are() {
+        let r = |x: f32, y: f32| RectDip::new(x, y, 10.0, 10.0);
+        let closed = vec![(Elem::Cover, r(0.0, 0.0))];
+        let open = vec![(Elem::Cover, r(40.0, 80.0))];
+        // Açılışın yarısında kapatma: öğe iki yerin ortasından döner.
+        let at = in_flight(&closed, &open, 0.5);
+        assert_eq!(at, vec![(Elem::Cover, r(20.0, 40.0))]);
+        let t = transition(&open, &at, &closed);
+        assert_eq!(
+            (t[0].from, t[0].start, t[0].to),
+            (r(40.0, 80.0), r(20.0, 40.0), r(0.0, 0.0))
+        );
     }
 
     #[test]

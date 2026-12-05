@@ -627,6 +627,16 @@ impl Notch {
         } else if to != Phase::Open {
             self.bar_again = false;
         }
+        // Son açık panel kapanırken gezme bırakılır: yeniden açılış etkin satırdadır.
+        let other_open =
+            (0..self.views.len()).any(|j| j != i && self.views[j].machine.phase() == Phase::Open);
+        if to != Phase::Open
+            && !other_open
+            && matches!(self.lyrics, Some((_, LyricsState::Synced(_))))
+        {
+            self.timers.stop(BROWSE_TIMER);
+            self.lyrics_scroll = Scroll::default();
+        }
         if to == Phase::Short {
             // Bildirim yazısına göre genişler; diğer kısa genişlemeler en küçük genişlikte.
             let w = self.notice_of(i).map_or(0.0, |n| n.width);
@@ -698,6 +708,7 @@ impl Notch {
         }
         let style = self.style();
         let content = self.content_for(i);
+        self.settle_scroll(content.as_ref());
         let pane = lyrics_pane(
             &self.lyrics,
             self.lyrics_view,
@@ -821,7 +832,28 @@ impl Notch {
         self.sync_want();
     }
 
-    /// Sözlerde tekerlekle gezme; senkron sözlerde bir süre sonra etkin satıra dönülür.
+    /// Gezilen satır etkin olduysa görünüm yeniden etkin satırı izler.
+    fn settle_scroll(&mut self, content: Option<&ViewState>) {
+        let Some(p) = lyrics_pane(&self.lyrics, self.lyrics_view, self.lyrics_scroll, content)
+        else {
+            return;
+        };
+        if let Some(LyricsState::Synced(l)) = p.state {
+            let active = paint::active_line(content.and_then(|c| c.progress), Instant::now(), l);
+            let mut scroll = p.scroll;
+            scroll.settle(p.state, active);
+            self.lyrics_scroll = scroll;
+        }
+    }
+
+    /// "Senkronize et": görünüm etkin satıra döner.
+    fn resync_lyrics(&mut self, i: usize) {
+        self.timers.stop(BROWSE_TIMER);
+        self.lyrics_scroll = Scroll::default();
+        self.redraw(i);
+    }
+
+    /// Sözlerde tekerlekle gezme; görünüm gezilen yerde kalır.
     fn lyrics_wheel(&mut self, i: usize, delta: i16) {
         if self.views[i].machine.phase() != Phase::Open || self.views[i].animating {
             return;
@@ -841,10 +873,8 @@ impl Notch {
         };
         let mut scroll = p.scroll;
         let moved = scroll.wheel(delta, p.state, active, panel::LINE_ROWS);
-        if scroll.browsing(p.state) {
-            self.timers.start(BROWSE_TIMER, BROWSE_BACK);
-        }
         self.lyrics_scroll = scroll;
+        self.timers.stop(BROWSE_TIMER);
         if moved {
             self.redraw(i);
         }
@@ -912,8 +942,9 @@ impl Notch {
         }
         let (dx, dy) = self.panel_point(i, x, y);
         let c = self.content_for(i);
-        if let Some(l) = self.layout_of(c.as_ref()) {
-            return Some(panel::hit_test_lyrics(dx, dy, l));
+        if let Some(pane) = self.pane(c.as_ref()) {
+            let unsynced = pane.unsynced(c.as_ref().and_then(|c| c.progress), Instant::now());
+            return Some(panel::hit_test_lyrics(dx, dy, pane.layout, unsynced));
         }
         let media = c.as_ref().and_then(|c| c.media()).is_some();
         let rows = paint::selector_rows(c.as_ref(), v.ui);
@@ -998,6 +1029,7 @@ impl Notch {
                     self.seek_line(i, row);
                 }
             }
+            Hit::Sync => self.resync_lyrics(i),
             Hit::Retry => self.lyrics_command(LyricsCommand::Retry),
             Hit::Progress(r) => {
                 if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
