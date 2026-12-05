@@ -25,10 +25,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOP, HWND_TOPMOST,
-    IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GWLP_USERDATA,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HWND_TOP,
+    HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
     SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE,
     WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE,
@@ -310,6 +310,14 @@ impl PopupWindow {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             )
         }
+    }
+
+    /// Pencere `above`ın hemen altında mı; `None`: sorgulanmaz (en üst sırayı koruması
+    /// gerekmez, başka topmost olmayan pencere öne gelebilir).
+    pub fn follows(&self, above: Option<Hwnd>) -> bool {
+        let Some(a) = above else { return false };
+        // SAFETY: Yalnızca z sırası okunur; geçersiz tanıtıcıda hata döner.
+        unsafe { GetWindow(HWND(a.0 as *mut _), GW_HWNDNEXT) }.is_ok_and(|n| n == self.hwnd)
     }
 
     /// Pencerenin tamamından `holes` (pencereye göre piksel) çıkarılır (F-03). Boş listede

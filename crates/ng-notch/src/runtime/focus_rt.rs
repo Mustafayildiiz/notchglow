@@ -34,6 +34,10 @@ struct Layer {
     window: PopupWindow,
     monitor: RectPx,
     born: Instant,
+    /// Uygulanan delikler ve üstündeki pencere: değişmedikçe pencereye dokunulmaz
+    /// (sürüklemede saniyede ~10 sinyal gelir).
+    holes: Vec<RectPx>,
+    above: Option<Hwnd>,
 }
 
 impl Layer {
@@ -223,14 +227,21 @@ impl Notch {
             && self.focus.anchor == Some(app.anchor);
         if same {
             let mut above = top;
-            for (l, h) in self.focus.layers.iter().zip(&holes) {
-                if !l
-                    .window
-                    .set_holes((l.monitor.width(), l.monitor.height()), h)
-                {
-                    logging::warn("focus", "holes_failed");
+            for (l, h) in self.focus.layers.iter_mut().zip(holes) {
+                if l.holes != h {
+                    if !l
+                        .window
+                        .set_holes((l.monitor.width(), l.monitor.height()), &h)
+                    {
+                        logging::warn("focus", "holes_failed");
+                    }
+                    l.holes = h;
                 }
-                l.window.place_after(above).map_err(|_| window_error())?;
+                // Z sırası başkasınca değişebilir: yerleştirme yalnızca gerekince.
+                if l.above != above || !l.window.follows(above) {
+                    l.window.place_after(above).map_err(|_| window_error())?;
+                    l.above = above;
+                }
                 above = Some(l.window.hwnd());
             }
             return Ok(());
@@ -293,7 +304,13 @@ impl Notch {
         self.focus.leaving.clear();
     }
 
-    /// Karartmaları geçişsiz bırakır (görünüm değişimi, cihaz kaybı); sonraki
+    /// Karartmalar bir sonraki [`Self::focus_sync`] ile çapraz geçişle yenilenir (tema
+    /// değişimi).
+    pub(super) fn focus_invalidate(&mut self) {
+        self.focus.anchor = None;
+    }
+
+    /// Karartmaları geçişsiz bırakır (cihaz kaybı); sonraki
     /// [`Self::focus_sync`] yeniden kurar.
     pub(super) fn focus_reset(&mut self) {
         self.focus_drop_leaving();
@@ -318,18 +335,32 @@ impl Notch {
         }
     }
 
-    /// F-06: kısayolla açıp kapatınca kısa genişleme. Üst üste binmez, yenisiyle değişir.
-    pub(super) fn focus_toast(&mut self) {
+    /// Bildirimi kalıcı gösterir (görsel karşılaştırma; durum makinesi kullanılmaz).
+    pub(super) fn focus_hold_toast(&mut self) {
+        let view = self.focus_toast_view();
+        for i in 0..self.views.len() {
+            self.views[i].pulse = Some((ID, view.clone()));
+            self.reveal(i);
+        }
+        self.force(Phase::Short);
+    }
+
+    fn focus_toast_view(&self) -> ViewState {
         let text = if self.focus.on {
             &self.texts.focus.toast_on
         } else {
             &self.texts.focus.toast_off
         };
-        let view = ViewState {
+        ViewState {
             icon: ID,
             primary: text.clone(),
             ..ViewState::default()
-        };
+        }
+    }
+
+    /// F-06: kısayolla açıp kapatınca kısa genişleme. Üst üste binmez, yenisiyle değişir.
+    pub(super) fn focus_toast(&mut self) {
+        let view = self.focus_toast_view();
         for i in 0..self.views.len() {
             let v = &mut self.views[i];
             v.pulses.retain(|(m, _)| *m != ID);
@@ -379,5 +410,7 @@ fn layer(
         window,
         monitor,
         born: Instant::now(),
+        holes: holes.to_vec(),
+        above,
     })
 }

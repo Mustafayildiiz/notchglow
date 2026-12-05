@@ -171,6 +171,8 @@ pub struct DevOptions {
     pub tray_theme_page: bool,
     /// Odak modu açık başlasın (görsel karşılaştırma, ölçüm).
     pub focus: bool,
+    /// Odak modunun kısayol bildirimi ekranda kalsın (görsel karşılaştırma).
+    pub focus_toast: bool,
 }
 
 /// Saydamlık ya da güç tasarrufu değişince notch'u uyandırır (ADR 0006).
@@ -366,6 +368,9 @@ impl Notch {
         if dev.focus {
             n.set_focus(true);
         }
+        if dev.focus_toast {
+            n.focus_hold_toast();
+        }
         if dev.toggles > 0 {
             n.timers.start(DEBUG_TIMER, Duration::from_millis(1200));
         }
@@ -503,7 +508,7 @@ impl Notch {
             self.close_float();
         }
         // Karartma rengi temaya bağlıdır: yeniden kurulur.
-        self.focus_reset();
+        self.focus_invalidate();
         self.rebuild();
         if float {
             self.open_float();

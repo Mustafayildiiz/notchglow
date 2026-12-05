@@ -202,7 +202,9 @@ unsafe extern "system" fn win_event(
 /// uyandırmaz. Bırakılınca kaldırılır. Yalnızca UI iş parçacığında.
 pub struct ProcessWatch {
     pid: u32,
-    hook: HWINEVENTHOOK,
+    /// Kapanma/gösterme/gizleme aralığı ve konum olayı. Aradaki olaylar (z sırası, odak,
+    /// seçim, durum) istenmez: yoksa izlenen uygulamada çalışırken sürekli uyanılır.
+    hooks: [HWINEVENTHOOK; 2],
 }
 
 unsafe extern "system" fn process_event(
@@ -233,20 +235,30 @@ fn watched(event: u32, id_object: i32, id_child: i32) -> bool {
 
 impl ProcessWatch {
     pub fn new(pid: u32) -> Option<Self> {
-        // SAFETY: Geri çağrı süreç dışı (OUTOFCONTEXT) ve bu iş parçacığında çağrılır.
-        // Kanca `Drop`'ta kaldırılır.
-        let hook = unsafe {
-            SetWinEventHook(
-                EVENT_OBJECT_DESTROY,
-                EVENT_OBJECT_LOCATIONCHANGE,
-                None,
-                Some(process_event),
-                pid,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            )
+        let hook = |from, to| {
+            // SAFETY: Geri çağrı süreç dışı (OUTOFCONTEXT) ve bu iş parçacığında çağrılır.
+            // Kanca `Drop`'ta kaldırılır.
+            unsafe {
+                SetWinEventHook(
+                    from,
+                    to,
+                    None,
+                    Some(process_event),
+                    pid,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                )
+            }
         };
-        (!hook.is_invalid()).then_some(Self { pid, hook })
+        let this = Self {
+            pid,
+            hooks: [
+                hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+                hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+            ],
+        };
+        // Biri kurulamazsa diğeri `Drop` ile kaldırılır.
+        this.hooks.iter().all(|h| !h.is_invalid()).then_some(this)
     }
 
     pub fn pid(&self) -> u32 {
@@ -256,8 +268,10 @@ impl ProcessWatch {
 
 impl Drop for ProcessWatch {
     fn drop(&mut self) {
-        // SAFETY: Kanca bu nesne tarafından kuruldu ve henüz kaldırılmadı.
-        let _ = unsafe { UnhookWinEvent(self.hook) };
+        for h in self.hooks.iter().filter(|h| !h.is_invalid()) {
+            // SAFETY: Kanca bu nesne tarafından kuruldu ve henüz kaldırılmadı.
+            let _ = unsafe { UnhookWinEvent(*h) };
+        }
     }
 }
 
