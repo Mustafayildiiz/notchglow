@@ -17,5 +17,5 @@ Pomodoro, notch görünmese de evre bitişini bilmeli, uygulama yeniden açılı
 
 ## Sonuçlar
 - Sistem saati ileri alınırsa süren evre erken biter; geri alınırsa kalan süre evre süresini aşmaz.
-- Kayıt yazılamazsa seans bu çalışmada sürer, yeniden açılışta sorulmaz (log'a sabit türle yazılır).
+- Kayıt yazılamazsa seans bu çalışmada sürer; yeniden açılışta son başarılı kayıt sorulur, hiç yazılamadıysa sorulmaz (log'a sabit türle yazılır).
 - Süren bir Pomodoro varken kapalı notch saniyede bir yeniden çizilir; ölçüm `docs/olcumler.md`'dedir.
