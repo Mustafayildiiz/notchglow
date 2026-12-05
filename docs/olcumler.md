@@ -138,5 +138,16 @@ Aynı yöntem, 20 örnek, tek çekirdek ölçeği. Kullanıcı bilgisayarı kull
 | Odak kapalı | 6,6 | 5 |
 | Odak açık | 5,6 | 5 |
 
-- Karartma boşta işlemci ve DWM yükü eklemedi; özel bellek farkı +0,8 MB.
-- İki durumdaki DWM yükü görünür camdandır (arkadaki pencere değiştikçe; bkz. "DWM yükü").
+- Karartma boşta işlemci eklemedi; özel bellek farkı +0,8 MB. DWM'de odak açık, kapalıdan yüksek ölçülmedi.
+- Bu değerler aynı gün Pomodoro dalında ölçülen ~%0'dan yüksek olduğu için `origin/main` ile dönüşümlü karşılaştırıldı (aynı ayar, `dev` özellikli release, odak kapalı, 20 örnek):
+
+| Tur | `origin/main` ortalama / ortanca % | `faz-2/odak` ortalama / ortanca % |
+| --- | --- | --- |
+| 1 | 3,3 / 0 | 7,4 / 8 |
+| 2 | 2,0 / 0 | 2,3 / 0 |
+| 3 | 2,3 / 0 | 6,6 / 5 |
+| 4 | 3,0 / 3 | 4,3 / 5 |
+| 5 | 2,1 / 0 | 2,5 / 3 |
+| Ortalama | 2,5 | 4,6 |
+
+- NotchGlow yokken aynı oturumlarda %0,0–0,3. Dal ortalaması daha yüksek, ama aralıklar örtüşüyor (iki turda neredeyse eşit) ve odak kapalıyken kodda pencere ya da ek kanca kurulmuyor (`focus_update` hemen döner). Sonuç kesin değil; sakin masaüstünde yeniden ölçülmeli.
