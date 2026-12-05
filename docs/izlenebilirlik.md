@@ -20,12 +20,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | M-04 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | ilerleme dolgusu tek doğrusal compositor parçası; sürükleyerek sarma (`SetCapture`, `WM_CAPTURECHANGED` ile iptal); süre etiketi yalnızca panel açık ve çalarken 1 s; sarmadan sonra çubuk eski konuma sıçramaz: notch hedefi hemen çizer, oynatıcının eski bildirimi en çok 3 s gizlenir (`model::SeekHold`; gerçek oynatıcıda eski konum ~120 ms görünüyordu, 2026-12-05) |
 | M-05 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | oynatıcı seçici (Figma 44:1138); oturum anahtarı nesne kimliğinden (tarayıcı sekmeleri aynı AUMID) |
 | M-06 | Ol | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-lyrics` (LRCLIB `/api/get`, bulunamazsa bir kez `/api/search`; Apple Music ve tarayıcı başlıkları `query.rs` ile temizlenir, ADR 0013 eki 1; WinHTTP `ng_platform::http`, `Windows.Data.Json`, disk önbelleği); istek yalnızca sözler ekrandayken; satırlar kayan katmanda (240 ms) ve tekerlekle gezilir (`ng_notch::scroll`, notch ve pencere ortak); bulunamadı/hata ekranları; ADR 0013, ADR 0008 eki 2; sahte sunucu testleri `crates/ng-mod-lyrics/tests/lrclib.rs`; senkron satıra tıklayınca sarma (kullanıcı isteği 2026-12-05, `Scroll::pick`); "Senkronize et" düğmesi (kullanıcı isteği 2026-12-05, `Scroll::unsynced`; kullanıcı denedi) |
-| F-01 | Z | 2 | planlandı |  |
-| F-02 | Z | 2 | planlandı |  |
-| F-03 | O | 2 | planlandı |  |
-| F-04 | Z | 2 | planlandı |  |
-| F-05 | O | 2 | planlandı |  |
-| F-06 | Z | 2 | planlandı |  |
+| F-01 | Z | 2 | yapılıyor (uygulamada denenmedi) | ADR 0021; ng-platform `PopupWindow::{new_dim, place_after}`, `desktop`; ng-render `Scrim`; ng-notch `runtime/focus_rt.rs` |
+| F-02 | Z | 2 | yapılıyor (uygulamada denenmedi) | `[focus] scope` (ng-core `config::FocusScope`), varsayılan etkin monitör; "tüm monitörler" çoklu ekranda denenemedi (NF-07) |
+| F-03 | O | 2 | yapılıyor (uygulamada denenmedi) | `[focus] allow`; pencere bölgesinde delik (`ng_notch::focus::holes`), süreç olayları `shell::ProcessWatch` |
+| F-04 | Z | 2 | yapılıyor (uygulamada denenmedi) | 240 ms çapraz geçiş (`focus::cross_out`), compositor opaklığı |
+| F-05 | O | 2 | yapılıyor (uygulamada denenmedi) | `focus::Auto`, `[focus] auto` |
+| F-06 | Z | 2 | yapılıyor (uygulamada denenmedi) | Pomodoro paneli düğmesi, tepsi satırı, `[focus] hotkey` (Win+Alt+F), kısa genişleme |
 | P-01 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-pomodoro` (ADR 0020): süreler boş gelir, iki süre girilmeden başlamaz; 15/25/45/50 rozetleri yalnızca odak; testler `engine::tests`, `ng_notch::pomodoro::tests` |
 | P-02 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | kalan süre kapalı ve hover hapında; panelde duraklat / devam, sıfırla, atla; saniyelik tek atımlık zamanlayıcı yalnızca süre akarken ve notch görünürken; `docs/tasarim/arayuz.md` |
 | P-03 | O | 2 | yapıldı (ses kulakla denenmedi) | duvar saati alarmı (`ng_platform::alarm`, uykuda geçen süre sayılır), kısa genişleme, sistem bildirim sesi (`ng_platform::sound`), `[pomodoro] sound`; açılma `triggers.auto_open` ayarına uyar |
@@ -120,7 +120,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-08 | Z | 2 | planlandı |  |
 | S-08 | O | 2 | planlandı |  |
 | S-09 | O | 1 | yapıldı | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
-| T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
+| T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. "Odak modu" satırı (F-06) ve güncelleme satırı var; Ayarlar ve taskbar maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |

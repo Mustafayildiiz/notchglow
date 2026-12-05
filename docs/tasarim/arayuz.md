@@ -108,15 +108,15 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Notch gizliyken (kullanıcı seçimi 2026-12-04, Figma `288:215061` A "Işığı sönük"):** kuyruk %25 opaklıkta, gövde ve kanatlar aynı. Yalnızca kullanıcının gizlemesinde; tam ekran gibi kendiliğinden saklanmada simge değişmez.
 - **Sol tık ve sağ tık:** menüyü açar (kullanıcı isteği 2026-12-04). Gizleme ve gösterme menüden yapılır.
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
-  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster", "Görünüm", güncelleme satırı ve "Çıkış". Figma'daki diğer üçü (Ayarlar, NotchGlow taskbar'ını aç, Odak modu) özellikleri yazılınca eklenir.
+  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster", "Görünüm", "Odak modu", güncelleme satırı ve "Çıkış". Figma'daki diğer ikisi (Ayarlar, NotchGlow taskbar'ını aç) özellikleri yazılınca eklenir.
   - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
-- **Görünüm (kullanıcı onayı 2026-12-04, Figma `286:31126` ve `291:31209`):** gizle/göster satırının altında "Görünüm" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×176.
+- **Görünüm (kullanıcı onayı 2026-12-04, Figma `286:31126` ve `291:31209`):** gizle/göster satırının altında "Görünüm" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×212.
   - Görünüm sayfası 260×381: geri satırı ("Görünüm", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık", ayırıcı, "Yüzen ada" ve "Notch". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
   - Seçim hemen uygulanır ve kaydedilir; menü açık kalır ve yeni temanın görünümünü alır. 5 tema × 2 ton temanın değişkenlerinden türetildi (taslakta yalnızca Liquid Glass koyu çizili).
 
 ### Güncelleme (S-09; kullanıcı onayı 2026-12-04, Figma `293:31294` ve `250:137810`/`250:137811`)
 
-- **Menü satırı:** "Görünüm"ün altında, ikon `yenile`; ana sayfa 260×212 (güncelleme özelliği olmayan derlemede 176).
+- **Menü satırı:** "Görünüm"ün altında, ikon `yenile`; ana sayfa "Odak modu" satırının da altında, 260×248 (güncelleme özelliği olmayan derlemede 212).
 
 | Durum | Yazı | Sağda | Tıklama |
 |---|---|---|---|
@@ -139,7 +139,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Süre ayarı** (400×288): başlık ikon 16 + "Yeni seans" (12, ikincil; y 56). Satırlar 32 (y 84 / 128 / 172): ad 13; sağda eksi 32, değer 56×28 (13 yarı kalın), artı 32 (x 252). Boş süre "— dk" ikincil renkte; odak değeri vurgu renginde. Rozetler 15 / 25 / 45 / 50 dk (y 216, yükseklik 16, 11) yalnızca odak süresini doldurur; seçili olan vurgu dolgulu. "Başlat" (y 244, sağa dayalı) iki süre girilmeden kapalıdır (%40). Seans sayısı 4 gelir. Sınırlar: odak 1–180, mola 1–60, seans 1–12; eksi ve artı birer dakika / seans.
 - **Seans** (400×224): başlık "Odak seansı 2/4" ya da "Mola · 2/4 bitti", sağda "Sonraki: mola 5 dk" / "Sonraki: odak 25 dk" / "Son seans". Sayaç 44 yarı kalın (y 84), sağda seans noktaları 10×10, adım 16 (y 103): biten dolu, süren %50, bekleyen iz renginde. İlerleme 360×4 (y 152). Düğmeler (y 178): "Duraklat" / "Devam et" (birincil), "Sıfırla" (ikincil), atla (ikon düğmesi 32).
   - Molada ikon, sayaç, noktalar ve ilerleme `color/success`. Duraklatılınca başlığa "· duraklatıldı" eklenir; sayaç ve ilerleme ek soluklaştırma olmadan `color/text-secondary`.
-  - "Odak modu" düğmesi Odak modu yazılınca eklenir (dilim 3).
+  - "Odak modu" düğmesi: bölüm "Odak modu".
 - **Önceki seans sorusu** (400×204): kart 360×132 (y 56, köşe 14), ikon 20, başlık 15 yarı kalın, iki satır açıklama 13; sağda "İptal et" ve "Devam et". Süresi dolmuşsa "Önceki seansın süresi dolmuş" ve "Molaya geç" / "Odağa geç"; son odaksa yalnızca "Tamam". Soru cevaplanana kadar süre durur.
 - **Kapalı ve hover** (220×36 / 236×40): ikon 16 (x 16), "Odak" / "Mola" / "Duraklatıldı" (12, ikincil; x 38), sağda "DD:SS" (13 yarı kalın, sağdan 16). Molada ikon ve süre `color/success`; duraklatılmışta duraklat ikonu ve ikincil süre. Başka bir öğe de varsa (ör. medya) Figma "Birden fazla modül": ikon ve vurgu renginde süre solda, iki nokta (5×5, adım 9) sağda. Bekleyen soru "Duraklatıldı" görünümündedir.
 - **Bitiş** (kısa genişleme 240×40): ikon 20 (x 16), başlık 13 yarı kalın ve altında 12 (x 46), sağda "2/4". "Odak bitti / Mola başladı · 5 dk" (kahve, başarı), "Mola bitti / Odak başladı · 25 dk" (zamanlayıcı, birincil), "Seanslar bitti / 4 odak · toplam 100 dk" (onay, başarı; yalnızca kendiliğinden tamamlanan odaklar sayılır). Süre 2 s (bölüm 4).
@@ -147,11 +147,26 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Ses:** Windows ses şemasının bildirim sesi; `config.toml` `[pomodoro] sound = false` ile kapanır (ayar penceresi dilim 4). Bitişte kendiliğinden açılma `[notch] triggers.auto_open` ayarına uyar; ses ondan bağımsızdır.
 - Figma'daki taslak ekranlar eksik durumlar için türetildi; kodda ayrıca türetilenler: hover hapı, düğmelerin üstüne gelme katmanı, süresi dolmuş sorunun "Odağa geç" ve "Tamam" biçimleri, İngilizce metinler ve diğer tema ile tonlar (temanın değişkenlerinden).
 
+### Odak modu (F-01..F-06; kullanıcı onayı 2026-12-05, Figma bölümü `310:41641`)
+
+- **Karartma:** aktif uygulamanın dışı `color/focus-scrim` ile kararır (koyu / açık: Liquid Glass %55 / %35, Material You %60 / %40, Buzlu cam %50 / %35, Düz %70 / %45, Yüksek kontrast %85 / %60). Saydamlık efektleri kapalıyken de yarı saydamdır. Görev çubuğu, notch ve "her zaman üstte" pencereler kararmaz.
+- **Geçiş (F-04):** yeni etkin pencere hemen parlar, eskisi 240 ms'de kararır; açma ve kapama aynı sürede.
+- **Hangi pencere:** iletişim kutusunda uygulamanın tamamı parlak. Başlat, arama, Alt+Tab, görev çubuğu ve bildirimlerde önceki pencere kalır. Masaüstü öne gelince ya da her şey küçültülünce karartma kalkar.
+- **Kapsam:** varsayılan etkin monitör; `[focus] scope = "all"` bütün monitörler.
+- **Beyaz liste (F-03):** `config.toml` `[focus] allow` (ör. `["spotify", "code.exe"]`). Pencere taşınmaz; görünen kısmı karartılmaz.
+- **Açma / kapama (F-06):** panel düğmesi, tepsi menüsü, Win + Alt + F (`[focus] hotkey`, boş = kapalı). Açılışta kapalıdır.
+- **Pomodoro (F-05, `[focus] auto`, varsayılan açık):** odak evresi açar, mola kapatır, duraklatma değiştirmez; "Sıfırla" ve seans sonu yalnızca kendiliğinden açılanı kapatır; elle kapatılırsa sonraki odak evresi yine açar.
+- **Panel düğmesi:** ikon `odak` 16 + yazı 13 yarı kalın, yükseklik 28. Kapalıyken hayalet "Odak modu", açıkken ikincil "Odak açık". Seansta sağa dayalı (y 178), süre ayarında sol altta (x 20, y 244). Önceki seans sorusunda yoktur.
+- **Tepsi satırı:** "Görünüm"ün altında, ikon `odak`; sağda kapalıyken kısayol, açıkken "Açık" (11, ikincil).
+- **Kısayol bildirimi:** yalnızca kısayoldan açıp kapatınca kısa genişleme 240×40: ikon 20 (x 16), "Odak modu açık" / "Odak modu kapalı" 13 yarı kalın (x 46). `[notch] triggers.auto_open` kapalıysa çıkmaz.
+- Kapalı notch odak modunda değişmez.
+- Türetildi: diğer tema ve tonlar, düğmenin üstüne gelme katmanı, İngilizce metinler.
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
-- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi güncelleme bildirimi (S-09) ve Pomodoro bitişi (P-03) kullanıyor (3. bölüm).
+- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi güncelleme bildirimi (S-09), Pomodoro bitişi (P-03) ve odak modu kısayolu (F-06) kullanıyor (3. bölüm).
 
 | Olay | Görünüm (v2) |
 |---|---|
