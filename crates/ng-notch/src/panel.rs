@@ -66,6 +66,8 @@ pub enum Hit {
     Notice,
     /// Söz satırı: ortadaki satıra göre sıra.
     Line(i8),
+    /// "Senkronize et".
+    Sync,
 }
 
 impl Hit {
@@ -324,6 +326,11 @@ pub fn popout() -> RectDip {
 pub fn lines_area() -> RectDip {
     r(20.0, 108.0, 360.0, 112.0)
 }
+/// "Senkronize et" (M-06): görünüm etkin satırdan ayrıyken alttaki satırın yerinde
+/// (Figma `295:31911`).
+pub fn sync_button() -> RectDip {
+    r(152.0, 196.0, 96.0, 24.0)
+}
 /// Kaynak yazısı (SRS 8.1 #13; Figma'da yok, yeri kullanıcı kararı).
 pub fn source() -> RectDip {
     r(20.0, 220.0, 360.0, 14.0)
@@ -334,6 +341,8 @@ pub const LINE_ACTIVE_Y: f32 = 54.0;
 pub const LINE_STEP: f32 = 22.5;
 /// Görünen satır sayısı.
 pub const LINE_ROWS: usize = 5;
+/// "Senkronize et" görünürken yerini aldığı satır (ortadakine göre).
+pub const SYNC_ROW: i8 = 2;
 
 pub fn status_icon() -> RectDip {
     r(188.0, 116.0, 24.0, 24.0)
@@ -364,7 +373,8 @@ pub fn retry_text() -> RectDip {
 }
 
 /// Söz görünümünde isabet testi.
-pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
+/// `unsynced`: "Senkronize et" görünüyor.
+pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout, unsynced: bool) -> Hit {
     let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
     if let Some(i) = (0..TAB_COUNT).find(|&i| inside(tab(i))) {
         return Hit::Tab(i);
@@ -380,9 +390,13 @@ pub fn hit_test_lyrics(x: f32, y: f32, layout: LyricsLayout) -> Hit {
                 let t = track();
                 return Hit::Progress(((x - t.x) / t.w).clamp(0.0, 1.0));
             }
+            if unsynced && inside(sync_button()) {
+                return Hit::Sync;
+            }
             let a = lines_area();
             if inside(a)
                 && let Some(k) = scroll::row_at(y - a.y, a.h, LINE_ACTIVE_Y, LINE_STEP)
+                && !(unsynced && k >= SYNC_ROW)
             {
                 return Hit::Line(k);
             }
@@ -498,7 +512,7 @@ mod tests {
             LyricsLayout::Error,
         ] {
             let (x, y) = center(volume_handle(l.height()));
-            assert_eq!(hit_test_lyrics(x, y, l), Hit::Volume);
+            assert_eq!(hit_test_lyrics(x, y, l, false), Hit::Volume);
         }
         // Boşluklar: kapak, başlık, kenar.
         for (x, y) in [center(cover()), center(title()), (5.0, 5.0), (410.0, 220.0)] {
@@ -593,30 +607,33 @@ mod tests {
         use LyricsLayout::*;
         let c = |b: RectDip| center(b);
         let (x, y) = c(popout());
-        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::PopOut);
-        assert_eq!(hit_test_lyrics(x, y, Status), Hit::None);
+        assert_eq!(hit_test_lyrics(x, y, Lines, false), Hit::PopOut);
+        assert_eq!(hit_test_lyrics(x, y, Status, false), Hit::None);
         let (x, y) = c(down(toggle(), 112.0));
-        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::Toggle);
+        assert_eq!(hit_test_lyrics(x, y, Lines, false), Hit::Toggle);
         let (x, y) = c(down(lyrics(), 42.0));
-        assert_eq!(hit_test_lyrics(x, y, Status), Hit::Lyrics);
+        assert_eq!(hit_test_lyrics(x, y, Status, false), Hit::Lyrics);
         assert_eq!(
-            hit_test_lyrics(x, y, Error),
+            hit_test_lyrics(x, y, Error, false),
             Hit::None,
             "hata ekranında kontrol yok"
         );
         let (x, y) = c(retry());
-        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Retry);
+        assert_eq!(hit_test_lyrics(x, y, Error, false), Hit::Retry);
         let t = down(track(), 112.0);
         assert_eq!(
-            hit_test_lyrics(t.x + t.w / 2.0, t.y + 1.0, Lines),
+            hit_test_lyrics(t.x + t.w / 2.0, t.y + 1.0, Lines, false),
             Hit::Progress(0.5)
         );
         let (x, y) = c(tab(0));
-        assert_eq!(hit_test_lyrics(x, y, Error), Hit::Tab(0));
+        assert_eq!(hit_test_lyrics(x, y, Error, false), Hit::Tab(0));
         let (x, y) = c(lines_area());
-        assert_eq!(hit_test_lyrics(x, y, Lines), Hit::Line(0));
-        assert_eq!(hit_test_lyrics(x, y - LINE_STEP, Lines), Hit::Line(-1));
-        assert_eq!(hit_test_lyrics(x, y, Status), Hit::None);
+        assert_eq!(hit_test_lyrics(x, y, Lines, false), Hit::Line(0));
+        assert_eq!(
+            hit_test_lyrics(x, y - LINE_STEP, Lines, false),
+            Hit::Line(-1)
+        );
+        assert_eq!(hit_test_lyrics(x, y, Status, false), Hit::None);
     }
 
     #[test]
@@ -624,5 +641,16 @@ mod tests {
         assert_eq!(clock(Duration::from_secs(72)), "1:12");
         assert_eq!(clock(Duration::from_secs(5)), "0:05");
         assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
+    }
+
+    #[test]
+    fn sync_button_replaces_bottom_line() {
+        use LyricsLayout::Lines;
+        let b = sync_button();
+        let (x, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+        assert_eq!(hit_test_lyrics(x, y, Lines, true), Hit::Sync);
+        assert_eq!(hit_test_lyrics(x, y, Lines, false), Hit::Line(SYNC_ROW));
+        assert_eq!(hit_test_lyrics(40.0, y, Lines, true), Hit::None);
+        assert!(b.bottom() <= source().y);
     }
 }

@@ -168,21 +168,25 @@ mod tests {
             let els = [
                 Element {
                     from: r(10.0, 10.0, 22.0),
+                    start: r(10.0, 10.0, 22.0),
                     to: r(20.0, 56.0, 64.0),
                     role: Role::Move,
                 },
                 Element {
                     from: r(40.0, 10.0, 60.0),
+                    start: r(40.0, 10.0, 60.0),
                     to: r(98.0, 69.0, 120.0),
                     role: Role::Morph,
                 },
                 Element {
                     from: r(0.0, 0.0, 10.0),
+                    start: r(0.0, 0.0, 10.0),
                     to: r(40.0, 16.0, 30.0),
                     role: Role::Enter,
                 },
                 Element {
                     from: r(150.0, 10.0, 30.0),
+                    start: r(150.0, 10.0, 30.0),
                     to: r(150.0, 10.0, 30.0),
                     role: Role::Exit,
                 },

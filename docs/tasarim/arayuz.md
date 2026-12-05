@@ -42,7 +42,7 @@ Arayüzün görünümü ve davranışı için tek geçerli kaynak bu dosyadır. 
   | Açık | 400 genişlik, yükseklik içeriğe göre | 0/28 | 28 |
   | Kısa genişleme | 40 yükseklik, en az 240 genişlik | 0/16 | 20 |
 
-  - Notch üste yapışık, iki yanında 8'lik iç bükey "kulak" var. Yüzen ada üstten 8 aşağıda.
+  - Notch üste yapışık, iki yanında 8'lik iç bükey "kulak" var (Yüksek Kontrast'ta gövdenin kenar çizgisi kulak yayıyla üst kenara döner). Yüzen ada üstten 8 aşağıda.
   - İç boşluk 16 (`shape/pad-x`).
 - **Az kutu ve çerçeve:**
   - Medya düğmelerinin arka planı yok; yalnızca ikon.
@@ -76,9 +76,11 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 ### Sözlerin hareketi (kullanıcı 2026-12-02)
 
 - Satırlar yerinden yenisine kayar (240 ms); notch ve süzülen pencere aynı kuralı kullanır.
-- Fare tekerleği sözlerde gezdirir (bir çentik iki satır). Senkron sözlerde tekerlek durduktan 4 sn sonra çalan satıra dönülür; düz metin kaldığı yerde durur.
-- Senkron sözlerde satıra tıklamak şarkıyı o satıra sarar (kullanıcı 2026-12-05); notch ve süzülen pencerede aynı. Tıklanan satır ortaya gelir, 4 sn sonra görünüm çalan satırı izler. Düz metinde ve sarmaya izin vermeyen oynatıcıda tıklama bir şey yapmaz. Görünüm değişmez; üstüne gelme vurgusu çizilmedi.
+- Fare tekerleği sözlerde gezdirir (bir çentik iki satır). Görünüm gezilen yerde kalır; senkron sözlerde "Senkronize et" düğmesi çalan satıra döndürür (kullanıcı 2026-12-05; önceki 4 sn'lik kendiliğinden dönüş kaldırıldı).
+- Senkron sözlerde satıra tıklamak şarkıyı o satıra sarar (kullanıcı 2026-12-05); notch ve süzülen pencerede aynı. Tıklanan satır ortaya gelir ve oynatıcı oraya sarınca görünüm çalan satırı izler (sarma 4 sn içinde bildirilmezse yine izlemeye dönülür). Düz metinde ve sarmaya izin vermeyen oynatıcıda tıklama bir şey yapmaz. Görünüm değişmez; üstüne gelme vurgusu çizilmedi.
 - Gezerken çalan satır nerede görünüyorsa orada vurgulu kalır.
+- **"Senkronize et" düğmesi** (Figma `295:31911`, kullanıcı onayı 2026-12-05 "biraz şeffaf olsun, senkronken gözükmesin"): 96×24, köşe 10, vurgu dolgusu %70 (Yüksek Kontrast'ta tam), 11 Semi Bold `color/on-accent` yazı. Yalnızca senkron sözlerde, görünüm çalan satırdan ayrıyken; alttaki satırın yerinde, ortalı. İleri gezilen satır çalmaya başlayınca kendiliğinden kaybolur. Panel kapanınca ya da şarkı değişince gezme bırakılır.
+  - Agent türetti: süzülen pencere yalnızca etkin satıra yer bırakacak kadar küçükse düğme kaynak yazısının yerinde; taslakta olmayan temalar aynı kuralla.
 
 ### Medya ses çubuğu (M-02, kullanıcı tasarımı `268:32503`, 2026-12-04)
 

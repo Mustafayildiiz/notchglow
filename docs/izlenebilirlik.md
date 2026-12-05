@@ -5,21 +5,21 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 
 | Kimlik | Öncelik | Faz | Durum | Dosya / test |
 | --- | --- | --- | --- | --- |
-| N-01 | Z | 1 | yapılıyor | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); crates/ng-notch (`Notch`, `view.rs`; topmost ön plan değişiminde yeniden uygulanır); tasarım v2 (2026-11-30): üste yapışık notch'un iç bükey kulakları (`Painter::notch_ears`), kapalıda saat (`ng_platform::clock`, dakika başında) |
-| N-02 | Z | 1 | yapılıyor | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`); kesintisiz açılış: içerik geçişte kaybolmaz (ADR 0010 eki 4), kare kaydıyla doğrulandı (2026-11-30); küçülürken kalan gölge düzeltildi (ADR 0010 eki 5) |
-| N-03 | Z | 1 | yapılıyor | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md); adım 3: geçişe göre yay, gölge compositor'da belirir (ADR 0010 eki) |
-| N-04 | Z | 1 | yapılıyor | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (v2: hover tetikleyicisinde ara büyüme yok, 250 ms bekleme ya da tıklamayla tek yayla açılır; açık panel tıklamayla kapanmaz; kapanma 300 ms; kısa genişleme 2 s / kuyruk 1,5 s). SRS N-04 önerisi TODO'da; kullanıcı hover/tıklama ve Win+Alt+N denedi (2026-12-05) |
-| N-05 | Z | 1 | yapılıyor | ng-core `config::MonitorMode` Aktif (varsayılan) / Sabit (`monitor_device`, boşsa ana) / Her ekran; ng-notch `placement::monitors_for`. SRS önerisi: "yalnızca ana monitör" → "seçilen monitör (varsayılan ana)" |
-| N-06 | Z | 1 | yapılıyor | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize |
+| N-01 | Z | 1 | yapıldı | spike 01, 03; crates/ng-platform/src/window.rs (topmost, `reassert_topmost`); crates/ng-notch (`Notch`, `view.rs`; topmost ön plan değişiminde yeniden uygulanır); tasarım v2 (2026-11-30): üste yapışık notch'un iç bükey kulakları (`Painter::notch_ears`), kapalıda saat (`ng_platform::clock`, dakika başında) |
+| N-02 | Z | 1 | yapıldı | crates/ng-anim; ng-render `ShapeMotion` + `Surface::animate_clip` (compositor'da hap ↔ panel); kapanış ve kısa genişleme yayları Figma Hareket değişkeni (`tokens::spring::CLOSE_*`, `SHORT_*`); kesintisiz açılış: içerik geçişte kaybolmaz (ADR 0010 eki 4), kare kaydıyla doğrulandı (2026-11-30); küçülürken kalan gölge düzeltildi (ADR 0010 eki 5) |
+| N-03 | Z | 1 | yapıldı | ng-anim is_settled; animasyonda uygulama kare üretmez (yalnızca başta ve yerleşince çizim); 6 aç/kapa sonrası boşta %0 (olcumler.md); adım 3: geçişe göre yay, gölge compositor'da belirir (ADR 0010 eki) |
+| N-04 | Z | 1 | yapıldı | spike 03 (hover histerezisi); ng-core `config::Triggers` (hover/tıklama/kısayol/otomatik, varsayılan Win+Alt+N), `Event::Pulse` (ADR 0008); ng-notch `state::Machine` (v2: hover tetikleyicisinde ara büyüme yok, 250 ms bekleme ya da tıklamayla tek yayla açılır; açık panel tıklamayla kapanmaz; kapanma 300 ms; kısa genişleme 2 s / kuyruk 1,5 s). SRS N-04 önerisi TODO'da; kullanıcı hover/tıklama ve Win+Alt+N denedi (2026-12-05) |
+| N-05 | Z | 1 | ertelendi | ng-core `config::MonitorMode` Aktif (varsayılan) / Sabit (`monitor_device`, boşsa ana) / Her ekran; ng-notch `placement::monitors_for`. SRS önerisi: "yalnızca ana monitör" → "seçilen monitör (varsayılan ana)"; çoklu ekranda deneme NF-07 ile ertelendi (kullanıcı 2026-12-05) |
+| N-06 | Z | 1 | ertelendi | ng-platform monitor (etkin DPI), WindowMsg::DpiChanged; ng-render geom (DIP→px), Surface::resize; karışık DPI denemesi NF-07 ile ertelendi (kullanıcı 2026-12-05) |
 | N-07 | O | 1 | yapıldı | ng-notch `visibility::decide` (tam ekranda her modda gizli, şerit yok); ng-platform `shell::fullscreen_hint` + `AppBar` (ADR 0011: BUSY yalnızca monitörü kaplayan ön planla); kullanıcı tam ekranda denedi (2026-12-05) |
-| N-08 | Z | 1 | yapılıyor | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region` |
-| N-09 | Z | 1 | yapılıyor | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
+| N-08 | Z | 1 | yapıldı | spike 03; ng-platform `PopupWindow::set_region` (üst/alt yarıçap), ng-render `ShapeDip::region`; tıklama geçirgenliği için ayrı kullanıcı denemesi bekliyor |
+| N-09 | Z | 1 | yapıldı | ADR 0008; ng-core `present::{PriorityClass, PriorityItem}`, `config::Notch::priority` (bilinmeyen atılır, eksik eklenir); ng-notch `priority::Selector` (etkileşim kuralı, tek ana + bir ikincil) |
 | M-01 | Z | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-media`: SMTC iş parçacığı (MTA, olay güdümlü, polling yok), yeni oturumlara yeniden abone olma, kapak arka planda `image::decode`; duman testi `cargo test -p ng-mod-media -- --ignored` |
-| M-02 | Z | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `Event::Command` → `MediaCommand` (ADR 0008 eki); açık panelde önceki / oynat-duraklat / sonraki (`panel::hit_test`); ses çubuğu (2026-12-04): `ng_platform::audio` (Core Audio oturumları), `MediaCommand::{ReadVolume, SetVolume, SetMuted}` → `Event::Volume` (ADR 0008 eki 4), `ng_notch::volume`, `runtime/volume_rt.rs` |
+| M-02 | Z | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `Event::Command` → `MediaCommand` (ADR 0008 eki); açık panelde önceki / oynat-duraklat / sonraki (`panel::hit_test`); ses çubuğu (2026-12-04): `ng_platform::audio` (Core Audio oturumları), `MediaCommand::{ReadVolume, SetVolume, SetMuted}` → `Event::Volume` (ADR 0008 eki 4), `ng_notch::volume`, `runtime/volume_rt.rs`; fare çubuğa ya da düğmeye geri geldikçe düzey yeniden okunur (2026-12-05) |
 | M-03 | O | 1 | yapıldı | kapalı ve hover'da kapak + ses dalgası; dalga compositor süsü (`ng_render::decor`, `AddRepeat`), uygulama kare üretmez. Kapalıda/hover'da 5 s oynar (çalma başladı, şarkı değişti, fare geldi), açık panelde sürekli: sürekli dalga DWM'e ~%17 tek çekirdek yük getiriyordu (kullanıcı kararı 2026-11-29). `docs/gorsel/faz1/medya-*.png` |
 | M-04 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | ilerleme dolgusu tek doğrusal compositor parçası; sürükleyerek sarma (`SetCapture`, `WM_CAPTURECHANGED` ile iptal); süre etiketi yalnızca panel açık ve çalarken 1 s |
 | M-05 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | oynatıcı seçici (Figma 44:1138); oturum anahtarı nesne kimliğinden (tarayıcı sekmeleri aynı AUMID) |
-| M-06 | Ol | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-lyrics` (LRCLIB `/api/get`, bulunamazsa bir kez `/api/search`; Apple Music ve tarayıcı başlıkları `query.rs` ile temizlenir, ADR 0013 eki 1; WinHTTP `ng_platform::http`, `Windows.Data.Json`, disk önbelleği); istek yalnızca sözler ekrandayken; satırlar kayan katmanda (240 ms) ve tekerlekle gezilir (`ng_notch::scroll`, notch ve pencere ortak); bulunamadı/hata ekranları; ADR 0013, ADR 0008 eki 2; sahte sunucu testleri `crates/ng-mod-lyrics/tests/lrclib.rs`; senkron satıra tıklayınca sarma (kullanıcı isteği 2026-12-05, `Scroll::pick`) |
+| M-06 | Ol | 1 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-lyrics` (LRCLIB `/api/get`, bulunamazsa bir kez `/api/search`; Apple Music ve tarayıcı başlıkları `query.rs` ile temizlenir, ADR 0013 eki 1; WinHTTP `ng_platform::http`, `Windows.Data.Json`, disk önbelleği); istek yalnızca sözler ekrandayken; satırlar kayan katmanda (240 ms) ve tekerlekle gezilir (`ng_notch::scroll`, notch ve pencere ortak); bulunamadı/hata ekranları; ADR 0013, ADR 0008 eki 2; sahte sunucu testleri `crates/ng-mod-lyrics/tests/lrclib.rs`; senkron satıra tıklayınca sarma (kullanıcı isteği 2026-12-05, `Scroll::pick`); "Senkronize et" düğmesi (kullanıcı isteği 2026-12-05, `Scroll::unsynced`; kullanıcı denedi) |
 | F-01 | Z | 2 | planlandı |  |
 | F-02 | Z | 2 | planlandı |  |
 | F-03 | O | 2 | planlandı |  |
@@ -35,12 +35,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN) |
 | S-04 | O | 2 | planlandı |  |
 | S-05 | O | 2 | planlandı |  |
-| S-06 | O | 1 | yapılıyor | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5 |
-| V-01 | Z | 1 | yapılıyor | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
-| V-02 | Z | 1 | yapılıyor | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1); şekil tepsi menüsünden seçilir ve `config.toml`'a yazılır (ADR 0015), ayarlar penceresi Faz 2 |
-| V-03 | Z | 1 | yapılıyor | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
+| S-06 | O | 1 | yapıldı | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5 |
+| V-01 | Z | 1 | yapıldı | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
+| V-02 | Z | 1 | yapıldı | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1); şekil tepsi menüsünden seçilir ve `config.toml`'a yazılır (ADR 0015), ayarlar penceresi Faz 2 |
+| V-03 | Z | 1 | yapıldı | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | planlandı |  |
-| V-05 | Z | 1 | yapılıyor | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
+| V-05 | Z | 1 | yapıldı | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
 | C-01 | Z | 3 | planlandı |  |
 | C-02 | Z | 3 | planlandı |  |
 | C-03 | O | 3 | planlandı |  |
@@ -91,8 +91,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-07 | O | 3 | planlandı |  |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
-| N-10 | Z | 1 | yapılıyor | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi) |
-| N-11 | O | 1 | yapılıyor | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
+| N-10 | Z | 1 | yapıldı | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi); Sabit ve Göz atma modları için kullanıcı denemesi bekliyor |
+| N-11 | O | 1 | yapıldı | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
 | M-07 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | süzülen pencere: `ng_platform::window::PopupWindow::new_float` (her zaman üstte, etkinleşmez, başlıktan taşınır, sağ alttan boyutlanır, en az 300×200), `ng_notch::float` (yerleşim, çizim, isabet; 3 test), `runtime/float_rt.rs` (Pencereye al / Notch'a geri dön / Kapat, sözler pencere açıkken istenir, satır zamanlayıcısı); konum `state.toml`; Figma v2 `89:29795` ile 5 tema × 2 ton karşılaştırıldı |
 | M-08 | O | 1 | yapıldı | `[lyrics] open_in` = notch / window / last; "last" `state.toml` `lyrics_last` (`ng_core::state`); ayar penceresi Faz 2 |
 | T-08 | Z | 5 | planlandı |  |
@@ -119,18 +119,18 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-07 | D | 6 | planlandı |  |
 | V-08 | Z | 2 | planlandı |  |
 | S-08 | O | 2 | planlandı |  |
-| S-09 | O | 1 | yapılıyor | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
-| T-24 | Z | 1 | yapılıyor | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
+| S-09 | O | 1 | yapıldı | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
+| T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. Ayarlar, taskbar, Odak modu ve güncelleme maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
 | S-10 | O | 2 | planlandı |  |
-| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000 |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md) |
-| NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0 |
+| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50) |
+| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
+| NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0; elle kare denetimi v1 kapısında (Faz 2) |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs |
 | NF-05 | — | 2 | planlandı |  |
 | NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs; app: notch `catch_unwind` ile yalıtılır (ADR 0008) |
-| NF-07 | — | 1 | planlandı |  |
+| NF-07 | — | 1 | ertelendi | Çoklu ekran ve karışık DPI: kullanıcı kararı 2026-12-05, zamanını kullanıcı bildirecek (Faz 1'in bilinen istisnası) |
 | NF-08 | — | tümü | yapılıyor | Ağ yalnızca: LRCLIB (sözler ekrandayken, ADR 0013); `api.github.com`, `github.com`, `release-assets.githubusercontent.com` (güncelleme, `[update] check = false` ile kendiliğinden denetim kapanır, ADR 0018). Telemetri yok |
 | NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar) |
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |

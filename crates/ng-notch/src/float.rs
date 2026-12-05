@@ -50,6 +50,8 @@ pub enum FHit {
     Volume,
     /// Senkron söz satırı: ortadaki satıra göre sıra.
     Line(i8),
+    /// "Senkronize et".
+    Sync,
 }
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
@@ -151,9 +153,31 @@ impl FloatLayout {
     }
     /// Senkron satırların görünen alanı: ortadaki satırın çevresinde tam satırlar (kayarken
     /// kenarda yarım satır kalmasın).
+    /// Etkin satırın altında (ve üstünde) görünen satır sayısı.
+    fn synced_side(&self) -> i64 {
+        ((self.lines().h / 2.0 - 9.0) / SYNCED_STEP)
+            .floor()
+            .max(0.0) as i64
+    }
+    /// "Senkronize et" (M-06): alttaki satırın yerinde; pencere yalnızca etkin satıra yer
+    /// bırakacak kadar küçükse kaynak yazısının yerinde (Figma `295:31911`).
+    pub fn sync_button(&self) -> RectDip {
+        let cy = match self.synced_side() {
+            0 => self.source().y + self.source().h / 2.0,
+            side => {
+                let a = self.synced_area();
+                a.y + a.h / 2.0 + side as f32 * SYNCED_STEP
+            }
+        };
+        r((self.w - 96.0) / 2.0, cy - 12.0, 96.0, 24.0)
+    }
+    /// "Senkronize et" görünürken çizilmeyen ilk satır (ortadakine göre).
+    fn sync_row(&self) -> i64 {
+        self.synced_side().max(1)
+    }
     pub fn synced_area(&self) -> RectDip {
         let a = self.lines();
-        let side = ((a.h / 2.0 - 9.0) / SYNCED_STEP).floor().max(0.0);
+        let side = self.synced_side() as f32;
         let h = (2.0 * side * SYNCED_STEP + 18.0).max(SYNCED_STEP);
         r(a.x, a.y + (a.h - h) / 2.0, a.w, h)
     }
@@ -181,7 +205,8 @@ impl FloatLayout {
     }
 
     /// Fare isabeti (DIP). `media`: kontroller etkin; `retry`: hata ekranı.
-    pub fn hit(&self, x: f32, y: f32, media: bool, retry: bool) -> FHit {
+    /// `unsynced`: "Senkronize et" görünüyor.
+    pub fn hit(&self, x: f32, y: f32, media: bool, retry: bool, unsynced: bool) -> FHit {
         if inside(self.back(), x, y) {
             return FHit::Back;
         }
@@ -210,9 +235,13 @@ impl FloatLayout {
         if inside(self.volume_hit(), x, y) {
             return FHit::Volume;
         }
+        if unsynced && inside(self.sync_button(), x, y) {
+            return FHit::Sync;
+        }
         let a = self.synced_area();
         if inside(a, x, y)
             && let Some(k) = scroll::row_at(y - a.y, a.h, a.h / 2.0, SYNCED_STEP)
+            && !(unsynced && i64::from(k) >= self.sync_row())
         {
             return FHit::Line(k);
         }
@@ -269,6 +298,21 @@ fn rounded(b: RectDip, radius: f32) -> ShapeDip {
     ShapeDip {
         rect: b,
         radii: Radii::new(radius, radius),
+    }
+}
+
+/// "Senkronize et" görünür mü.
+pub(crate) fn unsynced(
+    lyrics: Option<&LyricsState>,
+    scroll: Scroll,
+    progress: Option<ng_core::Progress>,
+    now: Instant,
+) -> bool {
+    match lyrics {
+        Some(LyricsState::Synced(l)) => {
+            scroll.unsynced(lyrics, paint::active_line(progress, now, l))
+        }
+        _ => false,
     }
 }
 
@@ -340,7 +384,21 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
     let a = l.lines();
     match c.lyrics {
         // Satırlar kayan katmanda ([`lines`]).
-        Some(LyricsState::Synced(_) | LyricsState::Plain(_)) => source(p, l, c, disabled),
+        Some(LyricsState::Synced(_) | LyricsState::Plain(_)) => {
+            let unsynced = unsynced(c.lyrics, c.scroll, v.progress, c.now);
+            if !(unsynced && l.synced_side() == 0) {
+                source(p, l, c, disabled);
+            }
+            if unsynced {
+                paint::sync_button(
+                    p,
+                    c.look,
+                    l.sync_button(),
+                    &c.texts.lyrics_sync,
+                    c.hover == FHit::Sync,
+                );
+            }
+        }
         Some(LyricsState::NotFound) => status(
             p,
             a,
@@ -511,6 +569,9 @@ pub(crate) fn lines(p: &mut Painter<'_>, c: &FloatCtx<'_>, slide: f32) {
     let first = ((-slide.max(0.0) - step / 2.0 - anchor) / step).floor() as i64;
     let last = ((a.h - slide.min(0.0) + step / 2.0 - anchor) / step).ceil() as i64;
     for k in first..=last {
+        if key.unsynced && k >= c.layout.sync_row() {
+            break;
+        }
         let idx = key.pos + k;
         let Ok(i) = usize::try_from(idx) else {
             continue;
@@ -605,29 +666,44 @@ mod tests {
         let l = FloatLayout::new(380.0, 296.0);
         let at = |b: RectDip| (b.x + b.w / 2.0, b.y + b.h / 2.0);
         let (x, y) = at(l.close());
-        assert_eq!(l.hit(x, y, true, false), FHit::Close);
+        assert_eq!(l.hit(x, y, true, false, false), FHit::Close);
         assert_eq!(l.nchit(x, y), NcHit::Client, "düğme taşımaz");
         let (x, y) = at(l.toggle());
-        assert_eq!(l.hit(x, y, true, false), FHit::Toggle);
+        assert_eq!(l.hit(x, y, true, false, false), FHit::Toggle);
         assert_eq!(
-            l.hit(x, y, false, false),
+            l.hit(x, y, false, false, false),
             FHit::None,
             "medya yokken kontrol yok"
         );
         let (x, y) = at(l.volume_handle());
-        assert_eq!(l.hit(x, y, true, false), FHit::Volume);
+        assert_eq!(l.hit(x, y, true, false, false), FHit::Volume);
         let t = l.track();
         assert_eq!(
-            l.hit(t.x + t.w / 2.0, t.y + 2.0, true, false),
+            l.hit(t.x + t.w / 2.0, t.y + 2.0, true, false, false),
             FHit::Progress(0.5)
         );
         let a = l.synced_area();
         let mid = a.y + a.h / 2.0;
-        assert_eq!(l.hit(190.0, mid, true, false), FHit::Line(0));
-        assert_eq!(l.hit(190.0, mid + SYNCED_STEP, true, false), FHit::Line(1));
-        assert_eq!(l.hit(190.0, mid, false, false), FHit::None);
+        assert_eq!(l.hit(190.0, mid, true, false, false), FHit::Line(0));
+        assert_eq!(
+            l.hit(190.0, mid + SYNCED_STEP, true, false, false),
+            FHit::Line(1)
+        );
+        assert_eq!(l.hit(190.0, mid, false, false, false), FHit::None);
         assert_eq!(l.nchit(150.0, 20.0), NcHit::Caption);
         assert_eq!(l.nchit(375.0, 291.0), NcHit::ResizeBottomRight);
         assert_eq!(l.nchit(190.0, 150.0), NcHit::Client);
+    }
+
+    #[test]
+    fn sync_button_stays_clear_of_controls() {
+        for (w, h) in [MIN_SIZE, DEFAULT_SIZE, (600.0, 600.0)] {
+            let l = FloatLayout::new(w, h);
+            let b = l.sync_button();
+            assert!(b.y >= l.lines().y && b.bottom() <= l.progress_row().y);
+            let (x, y) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+            assert_eq!(l.hit(x, y, true, false, true), FHit::Sync);
+            assert_ne!(l.hit(x, y, true, false, false), FHit::Sync);
+        }
     }
 }

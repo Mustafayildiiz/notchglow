@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-sign", "tools/ng-tokens", "spikes/*"]
+members = ["crates/*", "app/notchglow", "tools/ng-measure", "tools/ng-notices", "tools/ng-sign", "tools/ng-tokens", "spikes/*"]
 
 [workspace.package]
-version = "0.1.0-alpha.3"
+version = "0.1.0-beta.1"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"

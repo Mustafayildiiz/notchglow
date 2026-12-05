@@ -7,7 +7,8 @@
 use ng_theme::Color;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER,
-    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_GRADIENT_STOP,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+    D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
 };
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, CLSID_D2D1Shadow, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
@@ -221,16 +222,13 @@ impl Painter<'_> {
             (|| -> Result<(), RenderError> {
                 let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
                 let sink = g.Open().map_err(e("d2d_path_open"))?;
-                sink.BeginFigure(
-                    Vector2 { X: x0, Y: y(x0) },
-                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW,
-                );
+                sink.BeginFigure(Vector2 { X: x0, Y: y(x0) }, D2D1_FIGURE_BEGIN_HOLLOW);
                 let mut x = x0;
                 while x < x1 {
                     x = (x + 0.75).min(x1);
                     sink.AddLine(Vector2 { X: x, Y: y(x) });
                 }
-                sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
                 sink.Close().map_err(e("d2d_path_close"))?;
                 let round = windows::Win32::Graphics::Direct2D::D2D1_CAP_STYLE_ROUND;
                 let style = self
@@ -454,6 +452,55 @@ impl Painter<'_> {
                     sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                     sink.Close().map_err(e("d2d_path_close"))?;
                     self.ctx.FillGeometry(&g, &brush, None);
+                }
+                Ok(())
+            })()
+        };
+        self.record(res);
+    }
+
+    /// Kulakların kenar çizgisi: gövdenin içeri çizilen `width` kalınlığındaki yan çizgisi
+    /// kulağın yayıyla ekranın üst kenarına döner (Yüksek Kontrast).
+    pub fn notch_ear_lines(&mut self, body: RectDip, r: f32, c: Color, width: f32) {
+        if self.err.is_some() || c.a <= 0.0 || r <= 0.0 || width <= 0.0 {
+            return;
+        }
+        let (l, rt, t) = (body.x, body.right(), body.y);
+        let (half, outer) = (width / 2.0, r + width / 2.0);
+        self.set_color(c);
+        let brush: ID2D1Brush = self.brush.clone().into();
+        // SAFETY: Geometriler bu fabrikadan oluşturulur, sink'ler kapatılır; BeginDraw/
+        // EndDraw arasında çizilir.
+        let res = unsafe {
+            (|| -> Result<(), RenderError> {
+                for (from, to, dir) in [
+                    (
+                        v(l - r, t - half),
+                        v(l + half, t + r),
+                        D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    ),
+                    (
+                        v(rt + r, t - half),
+                        v(rt - half, t + r),
+                        D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                    ),
+                ] {
+                    let g = self.factory.CreatePathGeometry().map_err(e("d2d_path"))?;
+                    let sink = g.Open().map_err(e("d2d_path_open"))?;
+                    sink.BeginFigure(from, D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: to,
+                        size: D2D_SIZE_F {
+                            width: outer,
+                            height: outer,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection: dir,
+                        arcSize: D2D1_ARC_SIZE_SMALL,
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink.Close().map_err(e("d2d_path_close"))?;
+                    self.ctx.DrawGeometry(&g, &brush, width, None);
                 }
                 Ok(())
             })()

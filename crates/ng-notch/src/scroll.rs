@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Söz satırlarının konumu ve kayması (M-06, M-07): notch ve süzülen pencere ortak kullanır.
 //!
-//! - Senkron sözlerde görünüm etkin satırı izler. Tekerlek çevrilince serbest gezilir,
-//!   [`BROWSE_BACK`] sonra etkin satıra dönülür.
+//! - Senkron sözlerde görünüm etkin satırı izler. Tekerlek çevrilince serbest gezilir ve
+//!   görünüm orada kalır; "Senkronize et" düğmesi etkin satıra döndürür. Düğme yalnızca
+//!   görünüm etkin satırdan ayrıyken vardır; gezilen satır etkin olunca izleme sürer.
 //! - Düz metinde yalnızca tekerlek kaydırır.
 //! - Senkron sözlerde satıra tıklamak şarkıyı o satıra sarar; görünüm o satıra gelir.
+//!   Oynatıcı sarmayı [`BROWSE_BACK`] içinde bildirmezse etkin satıra dönülür.
 //! - Konum değişince satırlar eski yerinden yenisine kayar; önceki kayma bitmeden yenisi
 //!   başlarsa kalan yol eklenir, sıçrama olmaz.
 //!
@@ -15,7 +17,7 @@ use std::time::{Duration, Instant};
 use ng_core::LyricsState;
 use ng_render::RectDip;
 
-/// Tekerlek durduktan sonra etkin satıra dönüş.
+/// Satıra tıklandıktan sonra sarmanın beklendiği en uzun süre.
 pub(crate) const BROWSE_BACK: Duration = Duration::from_secs(4);
 /// Figma 04 söz ekranı: "satır geçişi 240 ms yukarı kaydırma".
 pub(crate) const SLIDE: f64 = 0.24;
@@ -29,6 +31,8 @@ const MAX_SLIDE_ROWS: f32 = 6.5;
 pub(crate) struct Scroll {
     /// Gezilen satır (senkron: ortadaki, düz metin: ilk görünen). `None`: kendiliğinden.
     browse: Option<i64>,
+    /// Tıklanan satıra sarma bekleniyor: görünüm ayrık sayılmaz.
+    seeking: bool,
     /// Satıra tamamlanmamış tekerlek birimi (dokunmatik yüzey küçük adımlar gönderir).
     rest: i32,
 }
@@ -65,11 +69,12 @@ impl Scroll {
         let from = self.position(state, active);
         let to = (from + step).clamp(0, max);
         self.browse = Some(to);
+        self.seeking = false;
         to != from
     }
 
     /// Satıra tıklandı (`row`: ortadaki satıra göre sıra, [`row_at`]). Görünüm o satıra
-    /// gelir ve gezinme gibi sonra etkin satıra döner. Dönen değer sarılacak zaman; düz
+    /// gelir; oynatıcı oraya sarınca izleme sürer. Dönen değer sarılacak zaman; düz
     /// metinde ve satır olmayan yerde `None`.
     pub fn pick(&mut self, state: Option<&LyricsState>, active: i64, row: i8) -> Option<Duration> {
         let Some(LyricsState::Synced(lines)) = state else {
@@ -78,13 +83,24 @@ impl Scroll {
         let idx = self.position(state, active) + i64::from(row);
         let at = lines.get(usize::try_from(idx).ok()?)?.at;
         self.browse = Some(idx);
+        self.seeking = true;
         self.rest = 0;
         Some(at)
     }
 
-    /// Senkron sözlerde geziliyor mu (dönüş zamanlayıcısı gerekir).
-    pub fn browsing(self, state: Option<&LyricsState>) -> bool {
-        self.browse.is_some() && matches!(state, Some(LyricsState::Synced(_)))
+    /// Senkron sözlerde görünüm etkin satırdan ayrı mı ("Senkronize et" görünür).
+    pub fn unsynced(self, state: Option<&LyricsState>, active: i64) -> bool {
+        !self.seeking
+            && matches!(state, Some(LyricsState::Synced(_)))
+            && self.browse.is_some_and(|b| b != active)
+    }
+
+    /// Gezilen (ya da sarılan) satır etkin oldu: görünüm yeniden etkin satırı izler.
+    pub fn settle(&mut self, state: Option<&LyricsState>, active: i64) {
+        if matches!(state, Some(LyricsState::Synced(_))) && self.browse == Some(active) {
+            self.browse = None;
+            self.seeking = false;
+        }
     }
 }
 
@@ -106,6 +122,8 @@ pub(crate) struct LayerKey {
     pub active: i64,
     /// Görünümün konumu ([`Scroll::position`]).
     pub pos: i64,
+    /// "Senkronize et" görünüyor: alttaki satırın yeri düğmenindir.
+    pub unsynced: bool,
     pub rect: RectDip,
 }
 
@@ -178,7 +196,7 @@ mod tests {
         // Bir çentik aşağı: iki satır ileri.
         assert!(s.wheel(-120, st, 5, 5));
         assert_eq!(s.position(st, 5), 7);
-        assert!(s.browsing(st));
+        assert!(s.unsynced(st, 5));
         // Gezerken şarkı ilerlese de görünüm yerinde kalır.
         assert_eq!(s.position(st, 9), 7);
         assert!(s.wheel(1200, st, 9, 5));
@@ -186,7 +204,15 @@ mod tests {
         assert!(!s.wheel(120, st, 9, 5));
         s = Scroll::default();
         assert_eq!(s.position(st, 9), 9, "dönüş");
-        assert!(!s.browsing(st));
+        assert!(!s.unsynced(st, 9));
+        // Şarkı gezilen satıra yetişince izleme sürer.
+        s.wheel(-120, st, 9, 5);
+        s.settle(st, 10);
+        assert!(s.unsynced(st, 10));
+        s.settle(st, 11);
+        assert!(!s.unsynced(st, 11));
+        assert_eq!(s.position(st, 12), 12);
+        s = Scroll::default();
         // İlk satırdan önce de çevrilebilir.
         assert!(s.wheel(120, st, -1, 5));
         assert_eq!(s.position(st, -1), 0);
@@ -208,7 +234,10 @@ mod tests {
         let mut s = Scroll::default();
         assert_eq!(s.pick(st, 5, 2), Some(Duration::from_secs(7)));
         assert_eq!(s.position(st, 5), 7, "tıklanan satır ortaya gelir");
-        assert!(s.browsing(st));
+        assert!(!s.unsynced(st, 5), "sarma beklenirken düğme yok");
+        s.settle(st, 7);
+        assert_eq!(s.position(st, 8), 8, "sarınca izler");
+        s.pick(st, 5, 2);
         // Gezerken tıklama görünen satıra göredir.
         assert_eq!(s.pick(st, 7, -1), Some(Duration::from_secs(6)));
         assert_eq!(Scroll::default().pick(st, 0, -2), None, "ilk satırdan önce");
@@ -233,7 +262,7 @@ mod tests {
         assert_eq!(s.position(st, -1), 1);
         s.wheel(-12_000, st, -1, 5);
         assert_eq!(s.position(st, -1), 25, "son satır görünürde kalır");
-        assert!(!s.browsing(st), "düz metin kendiliğinden dönmez");
+        assert!(!s.unsynced(st, -1), "düz metinde senkron yok");
         assert!(!Scroll::default().wheel(-120, None, -1, 5));
     }
 
@@ -244,6 +273,7 @@ mod tests {
                 lines,
                 active: pos,
                 pos,
+                unsynced: false,
                 rect: RectDip::new(0.0, 0.0, 10.0, 10.0),
             })
         };

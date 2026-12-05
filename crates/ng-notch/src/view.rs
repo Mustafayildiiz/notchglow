@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Instant;
 
+use ng_anim::{Spring, SpringParams};
 use ng_core::{ImageHandle, ModuleId, ViewState, Waker};
 use ng_platform::event_loop::HwndWaker;
 use ng_platform::geom::RectPx;
@@ -56,6 +57,9 @@ const SHADOW_IN: f64 = 0.14;
 /// Şekil hareketlenince eski gölge bu sürede söner.
 const SHADOW_OUT: f64 = 0.04;
 
+/// Efekt penceresinde çizili olan: şekil, parıltı, kulak dolgusu ve kulak çizgisi.
+type FxKey = (ShapeDip, Option<Color>, Option<Color>, Option<Color>);
+
 /// Son çizilen görünüm: bir sonraki geçişin "eski sahnesi" (ortak öğe geçişi).
 #[derive(Debug, Clone)]
 struct Drawn {
@@ -67,6 +71,14 @@ struct Drawn {
         Scroll,
     )>,
     ui: Ui,
+}
+
+/// Süren geçişin hedefi ve öğelerinin yola çıktığı yerler.
+struct Flight {
+    drawn: Drawn,
+    start: Vec<(paint::Elem, RectDip)>,
+    params: SpringParams,
+    at: Instant,
 }
 
 /// Pencere mesajının kaynağı.
@@ -184,11 +196,13 @@ pub(crate) struct View {
     /// Son kurulan gövde dolgusu; aynıysa yeniden çizilmez.
     fill_applied: Option<Body>,
     /// Efekt penceresinde çizili olan (şekil, parıltı, kulak); aynıysa dokunulmaz.
-    fx_applied: Option<(ShapeDip, Option<Color>, Option<Color>)>,
+    fx_applied: Option<FxKey>,
     /// Gölgenin belirmeye başladığı an; `None`: gizli (animasyon sürüyor).
     fx_shown: Option<Instant>,
     /// Son çizilen görünüm (bkz. [`Drawn`]).
     drawn: Option<Drawn>,
+    /// Süren geçiş: yarıda kesilirse yenisi öğelerin durduğu yerden başlar.
+    flight: Option<Flight>,
     /// Bölgenin şu an uyduğu şekil (spike 03: büyürken hemen, küçülürken yerleşince).
     /// Durum değil şekil izlenir: açık panelin yüksekliği içerikle değişir (seçici).
     region: ShapeDip,
@@ -282,6 +296,7 @@ impl View {
             fx_applied: None,
             fx_shown: None,
             drawn: None,
+            flight: None,
             region: closed,
             shown: false,
             hiding: false,
@@ -468,8 +483,13 @@ impl View {
             volume: style.volume,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
-        // Eski sahne: son çizilen görünüm.
-        let drawn = self.drawn.clone();
+        // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
+        // gidiyordu ve yeni halleri belirmişti).
+        let flight = self.flight.take().filter(|_| self.animating);
+        let drawn = flight
+            .as_ref()
+            .map(|f| f.drawn.clone())
+            .or_else(|| self.drawn.clone());
         let old_pane = drawn.as_ref().and_then(|d| {
             d.lyrics.as_ref().map(|(layout, state, scroll)| LyricsPane {
                 layout: *layout,
@@ -492,10 +512,28 @@ impl View {
             volume: style.volume,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
-        let elements = paint::transition(
-            &old.as_ref().map(paint::scene).unwrap_or_default(),
-            &paint::scene(&new),
-        );
+        let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
+        let on_screen = match &flight {
+            Some(f) => {
+                let dt = now.saturating_duration_since(f.at).as_secs_f64();
+                let k = Spring::new(f.params, 0.0, 1.0).sample(dt).0 as f32;
+                paint::in_flight(&f.start, &old_scene, k)
+            }
+            None => old_scene.clone(),
+        };
+        let new_scene = paint::scene(&new);
+        let elements = paint::transition(&old_scene, &on_screen, &new_scene);
+        let next = Flight {
+            drawn: Drawn {
+                phase: to,
+                content: content.cloned(),
+                lyrics: new.lyrics.map(|l| (l.layout, l.state.cloned(), l.scroll)),
+                ui: new.ui,
+            },
+            start: paint::in_flight(&on_screen, &new_scene, 0.0),
+            params: spring(kind),
+            at: now,
+        };
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
@@ -525,6 +563,7 @@ impl View {
         }
         g.surface.animate_clip(&self.motion)?;
         self.animating = true;
+        self.flight = Some(next);
         Ok(settle)
     }
 
@@ -614,12 +653,12 @@ impl View {
         let glow = paint::glow(look, content, style.glow);
         // Tasarım v2: üst kenara yapışık notch'un iki yanında iç bükey kulaklar; gövde
         // rengiyle (medya çalarken albüm tonu). Gölgeyle birlikte yerleşince belirir.
-        let ears =
-            (shape.rect.y <= 0.5 && shape.radii.top <= 0.5).then(|| style.body(content).fill);
+        let ears = attached(shape).then(|| style.body(content).fill);
+        let ear_line = ear_outline(look);
         // Yeni veri gelince (şarkı, süre) gölge yerinde kalır; sönüp yeniden belirmez.
-        let fx = (shape, glow, ears);
+        let fx = (shape, glow, ears, ear_line);
         if self.fx_applied != Some(fx) {
-            paint_effects(&mut g.effects, look, shape, glow, ears)?;
+            paint_effects(&mut g.effects, look, shape, glow, ears, ear_line)?;
             self.fx_applied = Some(fx);
         }
         if self.fx_shown.is_none() {
@@ -673,8 +712,24 @@ impl View {
             volume: style.volume,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
+        // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde
+        // kalmasın: içerik katmanı çizginin üstünü gövde rengiyle kapatır.
+        let seam = ear_outline(look)
+            .filter(|_| attached(shape))
+            .map(|line| (style.body(content).fill, line));
         // Gövde yüzeyi yalnızca içerik (dolgu ayrı katmanda, `ensure_fill`).
-        g.surface.draw(|p| paint::content(p, &ctx))?;
+        g.surface.draw(|p| {
+            paint::content(p, &ctx);
+            if let Some((fill, line)) = seam {
+                for x in [shape.rect.x, shape.rect.right() - HAIRLINE] {
+                    let rect = RectDip::new(x, shape.rect.y, HAIRLINE, EAR_RADIUS);
+                    let radii = Radii::default();
+                    p.fill_shape(ShapeDip { rect, radii }, fill);
+                }
+                // Kulak yayının gövde içinde kalan ucu (gövde clip'i fazlasını keser).
+                p.notch_ear_lines(shape.rect, EAR_RADIUS, line, HAIRLINE);
+            }
+        })?;
         let (wave, progress) = paint::decor(&ctx);
         if self.wave_applied != Some(wave) {
             g.surface.set_wave(wave)?;
@@ -726,6 +781,16 @@ impl View {
     }
 }
 
+/// Gövde ekranın üst kenarına yapışık mı (kulaklar yalnızca o zaman).
+fn attached(shape: ShapeDip) -> bool {
+    shape.rect.y <= 0.5 && shape.radii.top <= 0.5
+}
+
+/// Kulakların kenar çizgisi: yalnızca gövde çizgisi belirgin olan Yüksek Kontrast'ta.
+fn ear_outline(look: Look) -> Option<Color> {
+    (look.theme == ng_theme::Theme::YuksekKontrast).then(|| tokens::color::STROKE.at(look))
+}
+
 /// Efekt penceresine gölgeyi çizer. Gölge saydam dolgunun arkasında görünmez (Figma
 /// varsayılanı), bu yüzden şeklin içi kesilir.
 fn paint_effects(
@@ -734,6 +799,7 @@ fn paint_effects(
     shape: ShapeDip,
     glow: Option<Color>,
     ears: Option<Color>,
+    ear_line: Option<Color>,
 ) -> ng_render::Result<()> {
     let on = tokens::fx::SHADOW.at(look);
     let color = tokens::color::SHADOW.at(look);
@@ -742,6 +808,9 @@ fn paint_effects(
             let mut b = shape.rect;
             b.x += EFFECT_PAD;
             p.notch_ears(b, EAR_RADIUS, c);
+            if let Some(line) = ear_line {
+                p.notch_ear_lines(b, EAR_RADIUS, line, HAIRLINE);
+            }
         }
         if !on && glow.is_none() {
             return;
