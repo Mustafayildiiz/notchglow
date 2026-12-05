@@ -26,10 +26,10 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | F-04 | Z | 2 | planlandı |  |
 | F-05 | O | 2 | planlandı |  |
 | F-06 | Z | 2 | planlandı |  |
-| P-01 | Z | 2 | yapıldı (kullanıcı denemesi bekliyor) | `ng-mod-pomodoro` (ADR 0020): süreler boş gelir, iki süre girilmeden başlamaz; 15/25/45/50 rozetleri yalnızca odak; testler `engine::tests`, `ng_notch::pomodoro::tests` |
-| P-02 | Z | 2 | yapıldı (kullanıcı denemesi bekliyor) | kalan süre kapalı ve hover hapında; panelde duraklat / devam, sıfırla, atla; saniyelik tek atımlık zamanlayıcı yalnızca süre akarken ve notch görünürken; `docs/tasarim/arayuz.md` |
+| P-01 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `ng-mod-pomodoro` (ADR 0020): süreler boş gelir, iki süre girilmeden başlamaz; 15/25/45/50 rozetleri yalnızca odak; testler `engine::tests`, `ng_notch::pomodoro::tests` |
+| P-02 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | kalan süre kapalı ve hover hapında; panelde duraklat / devam, sıfırla, atla; saniyelik tek atımlık zamanlayıcı yalnızca süre akarken ve notch görünürken; `docs/tasarim/arayuz.md` |
 | P-03 | O | 2 | yapıldı (ses kulakla denenmedi) | duvar saati alarmı (`ng_platform::alarm`, uykuda geçen süre sayılır), kısa genişleme, sistem bildirim sesi (`ng_platform::sound`), `[pomodoro] sound`; açılma `triggers.auto_open` ayarına uyar |
-| P-04 | Ol | 2 | yapıldı (kullanıcı denemesi bekliyor) | `pomodoro.toml` yalnızca geçişlerde yazılır; düzgün kapanış ve `WM_ENDSESSION` kalan süreyi, çökme bitiş anını bırakır; açılışta "devam / iptal" sorusu; `store::tests`, `tests::running_session_is_offered_again_after_restart` |
+| P-04 | Ol | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `pomodoro.toml` yalnızca geçişlerde yazılır; düzgün kapanış ve `WM_ENDSESSION` kalan süreyi, çökme bitiş anını bırakır; açılışta "devam / iptal" sorusu; `store::tests`, `tests::running_session_is_offered_again_after_restart` |
 | S-01 | Z | 2 | yapılıyor | tek oku-değiştir-yaz yolu ve canlı yenileme (ADR 0019); ayar penceresi dilim 4 (kendi D2D çizimimiz, kullanıcı kararı 2026-12-05) |
 | S-02 | O | 2 | planlandı |  |
 | S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN); dil `config.toml` değişince canlı uygulanır (ADR 0019) |
