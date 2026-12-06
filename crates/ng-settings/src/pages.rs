@@ -11,8 +11,9 @@ use ng_core::{PriorityItem, SettingChange, Trigger, UpdateCommand, UpdateStatus}
 use ng_render::{Icon, RectDip};
 
 use crate::scene::{
-    Act, Dialog, Font, ID_CANCEL, ID_CLOSE, ID_CONFIRM, ID_MINIMIZE, ID_PICK, ID_POPUP, ID_THUMB,
-    Kind, Layer, Modal, NAV_W, SYSTEM_W, Scene, TITLE_H, Tab, Widget,
+    Act, Dialog, Font, ID_CANCEL, ID_CLOSE, ID_CONFIRM, ID_MINIMIZE, ID_MYTHEME, ID_MYTHEME_DEL,
+    ID_PICK, ID_POPUP, ID_SWATCH, ID_THUMB, Kind, Layer, Modal, NAV_W, SYSTEM_W, Scene, Slider,
+    TITLE_H, Tab, Widget,
 };
 
 // Denetim kimlikleri: sayfalar arasında tekil ve yeniden kurmada kararlı.
@@ -46,6 +47,21 @@ pub const UPDATE_AUTO: u32 = 802;
 pub const BETA: u32 = 803;
 pub const LICENSE: u32 = 804;
 pub const SOURCE: u32 = 805;
+pub const FOLLOW: u32 = 900_100;
+pub const SURFACE: u32 = 900_101;
+pub const BLUR: u32 = 900_102;
+pub const SHADOW: u32 = 900_103;
+pub const RIM: u32 = 900_104;
+pub const GRAIN: u32 = 900_105;
+pub const TINT: u32 = 900_106;
+pub const SIZE: u32 = 900_107;
+pub const CORNER: u32 = 900_108;
+pub const FONT: u32 = 900_109;
+pub const SPEED: u32 = 900_110;
+pub const REDUCE: u32 = 900_111;
+pub const RESET_CUSTOM: u32 = 900_112;
+pub const IMPORT: u32 = 900_113;
+pub const EXPORT: u32 = 900_114;
 /// Yalnızca okunan yazılar (ekran okuyucu).
 const SPOKEN: u32 = 900;
 
@@ -71,6 +87,26 @@ const VIEW_TOP: f32 = 50.0;
 const BOTTOM: f32 = 16.0;
 const PICK_ROWS: usize = 5;
 const DIALOG_W: f32 = 400.0;
+const SWATCH: f32 = 24.0;
+const SWATCH_STEP: f32 = 32.0;
+const TRACK_W: f32 = 160.0;
+const VALUE_W: f32 = 48.0;
+const TILE_W: f32 = 110.0;
+const TILE_H: f32 = 108.0;
+const TILE_STEP: f32 = 122.0;
+const TILES_PER_ROW: usize = 4;
+
+/// Vurgu rengi paleti (Figma `326:953`).
+pub const PALETTE: [[u8; 3]; 8] = [
+    [0x7A, 0xB4, 0xFF],
+    [0xC9, 0xB6, 0xFF],
+    [0x5B, 0xC8, 0xFF],
+    [0x35, 0xC7, 0x59],
+    [0xFF, 0x9F, 0x43],
+    [0xFF, 0x6B, 0x8B],
+    [0xF5, 0xD0, 0x33],
+    [0x9A, 0x9A, 0xA8],
+];
 
 /// Bağlı ekran (sabit monitör seçimi).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +160,8 @@ pub struct Ui {
     pub picker_top: usize,
     /// İletişim kutusu kapanınca odağın döneceği öğe.
     pub opener: Option<u32>,
+    /// Sürüklenen ya da yazılmayı bekleyen kaydırıcı değeri (öğe kimliği, değer).
+    pub slide: Option<(u32, i32)>,
 }
 
 pub struct Env<'a> {
@@ -478,6 +516,297 @@ impl Builder<'_> {
             "settings-reset-button",
             Act::Ask(Dialog::Reset),
         );
+    }
+
+    fn slider_row(&mut self, id: u32, icon: Icon, key: &str, slider: Slider, value: i32) {
+        let (title, desc) = (self.t(key), self.t(&format!("{key}-desc")));
+        let end = TRACK_W + VALUE_W + CONTROL_END + 8.0;
+        let card = self.row(icon, &title, &desc, end, false);
+        let (min, max) = slider.range();
+        let value = self
+            .ui
+            .slide
+            .filter(|(i, _)| *i == id)
+            .map_or(value, |(_, v)| v)
+            .clamp(min, max);
+        let text = if self.state.config.general.language == Language::Tr {
+            format!("%{value}")
+        } else {
+            format!("{value}%")
+        };
+        let track = RectDip::new(
+            card.right() - CONTROL_END - VALUE_W - 8.0 - TRACK_W,
+            card.y + 22.0,
+            TRACK_W,
+            24.0,
+        );
+        let mut w = widget(id, track, Kind::Slider { value, min, max }, Layer::Content);
+        w.text.clone_from(&text);
+        w.name = title;
+        w.help = desc;
+        w.act = Some(Act::Slide(slider));
+        self.push(w);
+        let mut v = label(
+            RectDip::new(
+                card.right() - CONTROL_END - VALUE_W,
+                card.y + 25.0,
+                VALUE_W,
+                18.0,
+            ),
+            text,
+            Font::Body,
+            Layer::Content,
+        );
+        v.kind = Kind::Text {
+            font: Font::Body,
+            wrap: false,
+            end: true,
+        };
+        self.push(v);
+    }
+
+    fn custom(&mut self) {
+        let c = &self.state.config;
+        let base = ng_notch::layout::look_of(&c.notch, &ng_core::config::Custom::default());
+        let look = ng_notch::layout::look_of(&c.notch, &c.custom);
+        let cu = c.custom;
+        self.lead();
+        self.heading("settings-custom-color");
+        let (title, desc) = (self.t("settings-accent"), self.t("settings-accent-desc"));
+        let palette_w = 9.0 * SWATCH + 8.0 * (SWATCH_STEP - SWATCH);
+        let card = self.row(Icon::Palet, &title, &desc, palette_w + CONTROL_END, false);
+        let left = card.right() - CONTROL_END - palette_w;
+        for (i, color) in PALETTE.into_iter().enumerate() {
+            let selected = cu.accent == Some(color) && !cu.follow_windows;
+            let mut w = widget(
+                ID_SWATCH + i as u32,
+                RectDip::new(left + i as f32 * SWATCH_STEP, card.y + 22.0, SWATCH, SWATCH),
+                Kind::Swatch { color, selected },
+                Layer::Content,
+            );
+            w.name = format!("{title}: #{:02X}{:02X}{:02X}", color[0], color[1], color[2]);
+            w.act = Some(Act::Change(SettingChange::Accent(Some(color))));
+            self.push(w);
+        }
+        let mut plus = widget(
+            ID_SWATCH + PALETTE.len() as u32,
+            RectDip::new(
+                left + PALETTE.len() as f32 * SWATCH_STEP,
+                card.y + 22.0,
+                SWATCH,
+                SWATCH,
+            ),
+            Kind::SwatchPlus,
+            Layer::Content,
+        );
+        plus.name = self.t("settings-accent-custom");
+        plus.act = Some(Act::PickColor);
+        self.push(plus);
+        self.toggle(
+            FOLLOW,
+            Icon::Ekran,
+            "settings-follow",
+            cu.follow_windows,
+            SettingChange::FollowWindows,
+        );
+        self.slider_row(
+            SURFACE,
+            Icon::Gorsel,
+            "settings-surface",
+            Slider::Surface,
+            (look.surface().a * 100.0).round() as i32,
+        );
+        self.heading("settings-custom-glass");
+        let (title, desc) = (self.t("settings-blur"), self.t("settings-blur-desc"));
+        let glass = base.blur() > 0.0;
+        let on = look.blur() > 0.0;
+        let i = self.switch_row(
+            BLUR,
+            Icon::Gorsel,
+            &title,
+            &desc,
+            on,
+            Act::Change(SettingChange::Blur(!on)),
+        );
+        self.out[i].enabled = glass;
+        self.toggle(
+            SHADOW,
+            Icon::NotchKutu,
+            "settings-shadow",
+            look.shadow(),
+            SettingChange::Shadow,
+        );
+        self.toggle(
+            RIM,
+            Icon::Palet,
+            "settings-rim",
+            look.rim(),
+            SettingChange::Rim,
+        );
+        self.slider_row(
+            GRAIN,
+            Icon::Dosya,
+            "settings-grain",
+            Slider::Grain,
+            look.grain().round() as i32,
+        );
+        self.slider_row(
+            TINT,
+            Icon::Muzik,
+            "settings-tint",
+            Slider::Tint,
+            look.tint().round() as i32,
+        );
+        self.heading("settings-custom-size");
+        self.slider_row(
+            SIZE,
+            Icon::NotchKutu,
+            "settings-size",
+            Slider::Size,
+            (look.size_scale() * 100.0).round() as i32,
+        );
+        self.slider_row(
+            CORNER,
+            Icon::Genel,
+            "settings-corner",
+            Slider::Corner,
+            (look.corner_scale() * 100.0).round() as i32,
+        );
+        self.heading("settings-custom-motion");
+        let percent = (look.font_scale() * 100.0).round() as i32;
+        let fonts = [90u8, 100, 110, 125].map(|v| {
+            (
+                format!("%{v}"),
+                SettingChange::FontScale(v),
+                percent == i32::from(v),
+            )
+        });
+        let fonts: Vec<_> = if self.state.config.general.language == Language::Tr {
+            fonts.into()
+        } else {
+            fonts
+                .into_iter()
+                .map(|(t, c, s)| (format!("{}%", &t[1..]), c, s))
+                .collect()
+        };
+        self.combo(FONT, Icon::Kod, "settings-font", fonts);
+        self.slider_row(
+            SPEED,
+            Icon::Zamanlayici,
+            "settings-speed",
+            Slider::Speed,
+            (look.speed_scale() * 100.0).round() as i32,
+        );
+        self.toggle(
+            REDUCE,
+            Icon::GozKapali,
+            "settings-reduce",
+            cu.reduce_motion,
+            SettingChange::ReduceMotion,
+        );
+        let (title, desc) = (
+            self.t("settings-custom-reset"),
+            self.t("settings-custom-reset-desc"),
+        );
+        self.button_row(
+            RESET_CUSTOM,
+            Icon::Sifirla,
+            &title,
+            &desc,
+            "settings-custom-reset-button",
+            Act::Change(SettingChange::ResetCustom),
+        );
+        self.my_themes();
+    }
+
+    fn my_themes(&mut self) {
+        self.heading("settings-mythemes");
+        let c = &self.state.config;
+        let list = c.themes.clone();
+        let tiles = list.len() + 1;
+        let rows = tiles.div_ceil(TILES_PER_ROW);
+        let height = 24.0 + rows as f32 * (TILE_H + 12.0) + 32.0;
+        let top = self.next_top(height);
+        let block = self.at(0.0, top, self.row_width(), height);
+        self.push(widget(0, block, Kind::Card, Layer::Content));
+        let tile = |i: usize| {
+            RectDip::new(
+                block.x + 12.0 + (i % TILES_PER_ROW) as f32 * TILE_STEP,
+                block.y + 12.0 + (i / TILES_PER_ROW) as f32 * (TILE_H + 12.0),
+                TILE_W,
+                TILE_H,
+            )
+        };
+        let (current, shown) = (c.custom, (c.notch.theme, c.notch.tone, c.notch.shape));
+        let delete = self.t("settings-mytheme-delete");
+        for (i, t) in list.iter().enumerate() {
+            let r = tile(i);
+            let selected = t.custom == current && (t.theme, t.tone, t.shape) == shown;
+            let mut w = widget(
+                ID_MYTHEME + i as u32,
+                r,
+                Kind::MyTheme {
+                    theme: t.theme,
+                    shape: t.shape,
+                    accent: t.custom.accent,
+                },
+                Layer::Content,
+            );
+            w.text.clone_from(&t.name);
+            w.help = if selected {
+                self.t("settings-mytheme-current")
+            } else {
+                String::new()
+            };
+            w.act = Some(Act::Change(SettingChange::ApplyTheme(i)));
+            if selected {
+                w.name = format!("{}. {}", t.name, w.help);
+            }
+            self.push(w);
+            let mut d = widget(
+                ID_MYTHEME_DEL + i as u32,
+                RectDip::new(r.right() - 28.0, r.y + 6.0, 22.0, 22.0),
+                Kind::IconButton { icon: Icon::Kapat },
+                Layer::Content,
+            );
+            d.name = format!("{delete}: {}", t.name);
+            d.act = Some(Act::Change(SettingChange::DeleteTheme(i)));
+            self.push(d);
+        }
+        let mut save = widget(
+            ID_MYTHEME + 100,
+            tile(list.len()),
+            Kind::SaveTile,
+            Layer::Content,
+        );
+        save.text = self.t("settings-mytheme-save");
+        let name = self.t1("settings-mytheme-name", "n", &(list.len() + 1).to_string());
+        let name = (1..)
+            .map(|n| self.t1("settings-mytheme-name", "n", &n.to_string()))
+            .find(|c| !list.iter().any(|t| &t.name == c))
+            .unwrap_or(name);
+        save.act = Some(Act::Change(SettingChange::SaveTheme(name)));
+        save.enabled = list.len() < ng_core::saved_theme::MAX_THEMES;
+        self.push(save);
+        let y = block.y + 12.0 + rows as f32 * (TILE_H + 12.0);
+        let mut x = block.x + 12.0;
+        for (id, key, act) in [
+            (IMPORT, "settings-mytheme-import", Act::ImportTheme),
+            (EXPORT, "settings-mytheme-export", Act::ExportTheme),
+        ] {
+            let text = self.t(key);
+            let w = self.button_width(&text) + 20.0;
+            let mut b = widget(
+                id,
+                RectDip::new(x, y, w, 32.0),
+                Kind::Button { accent: false },
+                Layer::Content,
+            );
+            b.text = text;
+            b.act = Some(act);
+            self.push(b);
+            x += w + 8.0;
+        }
     }
 
     fn look(&mut self) {
@@ -1279,6 +1608,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
     match ui.tab {
         Tab::General => b.general(),
         Tab::Look => b.look(),
+        Tab::Custom => b.custom(),
         Tab::Notch => b.notch(),
         Tab::Media => b.media(),
         Tab::Focus => b.focus(),

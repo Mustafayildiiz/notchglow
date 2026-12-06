@@ -33,7 +33,7 @@ use windows::UI::Composition::{
     CompositionMappingMode, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
     Compositor, ContainerVisual,
 };
-use windows::UI::ViewManagement::UISettings;
+use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
@@ -442,6 +442,42 @@ impl Drop for EffectsWatch {
         if let Some(t) = self.power_token {
             let _ = PowerManager::RemoveEnergySaverStatusChanged(t);
         }
+    }
+}
+
+/// Windows'un vurgu rengi (S-02); okunamazsa `None`.
+pub fn windows_accent() -> Option<[u8; 3]> {
+    let c = UISettings::new()
+        .and_then(|u| u.GetColorValue(UIColorType::Accent))
+        .ok()?;
+    Some([c.R, c.G, c.B])
+}
+
+/// Vurgu rengi değişimini dinler (olay güdümlü, polling yok). Geri çağırma arka plan iş
+/// parçacığından gelebilir. Bırakılınca abonelik kaldırılır.
+pub struct AccentWatch {
+    settings: UISettings,
+    token: i64,
+}
+
+impl AccentWatch {
+    pub fn new(notify: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        let settings = UISettings::new().map_err(e("ui_settings"))?;
+        let token = settings
+            .ColorValuesChanged(&TypedEventHandler::<UISettings, IInspectable>::new(
+                move |_, _| {
+                    notify();
+                    Ok(())
+                },
+            ))
+            .map_err(e("ui_settings_event"))?;
+        Ok(Self { settings, token })
+    }
+}
+
+impl Drop for AccentWatch {
+    fn drop(&mut self) {
+        let _ = self.settings.RemoveColorValuesChanged(self.token);
     }
 }
 

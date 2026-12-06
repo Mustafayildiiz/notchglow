@@ -133,6 +133,9 @@ fn bar(p: &mut Painter<'_>, c: &Palette, r: &RectDip) {
 fn ring_radius(kind: &Kind) -> f32 {
     match kind {
         Kind::Switch { .. } => 8.0,
+        Kind::Swatch { .. } | Kind::SwatchPlus => 14.0,
+        Kind::Slider { .. } => 12.0,
+        Kind::MyTheme { .. } | Kind::SaveTile => PREVIEW_R,
         Kind::ThemeCard { .. } | Kind::ShapeCard { .. } => PREVIEW_R,
         _ => CONTROL_R,
     }
@@ -338,6 +341,128 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
             if hover {
                 p.fill_shape(rounded(r, PREVIEW_R), c.hover());
             }
+        }
+        Kind::Slider { value, min, max } => {
+            let t = (value - min) as f32 / (max - min).max(1) as f32;
+            let (x0, span, cy) = (r.x + 8.0, r.w - 16.0, r.y + r.h / 2.0);
+            let fill = if w.enabled { c.accent } else { c.disabled };
+            let rail = Color {
+                a: 0.35,
+                ..c.secondary
+            };
+            p.fill_shape(rounded(RectDip::new(x0, cy - 2.0, span, 4.0), 2.0), rail);
+            p.fill_shape(
+                rounded(RectDip::new(x0, cy - 2.0, span * t, 4.0), 2.0),
+                fill,
+            );
+            let size = if hover || ui.pressed == Some(w.id) {
+                18.0
+            } else {
+                16.0
+            };
+            let thumb = square(x0 + span * t, cy, size);
+            p.fill_shape(rounded(thumb, size / 2.0), fill);
+            p.stroke_shape(rounded(thumb, size / 2.0), c.bg, 2.0);
+        }
+        Kind::Swatch { color, selected } => {
+            let [rr, gg, bb] = *color;
+            let fill = Color::rgba(
+                f32::from(rr) / 255.0,
+                f32::from(gg) / 255.0,
+                f32::from(bb) / 255.0,
+                1.0,
+            );
+            p.fill_shape(rounded(r, r.w / 2.0), fill);
+            if *selected {
+                let ring = r.inflate(3.0);
+                p.stroke_shape(rounded(ring, ring.w / 2.0), c.text, RING);
+            } else if hover {
+                p.fill_shape(rounded(r, r.w / 2.0), c.hover());
+            }
+        }
+        Kind::SwatchPlus => {
+            p.stroke_shape(rounded(r, r.w / 2.0), c.secondary, tokens::stroke::HAIRLINE);
+            if hover {
+                p.fill_shape(rounded(r, r.w / 2.0), c.hover());
+            }
+            p.icon(Icon::Arti, centered(&r, 14.0), c.text);
+        }
+        Kind::MyTheme {
+            theme,
+            shape,
+            accent,
+        } => {
+            let selected = !w.help.is_empty();
+            boxed(p, r, PREVIEW_R, c.raised, c.card_stroke);
+            let preview = RectDip::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, 70.0);
+            p.fill_gradient(rounded(preview, CONTROL_R), &WALLPAPER);
+            let its = Look {
+                theme: theme_of(*theme),
+                shape: match shape {
+                    ShapeChoice::Notch => Shape::Notch,
+                    ShapeChoice::YuzenAda => Shape::YuzenAda,
+                },
+                custom: Custom::default(),
+                ..c.look
+            };
+            let (top, gap) = match shape {
+                ShapeChoice::Notch => (0.0, 0.0),
+                ShapeChoice::YuzenAda => (10.0, 10.0),
+            };
+            let pill = ShapeDip {
+                rect: RectDip::new(preview.x + 16.0, preview.y + gap, preview.w - 32.0, 22.0),
+                radii: Radii::new(top, 10.0),
+            };
+            p.fill_shape(pill, tokens::color::SURFACE.at(its));
+            p.stroke_shape(
+                pill,
+                tokens::color::STROKE.at(its),
+                tokens::stroke::HAIRLINE,
+            );
+            if let Some([rr, gg, bb]) = accent {
+                let dot = Color::rgba(
+                    f32::from(*rr) / 255.0,
+                    f32::from(*gg) / 255.0,
+                    f32::from(*bb) / 255.0,
+                    1.0,
+                );
+                let at = RectDip::new(pill.rect.right() - 20.0, pill.rect.y + 7.0, 8.0, 8.0);
+                p.fill_shape(rounded(at, 4.0), dot);
+            }
+            p.text(
+                &w.text,
+                RectDip::new(r.x + 8.0, r.y + 82.0, r.w - 16.0, 18.0),
+                style(12.0, 400, c.text, Align::Start),
+            );
+            if selected {
+                p.stroke_shape(rounded(r, PREVIEW_R), c.accent, RING);
+            }
+            if hover {
+                p.fill_shape(rounded(r, PREVIEW_R), c.hover());
+            }
+        }
+        Kind::SaveTile => {
+            let edge = if w.enabled { c.secondary } else { c.disabled };
+            let s = rounded(r, PREVIEW_R);
+            p.stroke_shape(s, edge, tokens::stroke::HAIRLINE);
+            if hover {
+                p.fill_shape(s, c.hover());
+            }
+            p.icon(
+                Icon::Arti,
+                square(r.x + r.w / 2.0, r.y + 45.0, 20.0),
+                if w.enabled { c.text } else { c.disabled },
+            );
+            p.text(
+                &w.text,
+                RectDip::new(r.x, r.y + 62.0, r.w, 18.0),
+                style(
+                    12.0,
+                    400,
+                    if w.enabled { c.text } else { c.disabled },
+                    Align::Center,
+                ),
+            );
         }
         Kind::Popup | Kind::Panel => {
             let s = rounded(r, POPUP_R);

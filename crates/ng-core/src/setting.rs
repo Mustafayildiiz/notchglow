@@ -11,6 +11,7 @@ use crate::config::{
 };
 use crate::i18n::Language;
 use crate::present::PriorityItem;
+use crate::saved_theme::{MAX_THEMES, SavedTheme, clean_name, unique_name};
 
 /// Bugün modülü olan öncelik öğeleri (N-09). Diğerleri yapılandırmada yerini korur ama
 /// ayarlar penceresinde gösterilmez.
@@ -76,6 +77,13 @@ pub enum SettingChange {
     ReduceMotion(bool),
     /// Yalnızca `[custom]` bölümünü varsayılana döndürür.
     ResetCustom,
+    /// Şimdiki görünümü verilen adla Temalarım'a kaydeder (V-07).
+    SaveTheme(String),
+    /// Kayıtlı temayı uygular: tema, ton, şekil ve özelleştirme.
+    ApplyTheme(usize),
+    DeleteTheme(usize),
+    /// Dosyadan içe aktarılan, doğrulanmış tema.
+    ImportTheme(Box<SavedTheme>),
 }
 
 impl SettingChange {
@@ -136,6 +144,40 @@ impl SettingChange {
             Self::Speed(v) => c.custom.speed = Some(clamp(*v, ranges::SPEED)),
             Self::ReduceMotion(v) => c.custom.reduce_motion = *v,
             Self::ResetCustom => c.custom = Custom::default(),
+            Self::SaveTheme(name) => {
+                let name = unique_name(name, &c.themes);
+                if !name.is_empty() && c.themes.len() < MAX_THEMES {
+                    c.themes.push(SavedTheme {
+                        name,
+                        theme: c.notch.theme,
+                        tone: c.notch.tone,
+                        shape: c.notch.shape,
+                        custom: c.custom,
+                    });
+                }
+            }
+            Self::ApplyTheme(i) => {
+                if let Some(t) = c.themes.get(*i).cloned() {
+                    c.notch.theme = t.theme;
+                    c.notch.tone = t.tone;
+                    c.notch.shape = t.shape;
+                    c.custom = t.custom;
+                }
+            }
+            Self::DeleteTheme(i) => {
+                if *i < c.themes.len() {
+                    c.themes.remove(*i);
+                }
+            }
+            Self::ImportTheme(t) => {
+                let name = unique_name(&clean_name(&t.name), &c.themes);
+                if !name.is_empty() && c.themes.len() < MAX_THEMES {
+                    c.themes.push(SavedTheme {
+                        name,
+                        ..(**t).clone()
+                    });
+                }
+            }
         }
     }
 }
@@ -320,5 +362,36 @@ mod tests {
         S::ResetCustom.apply(&mut c);
         assert_eq!(c.custom, Custom::default());
         assert_eq!(c.notch.theme, ThemeChoice::Duz);
+    }
+
+    #[test]
+    fn saved_themes_save_apply_delete_and_import() {
+        use SettingChange as S;
+        let mut c = Config::default();
+        S::Theme(ThemeChoice::Duz).apply(&mut c);
+        S::Accent(Some([9, 9, 9])).apply(&mut c);
+        S::SaveTheme("Benim".into()).apply(&mut c);
+        S::SaveTheme("Benim".into()).apply(&mut c);
+        assert_eq!(c.themes.len(), 2);
+        assert_eq!(c.themes[1].name, "Benim 2", "ad tekil olur");
+        S::Theme(ThemeChoice::BuzluCam).apply(&mut c);
+        S::ResetCustom.apply(&mut c);
+        S::ApplyTheme(0).apply(&mut c);
+        assert_eq!(c.notch.theme, ThemeChoice::Duz);
+        assert_eq!(c.custom.accent, Some([9, 9, 9]));
+        S::ApplyTheme(99).apply(&mut c);
+        S::DeleteTheme(0).apply(&mut c);
+        S::DeleteTheme(99).apply(&mut c);
+        assert_eq!(c.themes.len(), 1);
+        let t = c.themes[0].clone();
+        S::ImportTheme(Box::new(t)).apply(&mut c);
+        assert_eq!(c.themes[1].name, "Benim 2 2");
+        for _ in 0..30 {
+            S::SaveTheme("x".into()).apply(&mut c);
+        }
+        assert_eq!(c.themes.len(), MAX_THEMES, "üst sınır");
+        let text = toml::to_string(&c).expect("yazılır");
+        let back: Config = toml::from_str(&text).expect("okunur");
+        assert_eq!(back, c, "yapılandırmada tur atar");
     }
 }

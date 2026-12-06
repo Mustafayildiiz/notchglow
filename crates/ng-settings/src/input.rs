@@ -8,7 +8,8 @@ use ng_platform::appwin::AppKey;
 
 use crate::pages::{MOVE_DOWN, MOVE_UP, SHAPE, State, THEME, Ui, candidates, picker_rows};
 use crate::scene::{
-    Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, Kind, Modal, Scene, Tab,
+    Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, Kind, Modal, SLIDER_STEP, Scene,
+    Slider, Tab, Widget,
 };
 
 /// Tekerleğin bir çentiğinde ve ok tuşunda kaydırma (DIP).
@@ -28,6 +29,9 @@ pub enum Effect {
     ReleaseNotes(String),
     Licenses,
     Source,
+    PickColor,
+    ImportTheme,
+    ExportTheme,
     /// Penceresi açık uygulamalar yeniden okunsun.
     LoadApps,
 }
@@ -137,7 +141,56 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
         Act::ReleaseNotes(v) => vec![Effect::ReleaseNotes(v)],
         Act::Licenses => vec![Effect::Licenses],
         Act::Source => vec![Effect::Source],
+        Act::Slide(_) => Vec::new(),
+        Act::PickColor => vec![Effect::PickColor],
+        Act::ImportTheme => vec![Effect::ImportTheme],
+        Act::ExportTheme => vec![Effect::ExportTheme],
     }
+}
+
+/// Kaydırıcının izindeki `x` konumunun değeri (tutamak kenarlardan 8 DIP içeridedir).
+fn slider_at(w: &Widget, x: f32) -> Option<(Slider, i32)> {
+    let (Kind::Slider { min, max, .. }, Some(Act::Slide(s))) = (&w.kind, &w.act) else {
+        return None;
+    };
+    let t = ((x - w.rect.x - 8.0) / (w.rect.w - 16.0).max(1.0)).clamp(0.0, 1.0);
+    Some((*s, min + (t * (max - min) as f32).round() as i32))
+}
+
+/// Kaydırıcıyı sürüklerken bekleyen değer; bırakınca yazılır.
+fn drag_slider(ui: &mut Ui, scene: &Scene, id: u32, x: f32) {
+    if let Some((_, v)) = scene.get(id).and_then(|w| slider_at(w, x)) {
+        ui.slide = Some((id, v));
+    }
+}
+
+/// Odaktaki kaydırıcıyı `by` adım oynatır ve yazılacak değişikliği döner.
+fn nudge(ui: &mut Ui, scene: &Scene, by: i32) -> Option<Effect> {
+    let w = scene.get(ui.focus?)?;
+    let (Kind::Slider { value, min, max }, Some(Act::Slide(s))) = (&w.kind, &w.act) else {
+        return None;
+    };
+    let now = ui
+        .slide
+        .filter(|(id, _)| *id == w.id)
+        .map_or(*value, |(_, v)| v);
+    let v = (now + by * SLIDER_STEP).clamp(*min, *max);
+    ui.slide = Some((w.id, v));
+    (v != now).then(|| Effect::Change(s.change(v)))
+}
+
+/// Erişilebilirlik istemcisinin kaydırıcıya verdiği değer.
+pub fn set_slider(ui: &mut Ui, scene: &Scene, id: u32, v: i32) -> Vec<Effect> {
+    let Some(w) = scene.get(id).filter(|w| scene.reachable(w)) else {
+        return Vec::new();
+    };
+    let Some(Act::Slide(s)) = w.act.clone() else {
+        return Vec::new();
+    };
+    let (lo, hi) = s.range();
+    let v = v.clamp(lo, hi);
+    ui.slide = Some((id, v));
+    vec![Effect::Change(s.change(v))]
 }
 
 pub fn show(ui: &mut Ui, tab: Tab) {
@@ -213,6 +266,9 @@ pub fn pointer_move(ui: &mut Ui, scene: &Scene, drag: &Option<Drag>, x: f32, y: 
         return;
     }
     ui.hover = scene.hit(x, y).map(|w| w.id);
+    if let Some(id) = ui.pressed {
+        drag_slider(ui, scene, id, x);
+    }
 }
 
 pub fn pointer_down(ui: &mut Ui, scene: &Scene, drag: &mut Option<Drag>, x: f32, y: f32) {
@@ -231,6 +287,9 @@ pub fn pointer_down(ui: &mut Ui, scene: &Scene, drag: &mut Option<Drag>, x: f32,
         });
     }
     ui.pressed = hit;
+    if let Some(id) = hit {
+        drag_slider(ui, scene, id, x);
+    }
 }
 
 pub fn pointer_up(
@@ -243,6 +302,11 @@ pub fn pointer_up(
     let pressed = ui.pressed.take();
     if drag.take().is_some() {
         return Vec::new();
+    }
+    // Kaydırıcı bırakılınca değer yazılır.
+    if let Some((id, v)) = ui.slide.filter(|(id, _)| pressed == Some(*id)) {
+        ui.focus = Some(id);
+        return set_slider(ui, scene, id, v);
     }
     match scene.hit(x, y).map(|w| w.id) {
         Some(id) if pressed == Some(id) => {
@@ -400,8 +464,19 @@ pub fn key(ui: &mut Ui, scene: &Scene, state: &State, key: AppKey) -> Vec<Effect
         }
         AppKey::Up => vertical(ui, scene, state, false),
         AppKey::Down => vertical(ui, scene, state, true),
-        AppKey::Left => horizontal(ui, scene, false),
-        AppKey::Right => horizontal(ui, scene, true),
+        AppKey::Left | AppKey::Right => {
+            let forward = key == AppKey::Right;
+            if let Some(e) = nudge(ui, scene, if forward { 1 } else { -1 }) {
+                return vec![e];
+            }
+            if ui
+                .focus
+                .and_then(|f| scene.get(f))
+                .is_none_or(|w| !matches!(w.kind, Kind::Slider { .. }))
+            {
+                horizontal(ui, scene, forward);
+            }
+        }
         AppKey::PageUp | AppKey::PageDown if scene.modal.is_none() => {
             let page = scene.view.h - LINE;
             let by = if key == AppKey::PageDown { page } else { -page };

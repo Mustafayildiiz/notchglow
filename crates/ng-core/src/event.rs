@@ -77,6 +77,8 @@ pub enum Event {
     Setting(SettingChange),
     /// Ayarlar penceresi istendi (tepsi menüsü).
     OpenSettings,
+    /// Windows'un vurgu rengi değişti (S-02); uygulama rengi yeniden okur.
+    AccentChanged,
     /// Güncelleme durumu değişti (S-09). Bu olayı hiç almayan arayüz güncelleme
     /// özelliğini göstermez (anahtarsız derleme).
     Update(UpdateStatus),

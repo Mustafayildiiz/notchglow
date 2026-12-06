@@ -30,6 +30,9 @@ pub struct Config {
     pub pomodoro: Pomodoro,
     pub focus: Focus,
     pub custom: Custom,
+    /// Temalarım (V-07).
+    #[serde(deserialize_with = "crate::saved_theme::lenient_list")]
+    pub themes: Vec<crate::saved_theme::SavedTheme>,
 }
 
 /// Özelleştirme (V-06, S-02): temanın değerlerinin üzerine binen kullanıcı değerleri. Boş alan
@@ -557,6 +560,7 @@ impl Default for Config {
             pomodoro: Pomodoro::default(),
             focus: Focus::default(),
             custom: Custom::default(),
+            themes: Vec::new(),
         }
     }
 }

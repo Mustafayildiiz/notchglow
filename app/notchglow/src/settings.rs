@@ -5,9 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
+use ng_core::SettingChange;
 use ng_core::config::Config;
 use ng_core::i18n::I18n;
-use ng_core::{Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, logging};
+use ng_core::saved_theme::{MAX_FILE, SavedTheme, clean_name};
+use ng_core::{
+    Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, Waker, logging,
+};
 use ng_platform::autostart::Entry;
 use ng_platform::event_loop::HwndWaker;
 use ng_settings::{Request, SettingsWindow, State, Tab};
@@ -23,6 +27,7 @@ pub struct Settings {
     config_path: Option<PathBuf>,
     /// Geliştirme derlemesi ya da başka ayar dosyası: kayıt defterine dokunulmaz.
     autostart: bool,
+    waker: Option<HwndWaker>,
 }
 
 impl Settings {
@@ -32,6 +37,7 @@ impl Settings {
             update: has_update.then_some(UpdateStatus::Idle),
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
+            waker: None,
         }
     }
 
@@ -92,6 +98,7 @@ impl Settings {
 
     /// Pencereyi açar; açıksa öne getirir (`tab`: istenen sayfa).
     pub fn open(&mut self, cfg: &Config, waker: HwndWaker, tab: Option<Tab>) {
+        self.waker = Some(waker);
         if let Some(w) = self.win.as_mut() {
             w.show(tab);
             return;
@@ -126,6 +133,7 @@ impl Settings {
         let requests = win.pump();
         let mut close = false;
         let mut refresh = false;
+        let mut modal = false;
         for r in requests {
             match r {
                 Request::Close => close = true,
@@ -146,7 +154,26 @@ impl Settings {
                 Request::Restart => {
                     let _ = tx.send(Event::RestartForUpdate);
                 }
+                Request::PickColor => {
+                    let from = cfg.custom.accent.unwrap_or([0x7A, 0xB4, 0xFF]);
+                    if let Some(c) = ng_platform::dialog::pick_color(win.hwnd(), from) {
+                        let _ = tx.send(Event::Setting(SettingChange::Accent(Some(c))));
+                    }
+                    modal = true;
+                }
+                Request::ImportTheme => {
+                    import_theme(win.hwnd(), cfg, tx);
+                    modal = true;
+                }
+                Request::ExportTheme => {
+                    export_theme(win.hwnd(), cfg);
+                    modal = true;
+                }
             }
+        }
+        if modal && let Some(w) = self.waker {
+            // Kipli kutu açıkken gelen sinyaller düşmüş olabilir: döngüyü bir kez uyandır.
+            w.wake();
         }
         if close {
             // Pencere, D2D yüzeyi ve erişilebilirlik ağacı birlikte bırakılır (S-04).
@@ -163,4 +190,67 @@ fn command(host: &std::cell::RefCell<ModuleHost>, cmd: UpdateCommand) {
         module: ng_mod_update::ID,
         command: Command::Update(cmd),
     });
+}
+
+/// Dosya iletişim kutularının metinleri seçili dildedir.
+fn texts(cfg: &Config) -> I18n {
+    I18n::new(cfg.general.language)
+}
+
+/// `.notchtheme` seçtirir, doğrular ve içe aktarır. Bozuk ya da büyük dosya sessizce
+/// atlanır (NF-09); dosyanın içeriği kayıt dışına yazılmaz.
+fn import_theme(owner: ng_platform::window::Hwnd, cfg: &Config, tx: &EventSender) {
+    let t = texts(cfg);
+    let Some(path) = ng_platform::dialog::open_file(
+        owner,
+        &t.t("settings-mytheme-import"),
+        &t.t("settings-mytheme-filter"),
+        "notchtheme",
+    ) else {
+        return;
+    };
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE as u64);
+    let theme = small
+        .then(|| std::fs::read_to_string(&path).ok())
+        .flatten()
+        .and_then(|text| SavedTheme::parse_file(&text));
+    match theme {
+        Some(theme) => {
+            let _ = tx.send(Event::Setting(SettingChange::ImportTheme(Box::new(theme))));
+            logging::info("theme", "imported");
+        }
+        None => logging::warn("theme", "import_invalid"),
+    }
+}
+
+/// Şimdiki görünümü `.notchtheme` olarak kaydeder; tema adı dosya adıdır.
+fn export_theme(owner: ng_platform::window::Hwnd, cfg: &Config) {
+    let t = texts(cfg);
+    let Some(path) = ng_platform::dialog::save_file(
+        owner,
+        &t.t("settings-mytheme-export"),
+        &t.t("settings-mytheme-filter"),
+        "notchtheme",
+        "NotchGlow.notchtheme",
+    ) else {
+        return;
+    };
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(clean_name)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "NotchGlow".to_owned());
+    let theme = SavedTheme {
+        name,
+        theme: cfg.notch.theme,
+        tone: cfg.notch.tone,
+        shape: cfg.notch.shape,
+        custom: cfg.custom,
+    };
+    if std::fs::write(&path, theme.to_file()).is_ok() {
+        logging::info("theme", "exported");
+    } else {
+        logging::warn("theme", "export_failed");
+    }
 }

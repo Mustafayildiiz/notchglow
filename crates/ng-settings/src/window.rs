@@ -40,6 +40,10 @@ pub enum Request {
     Autostart(bool),
     Update(UpdateCommand),
     Restart,
+    /// Özel vurgu rengi seçici; başlangıç rengi şimdiki vurgu.
+    PickColor,
+    ImportTheme,
+    ExportTheme,
 }
 
 pub struct SettingsWindow {
@@ -163,6 +167,7 @@ impl SettingsWindow {
                 .set_capture_hidden(self.state.config.general.hide_from_capture);
         }
         self.look = look;
+        self.ui.slide = None;
         self.gpu.set_text_scale(look.font_scale());
         if let Some(i) = i18n {
             self.i18n = i;
@@ -284,6 +289,7 @@ impl SettingsWindow {
             }
             let role = match w.kind {
                 Kind::Switch { .. } => Role::Switch,
+                Kind::Slider { .. } => Role::Slider,
                 Kind::Combo { .. } => Role::Combo,
                 Kind::Button { .. } | Kind::IconButton { .. } | Kind::SystemButton { .. } => {
                     Role::Button
@@ -297,6 +303,12 @@ impl SettingsWindow {
             n.focusable = interactive;
             match w.kind {
                 Kind::Switch { on } => n.on = on,
+                Kind::Slider { value, min, max } => {
+                    n.range = (min, max, value);
+                    n.value.clone_from(&w.text);
+                }
+                Kind::Swatch { selected, .. } => n.selected = selected,
+                Kind::MyTheme { .. } => n.selected = !w.help.is_empty(),
                 Kind::Combo { open } => {
                     n.expanded = open;
                     n.value = w.text.clone();
@@ -359,6 +371,7 @@ impl SettingsWindow {
                 }
                 Vec::new()
             }
+            uia::Action::SetValue(id, v) => input::set_slider(&mut self.ui, &self.scene, id, v),
             uia::Action::Focus(id) => {
                 if self.scene.get(id).is_some_and(|w| self.scene.reachable(w)) {
                     self.ui.focus = Some(id);
@@ -390,7 +403,10 @@ impl SettingsWindow {
                 return e;
             }
             AppMsg::CaptureChanged => {
-                self.ui.pressed = None;
+                // Sürükleme yarıda kesildiyse bekleyen değer atılır; bırakılmışsa yazılmıştır.
+                if self.ui.pressed.take().is_some() {
+                    self.ui.slide = None;
+                }
                 self.drag = None;
             }
             AppMsg::Wheel { delta } => {
@@ -428,6 +444,9 @@ impl SettingsWindow {
             Effect::Autostart(on) => return vec![Request::Autostart(on)],
             Effect::Update(c) => return vec![Request::Update(c)],
             Effect::Restart => return vec![Request::Restart],
+            Effect::PickColor => return vec![Request::PickColor],
+            Effect::ImportTheme => return vec![Request::ImportTheme],
+            Effect::ExportTheme => return vec![Request::ExportTheme],
             Effect::OpenFolder => {
                 open::open(&self.state.folder);
             }

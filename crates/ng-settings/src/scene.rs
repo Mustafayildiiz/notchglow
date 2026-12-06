@@ -24,12 +24,17 @@ pub const ID_CANCEL: u32 = 2000;
 pub const ID_CONFIRM: u32 = 2001;
 pub const ID_PICK: u32 = 2100;
 pub const ID_THUMB: u32 = 3000;
+/// Vurgu rengi paleti ve Temalarım kimlikleri (sayfa denetimleriyle çakışmaz).
+pub const ID_SWATCH: u32 = 1200;
+pub const ID_MYTHEME: u32 = 1300;
+pub const ID_MYTHEME_DEL: u32 = 1320;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     #[default]
     General,
     Look,
+    Custom,
     Notch,
     Media,
     Focus,
@@ -38,9 +43,10 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [
+    pub const ALL: [Tab; 8] = [
         Tab::General,
         Tab::Look,
+        Tab::Custom,
         Tab::Notch,
         Tab::Media,
         Tab::Focus,
@@ -53,6 +59,7 @@ impl Tab {
         match self {
             Tab::General => ("settings-tab-general", Icon::Genel),
             Tab::Look => ("settings-tab-look", Icon::Gorsel),
+            Tab::Custom => ("settings-tab-custom", Icon::Palet),
             Tab::Notch => ("settings-tab-notch", Icon::NotchKutu),
             Tab::Media => ("settings-tab-media", Icon::Muzik),
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
@@ -94,6 +101,53 @@ pub enum Act {
     ReleaseNotes(String),
     Licenses,
     Source,
+    /// Kaydırıcıyı sürükle ya da ok tuşuyla ayarla.
+    Slide(Slider),
+    /// Windows renk seçicisini aç (özel vurgu rengi).
+    PickColor,
+    ImportTheme,
+    ExportTheme,
+}
+
+/// Özelleştirme sayfasının kaydırıcıları.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slider {
+    Surface,
+    Grain,
+    Tint,
+    Size,
+    Corner,
+    Speed,
+}
+
+/// Ok tuşunun adımı.
+pub const SLIDER_STEP: i32 = 5;
+
+impl Slider {
+    /// En küçük ve en büyük değer.
+    pub fn range(self) -> (i32, i32) {
+        use ng_core::config::ranges as r;
+        let pair = |(lo, hi): (u8, u8)| (i32::from(lo), i32::from(hi));
+        match self {
+            Slider::Surface | Slider::Grain | Slider::Tint => (0, 100),
+            Slider::Size => pair(r::SIZE),
+            Slider::Corner => pair(r::CORNER),
+            Slider::Speed => pair(r::SPEED),
+        }
+    }
+
+    pub fn change(self, v: i32) -> SettingChange {
+        let (lo, hi) = self.range();
+        let v = v.clamp(lo, hi) as u8;
+        match self {
+            Slider::Surface => SettingChange::Surface(v),
+            Slider::Grain => SettingChange::Grain(v),
+            Slider::Tint => SettingChange::Tint(v),
+            Slider::Size => SettingChange::Size(v),
+            Slider::Corner => SettingChange::Corner(v),
+            Slider::Speed => SettingChange::Speed(v),
+        }
+    }
 }
 
 /// Yazı biçimi (Figma metin stilleri).
@@ -170,6 +224,27 @@ pub enum Kind {
     PickRow,
     /// Kaydırma çubuğunun tutamağı.
     Thumb,
+    /// Kaydırıcının izi ve tutamağı; yazı ayrı bir öğedir.
+    Slider {
+        value: i32,
+        min: i32,
+        max: i32,
+    },
+    /// Vurgu rengi paletindeki renk.
+    Swatch {
+        color: [u8; 3],
+        selected: bool,
+    },
+    /// Paletin sonundaki "özel renk" düğmesi.
+    SwatchPlus,
+    /// Temalarım'daki kayıtlı tema kartı.
+    MyTheme {
+        theme: ThemeChoice,
+        shape: ShapeChoice,
+        accent: Option<[u8; 3]>,
+    },
+    /// Temalarım'daki "Kaydet" kutusu (kesik çizgili).
+    SaveTile,
 }
 
 /// Öğenin katmanı; çizim listedeki sırayladır.
