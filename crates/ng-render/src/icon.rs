@@ -92,6 +92,19 @@ icons! {
     Sifirla => "sifirla",
     Arti => "arti",
     Eksi => "eksi",
+    Genel => "genel",
+    Gorsel => "gorsel",
+    NotchKutu => "notch",
+    Kalkan => "kalkan",
+    Bilgi => "bilgi",
+    Dosya => "dosya",
+    Ekran => "ekran",
+    Klavye => "klavye",
+    Baglanti => "baglanti",
+    Yapilacaklar => "yapilacaklar",
+    Kod => "kod",
+    Kucult => "kucult",
+    Asagi2 => "yukari",
 }
 
 /// Yüzey başına SVG belgesi önbelleği. `ID2D1DeviceContext5` yoksa (Windows 10 1703

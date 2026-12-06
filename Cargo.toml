@@ -18,6 +18,7 @@ ng-tokens = { path = "tools/ng-tokens" }
 ng-theme = { path = "crates/ng-theme" }
 ng-render = { path = "crates/ng-render" }
 ng-notch = { path = "crates/ng-notch" }
+ng-settings = { path = "crates/ng-settings" }
 ng-mod-media = { path = "crates/ng-mod-media" }
 ng-mod-lyrics = { path = "crates/ng-mod-lyrics" }
 ng-mod-pomodoro = { path = "crates/ng-mod-pomodoro" }

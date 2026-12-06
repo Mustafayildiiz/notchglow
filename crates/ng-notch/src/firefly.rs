@@ -69,7 +69,7 @@ pub fn tray_image(side: u32, light_taskbar: bool, hidden: bool) -> Vec<u8> {
 }
 
 /// Menü başlığındaki 28'lik logo: temanın kutusu, kenarı ve renkleri.
-pub(crate) fn paint_logo(p: &mut Painter<'_>, look: Look, at: RectDip) {
+pub fn paint_logo(p: &mut Painter<'_>, look: Look, at: RectDip) {
     let r = tokens::radius::CONTROL.at(look);
     let tile = ShapeDip {
         rect: at,

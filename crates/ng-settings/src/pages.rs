@@ -1,0 +1,1295 @@
+// SPDX-License-Identifier: MIT
+//! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
+
+use ng_core::config::{
+    Config, DEFAULT_OPEN_MODULE, FocusScope, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle,
+    ShapeChoice, ThemeChoice, ToneChoice, Visibility,
+};
+use ng_core::i18n::{FluentArgs, I18n, Language};
+use ng_core::setting::SHOWN_PRIORITY;
+use ng_core::{PriorityItem, SettingChange, Trigger, UpdateCommand, UpdateStatus};
+use ng_render::{Icon, RectDip};
+
+use crate::scene::{
+    Act, Dialog, Font, ID_CANCEL, ID_CLOSE, ID_CONFIRM, ID_MINIMIZE, ID_PICK, ID_POPUP, ID_THUMB,
+    Kind, Layer, Modal, NAV_W, SYSTEM_W, Scene, TITLE_H, Tab, Widget,
+};
+
+// Denetim kimlikleri: sayfalar arasında tekil ve yeniden kurmada kararlı.
+pub const AUTOSTART: u32 = 100;
+pub const LANGUAGE: u32 = 101;
+pub const FOLDER: u32 = 102;
+pub const RESET: u32 = 103;
+pub const THEME: u32 = 200;
+pub const SHAPE: u32 = 210;
+pub const TONE: u32 = 220;
+pub const TRIGGER: u32 = 300;
+pub const VISIBILITY: u32 = 310;
+pub const OPEN_SCREEN: u32 = 311;
+pub const OPEN_MODULE: u32 = 312;
+pub const MONITOR: u32 = 313;
+pub const DEVICE: u32 = 314;
+pub const MOVE_UP: u32 = 320;
+pub const MOVE_DOWN: u32 = 340;
+pub const LYRICS: u32 = 400;
+pub const GLOW: u32 = 401;
+pub const PROGRESS: u32 = 402;
+pub const SCOPE: u32 = 500;
+pub const FOCUS_AUTO: u32 = 501;
+pub const ALLOW_ADD: u32 = 502;
+pub const SOUND: u32 = 503;
+pub const ALLOW_REMOVE: u32 = 600;
+pub const CAPTURE: u32 = 700;
+pub const UPDATE_MAIN: u32 = 800;
+pub const UPDATE_NOTES: u32 = 801;
+pub const UPDATE_AUTO: u32 = 802;
+pub const BETA: u32 = 803;
+pub const LICENSE: u32 = 804;
+pub const SOURCE: u32 = 805;
+/// Yalnızca okunan yazılar (ekran okuyucu).
+const SPOKEN: u32 = 900;
+
+// Figma ölçüleri (DIP).
+const MARGIN: f32 = 20.0;
+const ROW_H: f32 = 68.0;
+const ROW_GAP: f32 = 12.0;
+const FIRST: f32 = 58.0;
+/// İlk bölüm başlığından önceki ek boşluk (Notch ve Odak sayfaları).
+const LEAD: f32 = 16.0;
+const HEADING_H: f32 = 18.0;
+const AFTER_ROW: f32 = 28.0;
+const AFTER_BLOCK: f32 = 20.0;
+const TITLE_X: f32 = 53.0;
+const CONTROL_END: f32 = 18.0;
+const TOGGLE_W: f32 = 104.0;
+const COMBO_W: f32 = 180.0;
+const BUTTON_H: f32 = 28.0;
+const BUTTON_PAD: f32 = 25.0;
+const CHOICE_H: f32 = 32.0;
+const POPUP_PAD: f32 = 4.0;
+const VIEW_TOP: f32 = 50.0;
+const BOTTOM: f32 = 16.0;
+const PICK_ROWS: usize = 5;
+const DIALOG_W: f32 = 400.0;
+
+/// Bağlı ekran (sabit monitör seçimi).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Screen {
+    pub device: String,
+    pub width: i32,
+    pub height: i32,
+    pub primary: bool,
+}
+
+/// Penceresi açık uygulama (karartılmayacak uygulama seçimi).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct App {
+    pub exe: String,
+    pub name: String,
+}
+
+/// Pencerenin gösterdiği, uygulamadan gelen durum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    pub config: Config,
+    /// "Windows ile başlat"; `None`: bu derlemede değiştirilemez.
+    pub autostart: Option<bool>,
+    /// `None`: güncelleme özelliği derlemede yok.
+    pub update: Option<UpdateStatus>,
+    pub version: String,
+    /// Ön sürüm çalışıyor: ön sürümler zaten alınır.
+    pub prerelease: bool,
+    /// Ayar dosyasının gösterilen yolu.
+    pub config_path: String,
+    /// "Klasörü aç" düğmesinin açacağı gerçek klasör.
+    pub folder: String,
+    pub apps: Vec<App>,
+    pub screens: Vec<Screen>,
+}
+
+/// Pencerenin kendi durumu.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ui {
+    pub tab: Tab,
+    pub scroll: f32,
+    pub hover: Option<u32>,
+    pub pressed: Option<u32>,
+    pub focus: Option<u32>,
+    /// Odak halkası yalnızca klavye kullanılınca çizilir.
+    pub ring: bool,
+    /// Açık açılır liste.
+    pub open: Option<u32>,
+    pub dialog: Option<Dialog>,
+    /// Uygulama seçicide ilk görünen satır.
+    pub picker_top: usize,
+    /// İletişim kutusu kapanınca odağın döneceği öğe.
+    pub opener: Option<u32>,
+}
+
+pub struct Env<'a> {
+    pub i18n: &'a I18n,
+    /// Pencere boyutu (DIP).
+    pub size: (f32, f32),
+    /// Yazı genişliği (DIP): boyut, kalınlık.
+    pub measure: &'a dyn Fn(&str, f32, u16) -> f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Prev {
+    Start,
+    Row(f32),
+    Heading(f32),
+    Block(f32),
+}
+
+struct Choices {
+    at: RectDip,
+    list: Vec<(String, SettingChange, bool)>,
+}
+
+struct Builder<'a> {
+    env: &'a Env<'a>,
+    state: &'a State,
+    ui: &'a Ui,
+    out: Vec<Widget>,
+    prev: Prev,
+    popup: Option<Choices>,
+    spoken: u32,
+}
+
+fn widget(id: u32, rect: RectDip, kind: Kind, layer: Layer) -> Widget {
+    Widget {
+        id,
+        rect,
+        kind,
+        layer,
+        text: String::new(),
+        name: String::new(),
+        help: String::new(),
+        act: None,
+        enabled: true,
+    }
+}
+
+fn label(rect: RectDip, text: impl Into<String>, font: Font, layer: Layer) -> Widget {
+    Widget {
+        text: text.into(),
+        ..widget(
+            0,
+            rect,
+            Kind::Text {
+                font,
+                wrap: false,
+                end: false,
+            },
+            layer,
+        )
+    }
+}
+
+/// "Win+Alt+N" → "Win + Alt + N"; boşsa "Kapalı".
+pub fn hotkey_text(hotkey: &str, off: &str) -> String {
+    if hotkey.trim().is_empty() {
+        return off.to_owned();
+    }
+    hotkey
+        .split('+')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+/// Exe adından görünen ad: `visual-studio.exe` → `visual-studio`.
+fn stem(exe: &str) -> &str {
+    exe.strip_suffix(".exe").unwrap_or(exe)
+}
+
+/// Seçicide listelenecek uygulamalar: izin listesinde olmayanlar.
+pub fn candidates(state: &State) -> Vec<&App> {
+    state
+        .apps
+        .iter()
+        .filter(|a| !state.config.focus.allow.contains(&a.exe))
+        .collect()
+}
+
+impl Builder<'_> {
+    fn t(&self, key: &str) -> String {
+        self.env.i18n.t(key)
+    }
+
+    fn t1(&self, key: &str, name: &'static str, value: &str) -> String {
+        let mut a = FluentArgs::new();
+        a.set(name, value.to_owned());
+        self.env.i18n.t_args(key, Some(&a))
+    }
+
+    fn row_width(&self) -> f32 {
+        self.env.size.0 - NAV_W - 2.0 * MARGIN - 10.0
+    }
+
+    /// İçerik koordinatını pencere koordinatına çevirir.
+    fn at(&self, x: f32, y: f32, w: f32, h: f32) -> RectDip {
+        RectDip::new(NAV_W + MARGIN + x, TITLE_H + y - self.ui.scroll, w, h)
+    }
+
+    fn next_top(&mut self, h: f32) -> f32 {
+        let top = match self.prev {
+            Prev::Start => FIRST,
+            Prev::Row(b) | Prev::Heading(b) | Prev::Block(b) => b + ROW_GAP,
+        };
+        self.prev = Prev::Row(top + h);
+        top
+    }
+
+    fn spoken_id(&mut self) -> u32 {
+        self.spoken += 1;
+        SPOKEN + self.spoken
+    }
+
+    fn push(&mut self, w: Widget) {
+        self.out.push(w);
+    }
+
+    fn heading(&mut self, key: &str) {
+        let top = match self.prev {
+            Prev::Start => FIRST,
+            Prev::Row(b) => b + AFTER_ROW,
+            Prev::Heading(b) | Prev::Block(b) => b + AFTER_BLOCK,
+        };
+        self.prev = Prev::Heading(top + HEADING_H);
+        let id = self.spoken_id();
+        let r = self.at(0.0, top, self.row_width(), HEADING_H);
+        let text = self.t(key);
+        self.push(Widget {
+            id,
+            ..label(r, text, Font::Heading, Layer::Content)
+        });
+    }
+
+    fn lead(&mut self) {
+        self.prev = Prev::Heading(FIRST + LEAD - AFTER_BLOCK);
+    }
+
+    /// Satırın zemini, ikonu ve yazıları. `end`: sağdaki denetime ayrılan genişlik.
+    /// Denetimi olmayan satır (`spoken`) ekran okuyucuya yazı olarak verilir.
+    fn row(&mut self, icon: Icon, title: &str, desc: &str, end: f32, spoken: bool) -> RectDip {
+        let top = self.next_top(ROW_H);
+        let card = self.at(0.0, top, self.row_width(), ROW_H);
+        self.push(widget(0, card, Kind::Card, Layer::Content));
+        self.push(widget(
+            0,
+            RectDip::new(card.x + 17.0, card.y + 24.0, 20.0, 20.0),
+            Kind::Icon {
+                icon,
+                accent: false,
+            },
+            Layer::Content,
+        ));
+        let w = card.w - TITLE_X - end - ROW_GAP;
+        let mut t = label(
+            RectDip::new(card.x + TITLE_X, card.y + 17.0, w, 18.0),
+            title,
+            Font::Body,
+            Layer::Content,
+        );
+        if spoken {
+            t.id = self.spoken_id();
+            t.name = format!("{title}. {desc}");
+        }
+        self.push(t);
+        self.push(label(
+            RectDip::new(card.x + TITLE_X, card.y + 35.0, w, 16.0),
+            desc,
+            Font::Caption,
+            Layer::Content,
+        ));
+        card
+    }
+
+    fn switch_row(
+        &mut self,
+        id: u32,
+        icon: Icon,
+        title: &str,
+        desc: &str,
+        on: bool,
+        act: Act,
+    ) -> usize {
+        let card = self.row(icon, title, desc, TOGGLE_W + CONTROL_END, false);
+        let r = RectDip::new(
+            card.right() - CONTROL_END - TOGGLE_W,
+            card.y + 20.0,
+            TOGGLE_W,
+            28.0,
+        );
+        let text = self.t(if on { "settings-on" } else { "settings-off" });
+        let mut w = widget(id, r, Kind::Switch { on }, Layer::Content);
+        w.text = text;
+        w.name = title.to_owned();
+        w.help = desc.to_owned();
+        w.act = Some(act);
+        self.push(w);
+        self.out.len() - 1
+    }
+
+    fn toggle(
+        &mut self,
+        id: u32,
+        icon: Icon,
+        key: &str,
+        on: bool,
+        change: fn(bool) -> SettingChange,
+    ) {
+        let (title, desc) = (self.t(key), self.t(&format!("{key}-desc")));
+        self.switch_row(id, icon, &title, &desc, on, Act::Change(change(!on)));
+    }
+
+    fn combo(&mut self, id: u32, icon: Icon, key: &str, list: Vec<(String, SettingChange, bool)>) {
+        let (title, desc) = (self.t(key), self.t(&format!("{key}-desc")));
+        let card = self.row(icon, &title, &desc, COMBO_W + CONTROL_END, false);
+        let r = RectDip::new(
+            card.right() - CONTROL_END - COMBO_W + 1.0,
+            card.y + 18.0,
+            COMBO_W,
+            32.0,
+        );
+        let open = self.ui.open == Some(id);
+        let value = list
+            .iter()
+            .find(|(_, _, s)| *s)
+            .map(|(t, _, _)| t.clone())
+            .unwrap_or_default();
+        let mut w = widget(id, r, Kind::Combo { open }, Layer::Content);
+        w.text = value;
+        w.name = title;
+        w.help = desc;
+        w.act = Some(Act::Toggle(id));
+        self.push(w);
+        if open {
+            self.popup = Some(Choices { at: r, list });
+        }
+    }
+
+    fn button_width(&self, text: &str) -> f32 {
+        ((self.env.measure)(text, 13.0, 600) + BUTTON_PAD).ceil()
+    }
+
+    /// Sağ kenarı `right` olan düğme; sol kenarını döner.
+    #[allow(clippy::too_many_arguments)]
+    fn button(
+        &mut self,
+        id: u32,
+        right: f32,
+        y: f32,
+        key: &str,
+        name: String,
+        accent: bool,
+        act: Act,
+    ) -> f32 {
+        let text = self.t(key);
+        let w = self.button_width(&text);
+        let mut b = widget(
+            id,
+            RectDip::new(right - w, y, w, BUTTON_H),
+            Kind::Button { accent },
+            Layer::Content,
+        );
+        b.text = text;
+        b.name = name;
+        b.act = Some(act);
+        self.push(b);
+        right - w
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn button_row(&mut self, id: u32, icon: Icon, title: &str, desc: &str, key: &str, act: Act) {
+        let end = self.button_width(&self.t(key)) + CONTROL_END;
+        let card = self.row(icon, title, desc, end, false);
+        let name = format!("{title}: {}", self.t(key));
+        self.button(
+            id,
+            card.right() - CONTROL_END,
+            card.y + 20.0,
+            key,
+            name,
+            false,
+            act,
+        );
+    }
+
+    fn info_row(&mut self, icon: Icon, key: &str) {
+        let (title, desc) = (self.t(key), self.t(&format!("{key}-desc")));
+        self.row(icon, &title, &desc, 0.0, true);
+    }
+
+    fn general(&mut self) {
+        let c = &self.state.config;
+        let on = self.state.autostart.unwrap_or(false);
+        let (title, desc) = (
+            self.t("settings-autostart"),
+            self.t("settings-autostart-desc"),
+        );
+        let i = self.switch_row(AUTOSTART, Icon::Guc, &title, &desc, on, Act::Autostart(!on));
+        self.out[i].enabled = self.state.autostart.is_some();
+        let language = [
+            (Language::Tr, "settings-language-tr"),
+            (Language::En, "settings-language-en"),
+        ]
+        .map(|(l, k)| {
+            (
+                self.t(k),
+                SettingChange::Language(l),
+                c.general.language == l,
+            )
+        });
+        self.combo(LANGUAGE, Icon::Dunya, "settings-language", language.into());
+        let path = self.state.config_path.clone();
+        let title = self.t("settings-file");
+        self.button_row(
+            FOLDER,
+            Icon::Dosya,
+            &title,
+            &path,
+            "settings-file-open",
+            Act::OpenFolder,
+        );
+        let (title, desc) = (self.t("settings-reset"), self.t("settings-reset-desc"));
+        self.button_row(
+            RESET,
+            Icon::Sifirla,
+            &title,
+            &desc,
+            "settings-reset-button",
+            Act::Ask(Dialog::Reset),
+        );
+    }
+
+    fn look(&mut self) {
+        let n = &self.state.config.notch;
+        self.heading("settings-theme");
+        let top = self.next_top(108.0);
+        let names = [
+            (ThemeChoice::LiquidGlass, "theme-liquid-glass"),
+            (ThemeChoice::MaterialYou, "theme-material-you"),
+            (ThemeChoice::BuzluCam, "theme-frosted-glass"),
+            (ThemeChoice::Duz, "theme-flat"),
+            (ThemeChoice::YuksekKontrast, "theme-high-contrast"),
+        ];
+        let step = (self.row_width() + 10.0) / names.len() as f32;
+        for (i, (theme, key)) in names.into_iter().enumerate() {
+            let selected = n.theme == theme;
+            let mut w = widget(
+                THEME + i as u32,
+                self.at(i as f32 * step, top, step - 10.0, 108.0),
+                Kind::ThemeCard { theme, selected },
+                Layer::Content,
+            );
+            w.text = self.t(key);
+            w.act = Some(Act::Change(SettingChange::Theme(theme)));
+            self.push(w);
+        }
+        self.prev = Prev::Block(top + 108.0);
+        self.heading("settings-shape");
+        let top = self.next_top(66.0);
+        let half = (self.row_width() - 10.0) / 2.0;
+        let shapes = [
+            (
+                ShapeChoice::Notch,
+                "shape-notch",
+                "settings-shape-notch-desc",
+            ),
+            (
+                ShapeChoice::YuzenAda,
+                "settings-shape-island",
+                "settings-shape-island-desc",
+            ),
+        ];
+        for (i, (shape, key, desc)) in shapes.into_iter().enumerate() {
+            let selected = n.shape == shape;
+            let mut w = widget(
+                SHAPE + i as u32,
+                self.at(i as f32 * (half + 10.0), top, half, 66.0),
+                Kind::ShapeCard { shape, selected },
+                Layer::Content,
+            );
+            w.text = self.t(key);
+            w.help = self.t(desc);
+            w.act = Some(Act::Change(SettingChange::Shape(shape)));
+            self.push(w);
+        }
+        self.prev = Prev::Block(top + 66.0);
+        self.heading("settings-tone");
+        let tones = [
+            (ToneChoice::Koyu, "tone-dark"),
+            (ToneChoice::Acik, "tone-light"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::Tone(v), n.tone == v));
+        self.combo(TONE, Icon::Ekran, "settings-tone-row", tones.into());
+    }
+
+    fn notch(&mut self) {
+        let n = &self.state.config.notch;
+        let tr = &n.triggers;
+        self.lead();
+        self.heading("settings-open");
+        self.toggle(TRIGGER, Icon::NotchKutu, "settings-hover", tr.hover, |v| {
+            SettingChange::Trigger(Trigger::Hover, v)
+        });
+        self.toggle(
+            TRIGGER + 1,
+            Icon::NotchKutu,
+            "settings-click",
+            tr.click,
+            |v| SettingChange::Trigger(Trigger::Click, v),
+        );
+        let title = self.t("settings-hotkey");
+        let keys = hotkey_text(&n.hotkey, &self.t("settings-off"));
+        self.switch_row(
+            TRIGGER + 2,
+            Icon::Klavye,
+            &title,
+            &keys,
+            tr.hotkey,
+            Act::Change(SettingChange::Trigger(Trigger::Hotkey, !tr.hotkey)),
+        );
+        self.toggle(
+            TRIGGER + 3,
+            Icon::Zil,
+            "settings-auto-open",
+            tr.auto_open,
+            |v| SettingChange::Trigger(Trigger::AutoOpen, v),
+        );
+        self.heading("settings-behaviour");
+        let visibility = [
+            (Visibility::Fixed, "settings-visibility-fixed"),
+            (Visibility::Peek, "settings-visibility-peek"),
+            (Visibility::Smart, "settings-visibility-smart"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::Visibility(v), n.visibility == v));
+        self.combo(
+            VISIBILITY,
+            Icon::GozKapali,
+            "settings-visibility",
+            visibility.into(),
+        );
+        let screen = [
+            (OpenScreen::Smart, "settings-open-screen-smart"),
+            (OpenScreen::Last, "settings-open-screen-last"),
+            (OpenScreen::Fixed, "settings-open-screen-fixed"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::OpenScreen(v), n.open_screen == v));
+        self.combo(
+            OPEN_SCREEN,
+            Icon::NotchKutu,
+            "settings-open-screen",
+            screen.into(),
+        );
+        if n.open_screen == OpenScreen::Fixed {
+            let modules = [
+                (DEFAULT_OPEN_MODULE, "settings-module-media"),
+                ("pomodoro", "settings-module-pomodoro"),
+            ]
+            .map(|(id, k)| {
+                (
+                    self.t(k),
+                    SettingChange::OpenScreenModule(id.to_owned()),
+                    n.open_screen_module == id,
+                )
+            });
+            self.combo(OPEN_MODULE, Icon::Genel, "settings-module", modules.into());
+        }
+        let monitor = [
+            (MonitorMode::Fixed, "settings-monitor-fixed"),
+            (MonitorMode::Active, "settings-monitor-active"),
+            (MonitorMode::Each, "settings-monitor-each"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::Monitor(v), n.monitor == v));
+        self.combo(MONITOR, Icon::Ekran, "settings-monitor", monitor.into());
+        if n.monitor == MonitorMode::Fixed {
+            let devices = self.devices();
+            self.combo(DEVICE, Icon::Ekran, "settings-device", devices);
+        }
+        self.priority();
+    }
+
+    /// "Ana ekran" ve bağlı ekranlar. Kayıtlı aygıt bağlı değilse ana ekran seçili görünür.
+    fn devices(&self) -> Vec<(String, SettingChange, bool)> {
+        let chosen = &self.state.config.notch.monitor_device;
+        let known = self.state.screens.iter().any(|s| &s.device == chosen);
+        let mut out = vec![(
+            self.t("settings-device-primary"),
+            SettingChange::MonitorDevice(String::new()),
+            !known,
+        )];
+        for (i, s) in self.state.screens.iter().enumerate() {
+            let mut a = FluentArgs::new();
+            a.set("n", (i + 1) as i64);
+            a.set("size", format!("{}×{}", s.width, s.height));
+            out.push((
+                self.env.i18n.t_args("settings-device-name", Some(&a)),
+                SettingChange::MonitorDevice(s.device.clone()),
+                &s.device == chosen,
+            ));
+        }
+        out
+    }
+
+    fn priority(&mut self) {
+        let shown: Vec<PriorityItem> = self
+            .state
+            .config
+            .notch
+            .priority
+            .iter()
+            .copied()
+            .filter(|p| SHOWN_PRIORITY.contains(p))
+            .collect();
+        self.heading("settings-priority");
+        for (i, item) in shown.iter().copied().enumerate() {
+            let (key, icon) = match item {
+                PriorityItem::Interaction => ("settings-priority-interaction", Icon::Genel),
+                PriorityItem::Pomodoro => ("settings-priority-pomodoro", Icon::Zamanlayici),
+                _ => ("settings-priority-media", Icon::Muzik),
+            };
+            let name = self.t(key);
+            let top = self.next_top(40.0);
+            let card = self.at(0.0, top, self.row_width(), 40.0);
+            self.push(widget(0, card, Kind::Card, Layer::Content));
+            self.push(label(
+                RectDip::new(card.x + 17.0, card.y + 11.0, 14.0, 18.0),
+                (i + 1).to_string(),
+                Font::Caption,
+                Layer::Content,
+            ));
+            self.push(widget(
+                0,
+                RectDip::new(card.x + 41.0, card.y + 10.0, 20.0, 20.0),
+                Kind::Icon {
+                    icon,
+                    accent: false,
+                },
+                Layer::Content,
+            ));
+            let id = self.spoken_id();
+            let mut t = label(
+                RectDip::new(card.x + 73.0, card.y + 11.0, 400.0, 18.0),
+                name.clone(),
+                Font::Body,
+                Layer::Content,
+            );
+            t.id = id;
+            t.name = format!("{}. {name}", i + 1);
+            self.push(t);
+            let moves = [
+                (MOVE_UP, 68.0, Icon::Asagi2, true, "settings-move-up", i > 0),
+                (
+                    MOVE_DOWN,
+                    34.0,
+                    Icon::Asagi,
+                    false,
+                    "settings-move-down",
+                    i + 1 < shown.len(),
+                ),
+            ];
+            for (base, from_end, arrow, up, key, enabled) in moves {
+                let mut b = widget(
+                    base + item as u32,
+                    RectDip::new(card.right() - from_end, card.y + 6.0, 28.0, 28.0),
+                    Kind::IconButton { icon: arrow },
+                    Layer::Content,
+                );
+                b.name = self.t1(key, "item", &name);
+                b.act = Some(Act::Change(SettingChange::MovePriority { item, up }));
+                b.enabled = enabled;
+                self.push(b);
+            }
+        }
+    }
+
+    fn media(&mut self) {
+        let (m, l) = (&self.state.config.media, &self.state.config.lyrics);
+        let places = [
+            (LyricsPlace::Notch, "settings-lyrics-notch"),
+            (LyricsPlace::Window, "settings-lyrics-window"),
+            (LyricsPlace::Last, "settings-lyrics-last"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::LyricsOpenIn(v), l.open_in == v));
+        self.combo(
+            LYRICS,
+            Icon::PencereyeAl,
+            "settings-lyrics-place",
+            places.into(),
+        );
+        self.toggle(
+            GLOW,
+            Icon::Palet,
+            "settings-glow",
+            m.glow,
+            SettingChange::Glow,
+        );
+        let styles = [
+            (ProgressStyle::Line, "settings-progress-line"),
+            (ProgressStyle::Wave, "settings-progress-wave"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::Progress(v), m.progress_style == v));
+        self.combo(PROGRESS, Icon::Muzik, "settings-progress", styles.into());
+        self.info_row(Icon::Baglanti, "settings-lyrics-source");
+    }
+
+    fn focus(&mut self) {
+        let f = &self.state.config.focus;
+        self.lead();
+        self.heading("focus-name");
+        let scopes = [
+            (FocusScope::Active, "settings-scope-active"),
+            (FocusScope::All, "settings-scope-all"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::FocusScope(v), f.scope == v));
+        self.combo(SCOPE, Icon::Ekran, "settings-scope", scopes.into());
+        self.toggle(
+            FOCUS_AUTO,
+            Icon::Zamanlayici,
+            "settings-focus-auto",
+            f.auto,
+            SettingChange::FocusAuto,
+        );
+        let (title, desc) = (
+            self.t("settings-focus-hotkey"),
+            self.t("settings-focus-hotkey-desc"),
+        );
+        let keys = hotkey_text(&f.hotkey, &self.t("settings-off"));
+        let card = self.row(Icon::Klavye, &title, &desc, 160.0, false);
+        let mut value = label(
+            RectDip::new(
+                card.right() - CONTROL_END - 160.0,
+                card.y + 25.0,
+                160.0,
+                18.0,
+            ),
+            keys.clone(),
+            Font::Body,
+            Layer::Content,
+        );
+        value.id = self.spoken_id();
+        value.name = format!("{title}: {keys}. {desc}");
+        value.kind = Kind::Text {
+            font: Font::Body,
+            wrap: false,
+            end: true,
+        };
+        self.push(value);
+        let (title, desc) = (self.t("settings-allow"), self.t("settings-allow-desc"));
+        self.button_row(
+            ALLOW_ADD,
+            Icon::Yapilacaklar,
+            &title,
+            &desc,
+            "settings-allow-add",
+            Act::Ask(Dialog::Picker),
+        );
+        for (i, exe) in f.allow.iter().enumerate() {
+            let name = self
+                .state
+                .apps
+                .iter()
+                .find(|a| &a.exe == exe)
+                .map_or_else(|| stem(exe).to_owned(), |a| a.name.clone());
+            let end = self.button_width(&self.t("settings-allow-remove")) + CONTROL_END;
+            let card = self.row(Icon::PencereyeAl, &name, exe, end, false);
+            let spoken = self.t1("settings-allow-remove-name", "app", &name);
+            self.button(
+                ALLOW_REMOVE + i as u32,
+                card.right() - CONTROL_END,
+                card.y + 20.0,
+                "settings-allow-remove",
+                spoken,
+                false,
+                Act::Change(SettingChange::AllowRemove(exe.clone())),
+            );
+        }
+        self.heading("settings-pomodoro");
+        let sound = self.state.config.pomodoro.sound;
+        self.toggle(
+            SOUND,
+            Icon::Zil,
+            "settings-sound",
+            sound,
+            SettingChange::PomodoroSound,
+        );
+    }
+
+    fn privacy(&mut self) {
+        let hide = self.state.config.general.hide_from_capture;
+        self.toggle(
+            CAPTURE,
+            Icon::GozKapali,
+            "settings-capture",
+            hide,
+            SettingChange::HideFromCapture,
+        );
+        self.info_row(Icon::Kalkan, "settings-telemetry");
+        self.info_row(Icon::Dosya, "settings-data");
+    }
+
+    fn about(&mut self) {
+        let top = self.next_top(82.0);
+        let card = self.at(0.0, top, self.row_width(), 82.0);
+        self.push(widget(0, card, Kind::Card, Layer::Content));
+        self.push(widget(
+            0,
+            RectDip::new(card.x + 17.0, card.y + 17.0, 48.0, 48.0),
+            Kind::Logo,
+            Layer::Content,
+        ));
+        let version = self.t1("settings-version", "version", &self.state.version);
+        let mut name = label(
+            RectDip::new(card.x + 81.0, card.y + 17.0, card.w - 97.0, 26.0),
+            self.t("app-name"),
+            Font::Large,
+            Layer::Content,
+        );
+        name.id = self.spoken_id();
+        name.name = format!("{}. {version}", name.text);
+        self.push(name);
+        self.push(label(
+            RectDip::new(card.x + 81.0, card.y + 47.0, card.w - 97.0, 16.0),
+            version,
+            Font::Caption,
+            Layer::Content,
+        ));
+        // Başlıktan sonra Figma'da 14 boşluk.
+        self.prev = Prev::Row(top + 84.0);
+        if let Some(status) = &self.state.update {
+            self.update_card(status);
+        }
+        let u = &self.state.config.update;
+        self.toggle(
+            UPDATE_AUTO,
+            Icon::Yenile,
+            "settings-update-auto",
+            u.check,
+            SettingChange::UpdateCheck,
+        );
+        let on = u.beta || self.state.prerelease;
+        let title = self.t("settings-beta");
+        let desc = self.t(if self.state.prerelease {
+            "settings-beta-pre"
+        } else {
+            "settings-beta-desc"
+        });
+        let i = self.switch_row(
+            BETA,
+            Icon::Kod,
+            &title,
+            &desc,
+            on,
+            Act::Change(SettingChange::Beta(!on)),
+        );
+        self.out[i].enabled = !self.state.prerelease;
+        let (title, desc) = (self.t("settings-license"), self.t("settings-license-desc"));
+        self.button_row(
+            LICENSE,
+            Icon::Kod,
+            &title,
+            &desc,
+            "settings-license-open",
+            Act::Licenses,
+        );
+        let title = self.t("settings-source");
+        self.button_row(
+            SOURCE,
+            Icon::Baglanti,
+            &title,
+            "github.com/Mustafayildiiz/notchglow",
+            "settings-source-open",
+            Act::Source,
+        );
+        self.info_row(Icon::Bilgi, "settings-thanks");
+    }
+
+    fn update_card(&mut self, status: &UpdateStatus) {
+        let check = Act::Update(UpdateCommand::Check);
+        let (title, desc, main, notes) = match status {
+            UpdateStatus::Idle => (
+                self.t("settings-update-idle"),
+                self.t("settings-update-idle-desc"),
+                Some(("settings-update-check", check, false)),
+                None,
+            ),
+            UpdateStatus::Checking => (
+                self.t("settings-update-checking"),
+                self.t("settings-update-checking-desc"),
+                None,
+                None,
+            ),
+            UpdateStatus::Current => (
+                self.t("settings-update-current"),
+                self.t1(
+                    "settings-update-current-desc",
+                    "version",
+                    &self.state.version,
+                ),
+                Some(("settings-update-check", check, false)),
+                None,
+            ),
+            UpdateStatus::Available { version } => (
+                self.t1("settings-update-available", "release", version),
+                self.t("settings-update-available-desc"),
+                Some((
+                    "settings-update-install",
+                    Act::Update(UpdateCommand::Download),
+                    true,
+                )),
+                Some(version.clone()),
+            ),
+            UpdateStatus::Downloading { percent } => (
+                self.t1(
+                    "settings-update-downloading",
+                    "percent",
+                    &percent.to_string(),
+                ),
+                self.t("settings-update-downloading-desc"),
+                None,
+                None,
+            ),
+            UpdateStatus::Ready { version, .. } => (
+                self.t1("settings-update-ready", "release", version),
+                self.t("settings-update-ready-desc"),
+                Some(("settings-update-restart", Act::Restart, true)),
+                None,
+            ),
+            UpdateStatus::Failed => (
+                self.t("settings-update-failed"),
+                self.t("settings-update-failed-desc"),
+                Some(("settings-update-retry", check, false)),
+                None,
+            ),
+        };
+        let top = self.next_top(72.0);
+        let card = self.at(0.0, top, self.row_width(), 72.0);
+        self.push(widget(0, card, Kind::Card, Layer::Content));
+        let good = matches!(status, UpdateStatus::Current | UpdateStatus::Ready { .. });
+        self.push(widget(
+            0,
+            RectDip::new(card.x + 17.0, card.y + 26.0, 20.0, 20.0),
+            Kind::Icon {
+                icon: if good { Icon::Onay } else { Icon::Yenile },
+                accent: good,
+            },
+            Layer::Content,
+        ));
+        let mut right = card.right() - CONTROL_END;
+        if let Some((key, act, accent)) = main {
+            let name = self.t(key);
+            right = self.button(UPDATE_MAIN, right, card.y + 22.0, key, name, accent, act) - 8.0;
+        }
+        if let Some(version) = notes {
+            let name = self.t("settings-update-notes");
+            right = self.button(
+                UPDATE_NOTES,
+                right,
+                card.y + 22.0,
+                "settings-update-notes",
+                name,
+                false,
+                Act::ReleaseNotes(version),
+            ) - 8.0;
+        }
+        let w = right - card.x - TITLE_X - ROW_GAP;
+        let mut t = label(
+            RectDip::new(card.x + TITLE_X, card.y + 11.0, w, 18.0),
+            title.clone(),
+            Font::Body,
+            Layer::Content,
+        );
+        t.id = self.spoken_id();
+        t.name = format!("{title}. {desc}");
+        self.push(t);
+        let mut d = label(
+            RectDip::new(card.x + TITLE_X, card.y + 31.0, w, 34.0),
+            desc,
+            Font::Caption,
+            Layer::Content,
+        );
+        d.kind = Kind::Text {
+            font: Font::Caption,
+            wrap: true,
+            end: false,
+        };
+        self.push(d);
+    }
+
+    fn chrome(&mut self) {
+        let w = self.env.size.0;
+        self.push(widget(
+            0,
+            RectDip::new(16.0, 12.0, 16.0, 16.0),
+            Kind::Logo,
+            Layer::Chrome,
+        ));
+        let title = self.t("settings-window");
+        self.push(label(
+            RectDip::new(44.0, 11.0, 300.0, 18.0),
+            title,
+            Font::Window,
+            Layer::Chrome,
+        ));
+        let buttons = [
+            (
+                ID_MINIMIZE,
+                2.0,
+                Icon::Kucult,
+                "settings-minimize",
+                Act::Minimize,
+            ),
+            (ID_CLOSE, 1.0, Icon::Kapat, "settings-close", Act::Close),
+        ];
+        for (id, from_end, icon, key, act) in buttons {
+            let mut b = widget(
+                id,
+                RectDip::new(w - from_end * SYSTEM_W, 0.0, SYSTEM_W, TITLE_H),
+                Kind::SystemButton { icon },
+                Layer::Chrome,
+            );
+            b.name = self.t(key);
+            b.act = Some(act);
+            self.push(b);
+        }
+        for (i, tab) in Tab::ALL.into_iter().enumerate() {
+            let (key, icon) = tab.parts();
+            let mut n = widget(
+                tab.id(),
+                RectDip::new(8.0, TITLE_H + 8.0 + i as f32 * 34.0, NAV_W - 16.0, 32.0),
+                Kind::Nav {
+                    icon,
+                    selected: self.ui.tab == tab,
+                },
+                Layer::Chrome,
+            );
+            n.text = self.t(key);
+            n.act = Some(Act::Show(tab));
+            self.push(n);
+        }
+        let heading = self.t(self.ui.tab.parts().0);
+        let id = self.spoken_id();
+        let mut h = label(
+            RectDip::new(
+                NAV_W + MARGIN,
+                TITLE_H + 4.0,
+                w - NAV_W - 2.0 * MARGIN,
+                38.0,
+            ),
+            heading,
+            Font::Title,
+            Layer::Chrome,
+        );
+        h.id = id;
+        self.push(h);
+    }
+
+    fn popup(&mut self) {
+        let Some(p) = self.popup.take() else {
+            return;
+        };
+        let height = p.list.len() as f32 * CHOICE_H + 2.0 * POPUP_PAD;
+        let (below, above) = (p.at.bottom() + 4.0, p.at.y - 4.0 - height);
+        let top = if below + height <= self.env.size.1 - 8.0 || above < TITLE_H {
+            below.min(self.env.size.1 - 8.0 - height)
+        } else {
+            above
+        };
+        let back = RectDip::new(p.at.x, top, p.at.w, height);
+        self.push(widget(0, back, Kind::Popup, Layer::Over));
+        for (i, (text, change, selected)) in p.list.into_iter().enumerate() {
+            let r = RectDip::new(
+                back.x + POPUP_PAD,
+                back.y + POPUP_PAD + i as f32 * CHOICE_H,
+                back.w - 2.0 * POPUP_PAD,
+                CHOICE_H,
+            );
+            let mut c = widget(
+                ID_POPUP + i as u32,
+                r,
+                Kind::Choice { selected },
+                Layer::Over,
+            );
+            c.text = text;
+            c.act = Some(Act::Change(change));
+            self.push(c);
+        }
+    }
+
+    fn over(&mut self, id: u32, r: RectDip, key: &str, accent: bool, act: Act) {
+        let mut b = widget(id, r, Kind::Button { accent }, Layer::Over);
+        b.text = self.t(key);
+        b.act = Some(act);
+        self.push(b);
+    }
+
+    fn panel(&mut self, h: f32) -> RectDip {
+        let (w, wh) = self.env.size;
+        self.push(widget(
+            0,
+            RectDip::new(0.0, TITLE_H, w, wh - TITLE_H),
+            Kind::Scrim,
+            Layer::Over,
+        ));
+        let r = RectDip::new((w - DIALOG_W) / 2.0, (wh - h) / 2.0, DIALOG_W, h);
+        self.push(widget(0, r, Kind::Panel, Layer::Over));
+        r
+    }
+
+    fn over_text(&mut self, r: RectDip, key: &str, font: Font, wrap: bool) {
+        let mut t = label(r, self.t(key), font, Layer::Over);
+        t.id = self.spoken_id();
+        t.kind = Kind::Text {
+            font,
+            wrap,
+            end: false,
+        };
+        self.push(t);
+    }
+
+    fn dialog(&mut self, d: Dialog) {
+        match d {
+            Dialog::Reset => {
+                let p = self.panel(168.0);
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 20.0, 352.0, 18.0),
+                    "settings-reset-title",
+                    Font::Strong,
+                    false,
+                );
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 50.0, 352.0, 52.0),
+                    "settings-reset-body",
+                    Font::Body,
+                    true,
+                );
+                self.over(
+                    ID_CANCEL,
+                    RectDip::new(p.x + 208.0, p.y + 120.0, 72.0, BUTTON_H),
+                    "settings-cancel",
+                    false,
+                    Act::Dismiss,
+                );
+                self.over(
+                    ID_CONFIRM,
+                    RectDip::new(p.x + 288.0, p.y + 120.0, 88.0, BUTTON_H),
+                    "settings-reset-button",
+                    true,
+                    Act::ConfirmReset,
+                );
+            }
+            Dialog::Picker => {
+                let p = self.panel(372.0);
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 20.0, 352.0, 26.0),
+                    "settings-picker-title",
+                    Font::Large,
+                    false,
+                );
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 52.0, 352.0, 16.0),
+                    "settings-picker-desc",
+                    Font::Caption,
+                    false,
+                );
+                let list: Vec<(String, String)> = candidates(self.state)
+                    .into_iter()
+                    .map(|a| (a.name.clone(), a.exe.clone()))
+                    .collect();
+                if list.is_empty() {
+                    self.over_text(
+                        RectDip::new(p.x + 24.0, p.y + 92.0, 352.0, 18.0),
+                        "settings-picker-empty",
+                        Font::Body,
+                        false,
+                    );
+                }
+                let top = self.ui.picker_top.min(list.len().saturating_sub(PICK_ROWS));
+                for (i, (name, exe)) in list.into_iter().enumerate().skip(top).take(PICK_ROWS) {
+                    let r = RectDip::new(
+                        p.x + 16.0,
+                        p.y + 80.0 + (i - top) as f32 * 46.0,
+                        368.0,
+                        42.0,
+                    );
+                    let mut row = widget(ID_PICK + i as u32, r, Kind::PickRow, Layer::Over);
+                    row.text = name;
+                    row.help = exe.clone();
+                    row.act = Some(Act::Pick(exe));
+                    self.push(row);
+                }
+                self.over(
+                    ID_CANCEL,
+                    RectDip::new(p.x + 304.0, p.y + 326.0, 72.0, BUTTON_H),
+                    "settings-cancel",
+                    false,
+                    Act::Dismiss,
+                );
+            }
+        }
+    }
+}
+
+/// Seçicinin görünen satır sayısı.
+pub const fn picker_rows() -> usize {
+    PICK_ROWS
+}
+
+pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
+    let (w, h) = env.size;
+    let mut b = Builder {
+        env,
+        state,
+        ui,
+        out: Vec::new(),
+        prev: Prev::Start,
+        popup: None,
+        spoken: 0,
+    };
+    b.chrome();
+    match ui.tab {
+        Tab::General => b.general(),
+        Tab::Look => b.look(),
+        Tab::Notch => b.notch(),
+        Tab::Media => b.media(),
+        Tab::Focus => b.focus(),
+        Tab::Privacy => b.privacy(),
+        Tab::About => b.about(),
+    }
+    let bottom = match b.prev {
+        Prev::Start => FIRST,
+        Prev::Row(v) | Prev::Heading(v) | Prev::Block(v) => v,
+    };
+    let view = RectDip::new(NAV_W, TITLE_H + VIEW_TOP, w - NAV_W, h - TITLE_H - VIEW_TOP);
+    let content_h = bottom + BOTTOM - VIEW_TOP;
+    let mut modal = None;
+    if let Some(d) = ui.dialog {
+        b.dialog(d);
+        modal = Some(Modal::Dialog);
+    } else if b.popup.is_some() {
+        b.popup();
+        modal = Some(Modal::Popup);
+    } else if content_h > view.h {
+        let th = (view.h * view.h / content_h).max(32.0);
+        let ty = view.y + (view.h - th) * (ui.scroll / (content_h - view.h)).clamp(0.0, 1.0);
+        let mut t = widget(
+            ID_THUMB,
+            RectDip::new(w - 12.0, ty, 12.0, th),
+            Kind::Thumb,
+            Layer::Chrome,
+        );
+        t.act = Some(Act::Dismiss);
+        b.push(t);
+    }
+    Scene {
+        widgets: b.out,
+        view,
+        content_h,
+        modal,
+    }
+}

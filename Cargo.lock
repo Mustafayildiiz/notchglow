@@ -204,6 +204,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-settings"
+version = "0.2.0-alpha.2"
+dependencies = [
+ "ng-core",
+ "ng-notch",
+ "ng-platform",
+ "ng-render",
+ "ng-theme",
+]
+
+[[package]]
 name = "ng-sign"
 version = "0.2.0-alpha.2"
 dependencies = [
