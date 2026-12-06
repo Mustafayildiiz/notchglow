@@ -58,6 +58,8 @@ pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
 /// Göz kırpmada gözün kapalı kaldığı süre.
 const BLINK_HOLD: Duration = Duration::from_millis(140);
+/// Işıl'ın dans karesi süresi (5 kare/sn).
+const DANCE_STEP: Duration = Duration::from_millis(200);
 /// Dakika zamanlayıcısı dakika başından biraz sonra çalsın (erken çalıp eski dakikayı
 /// çizmesin).
 const MINUTE_SLACK: Duration = Duration::from_millis(40);
@@ -105,10 +107,12 @@ enum ViewTimer {
     Minute,
     /// Işıl göz kırpar (X-11): kırpma anı ve gözün açılması.
     Blink,
+    /// Işıl'ın dans karesi değişir (müzik çalarken, kapalı notch).
+    Dance,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 11] = [
+    const ALL: [ViewTimer; 12] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -120,6 +124,7 @@ impl ViewTimer {
         ViewTimer::Lyric,
         ViewTimer::Minute,
         ViewTimer::Blink,
+        ViewTimer::Dance,
     ];
 
     const fn code(self) -> u32 {
@@ -135,6 +140,7 @@ impl ViewTimer {
             ViewTimer::Lyric => 8,
             ViewTimer::Minute => 9,
             ViewTimer::Blink => 10,
+            ViewTimer::Dance => 11,
         }
     }
 
@@ -230,6 +236,11 @@ pub struct Notch {
     blink: bool,
     /// Göz kırpma zamanlayıcısı kurulu görünümler (bit = görünüm sırası).
     blink_armed: u32,
+    /// Dans zamanlayıcısı kurulu görünümler (bit = görünüm sırası); dans karesi saatten çıkar.
+    dance_armed: u32,
+    started: Instant,
+    /// `[media] dancer`: müzikte Işıl dalganın yerinde.
+    dancer_cfg: bool,
     /// Işıl'ı zorla bu durumda göster (`DevOptions::mood`).
     dev_mood: Option<crate::firefly::Mood>,
     /// Sayfalar arası tekerlek gezinmesi: biriken tekerlek adımı ve son geçiş anı.
@@ -327,6 +338,9 @@ impl Notch {
             lyrics_scroll: Scroll::default(),
             blink: false,
             blink_armed: 0,
+            dance_armed: 0,
+            started: Instant::now(),
+            dancer_cfg: media.dancer,
             dev_mood: dev.mood,
             page_acc: 0,
             page_at: None,
@@ -420,7 +434,30 @@ impl Notch {
             others: self.selector.select(&self.cfg.priority).secondary.is_some(),
             focus_on: self.focus.on(),
             mascot: self.mascot(),
+            dancer: self.dancer(),
         }
+    }
+
+    /// Müzik çalarken dalganın yerindeki Işıl; ayarlardan kapalıysa `None` (dalga çizilir).
+    fn dancer(&self) -> Option<crate::firefly::Pose> {
+        use crate::firefly::{Mood, Pose};
+        if !self.cfg.mascot || !self.dancer_cfg {
+            return None;
+        }
+        let mood = if self.focus.on() {
+            Mood::Focus
+        } else {
+            Mood::Idle
+        };
+        Some(if self.dance_armed != 0 {
+            let step = self.started.elapsed().as_millis() / DANCE_STEP.as_millis();
+            Pose::dancing(mood, (step % 4) as u32)
+        } else {
+            Pose {
+                mood,
+                ..Pose::default()
+            }
+        })
     }
 
     /// Kapalı notch'taki Işıl'ın duruşu; ayarlardan kapalıysa `None` (X-03).
@@ -437,7 +474,7 @@ impl Notch {
         Some(Pose {
             mood,
             blink: self.blink,
-            flap: false,
+            ..Pose::default()
         })
     }
 
@@ -541,6 +578,7 @@ impl Notch {
         self.update_location_hook();
         self.triggers = Triggers::from(&cfg.triggers);
         self.glow_on = media.glow;
+        self.dancer_cfg = media.dancer;
         self.wave_progress = media.progress_style == config::ProgressStyle::Wave;
         self.lyrics_cfg = lyrics.clone();
         self.texts = texts;
@@ -892,7 +930,29 @@ impl Notch {
         } else {
             self.timers.stop(ViewTimer::Minute.id(i));
         }
-        self.update_blink(i, settled && pill && !v.hiding && c.is_none());
+        let visible = settled && pill && !v.hiding;
+        let playing = c.as_ref().is_some_and(|c| c.media().is_some())
+            && progress.is_some_and(|p| p.rate > 0.0);
+        self.update_blink(i, visible && c.is_none());
+        self.update_dance(i, visible && playing);
+    }
+
+    /// Işıl dalganın yerinde dans eder: yalnızca müzik çalarken, kapalı/hover hapta görünürken,
+    /// 5 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
+    fn update_dance(&mut self, i: usize, visible: bool) {
+        let id = ViewTimer::Dance.id(i);
+        let bit = 1u32 << i.min(31);
+        let on = visible && self.cfg.mascot && self.dancer_cfg && !self.look.custom.reduce_motion;
+        if on {
+            if self.dance_armed & bit == 0 {
+                self.dance_armed |= bit;
+                self.timers.start(id, DANCE_STEP);
+            }
+        } else if self.dance_armed & bit != 0 {
+            self.timers.stop(id);
+            self.dance_armed &= !bit;
+            self.redraw(i);
+        }
     }
 
     /// Işıl göz kırpar: yalnızca boşta kapalı notch'ta görünürken, 4–8 sn'de bir; hareketi
@@ -1701,6 +1761,11 @@ impl Notch {
                 self.update_lyric_timer(i);
             }
             ViewTimer::Minute => {
+                self.redraw(i);
+                self.update_clock(i);
+            }
+            ViewTimer::Dance => {
+                self.dance_armed &= !(1u32 << i.min(31));
                 self.redraw(i);
                 self.update_clock(i);
             }

@@ -52,6 +52,8 @@ pub enum SettingChange {
     Glow(bool),
     /// Kapalı notch'ta maskot Işıl (X-03).
     Mascot(bool),
+    /// Müzik çalarken Işıl dalganın yerinde dans eder.
+    Dancer(bool),
     Progress(ProgressStyle),
     LyricsOpenIn(LyricsPlace),
     UpdateCheck(bool),
@@ -122,6 +124,7 @@ impl SettingChange {
             Self::MovePriority { item, up } => move_priority(&mut c.notch.priority, *item, *up),
             Self::Glow(v) => c.media.glow = *v,
             Self::Mascot(v) => c.notch.mascot = *v,
+            Self::Dancer(v) => c.media.dancer = *v,
             Self::Progress(v) => c.media.progress_style = *v,
             Self::LyricsOpenIn(v) => c.lyrics.open_in = *v,
             Self::UpdateCheck(v) => c.update.check = *v,
@@ -318,6 +321,7 @@ mod tests {
         assert!(!applied(S::Glow(false)).media.glow);
         assert!(!applied(S::Mascot(false)).notch.mascot);
         assert!(applied(S::Mascot(true)).notch.mascot);
+        assert!(!applied(S::Dancer(false)).media.dancer);
         assert_eq!(
             applied(S::Progress(ProgressStyle::Wave))
                 .media

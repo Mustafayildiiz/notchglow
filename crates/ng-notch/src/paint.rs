@@ -243,6 +243,8 @@ pub(crate) struct Ctx<'a> {
     pub focus_on: bool,
     /// Boşta kapalı notch'taki Işıl; `None` ise çizilmez ve saat ortada kalır.
     pub mascot: Option<crate::firefly::Pose>,
+    /// Medya çalarken kapalı/hover notch'ta ses dalgasının yerindeki Işıl.
+    pub dancer: Option<crate::firefly::Pose>,
 }
 
 impl Ctx<'_> {
@@ -327,6 +329,15 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 (panel::hover_cover(w, h), panel::hover_title(w, h))
             };
             cover(p, c, c.at(b));
+            if let Some(pose) = c.dancer {
+                let wave = if c.phase == Phase::Closed {
+                    panel::closed_wave(w, h)
+                } else {
+                    panel::hover_wave(w, h)
+                };
+                let at = RectDip::new(wave.x, (h - 22.0) / 2.0, 24.0, 22.0);
+                crate::firefly::paint_mascot(p, c.look, c.at(at), pose);
+            }
             // Kapalıda ortada saat, hover'da şarkı adı (Figma v2 `231:2`).
             let clock;
             let title = if c.phase == Phase::Closed {
@@ -1419,8 +1430,15 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     };
     let (w, h) = (c.shape.rect.w, c.shape.rect.h);
     match c.phase {
-        Phase::Closed => (Some(wave(panel::closed_wave(w, h))), None),
-        Phase::Hover => (Some(wave(panel::hover_wave(w, h))), None),
+        // Işıl dalganın yerini aldıysa (müzikte dans) dalga çizilmez.
+        Phase::Closed => (
+            c.dancer.is_none().then(|| wave(panel::closed_wave(w, h))),
+            None,
+        ),
+        Phase::Hover => (
+            c.dancer.is_none().then(|| wave(panel::hover_wave(w, h))),
+            None,
+        ),
         Phase::Open => {
             use panel::LyricsLayout as L;
             let (wave_rect, dy) = match c.lyrics.map(|l| l.layout) {

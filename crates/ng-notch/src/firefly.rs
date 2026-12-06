@@ -140,6 +140,28 @@ pub struct Pose {
     pub blink: bool,
     /// Kanatlar yukarıda (kanat çırpmanın ikinci karesi).
     pub flap: bool,
+    /// Bütün karelerin kayması: hücre cinsinden dikey (zıplama) ve yatay (sallanma).
+    pub bob: i8,
+    pub sway: i8,
+}
+
+impl Pose {
+    /// Dans karesi: dört karelik döngü (dinlen, sağa zıpla, dinlen, sola zıpla); kanatlar
+    /// zıplarken açılır.
+    pub fn dancing(mood: Mood, frame: u32) -> Pose {
+        let (flap, bob, sway) = match frame % 4 {
+            1 => (true, -1, 1),
+            3 => (true, -1, -1),
+            _ => (false, 0, 0),
+        };
+        Pose {
+            mood,
+            blink: false,
+            flap,
+            bob,
+            sway,
+        }
+    }
 }
 
 /// Kapalı notch'taki Işıl: 12×11 hücre, Figma `Bileşen/Maskot` (24×22, hücre 2). B gövde,
@@ -205,7 +227,10 @@ fn parts(pose: Pose) -> Vec<(i32, i32, Part)> {
     let mut rest = Vec::new();
     for (y, row) in grid.iter().enumerate() {
         for (x, c) in row.iter().enumerate() {
-            let (x, y) = (x as i32, y as i32);
+            let (x, y) = (
+                x as i32 + i32::from(pose.sway),
+                y as i32 + i32::from(pose.bob),
+            );
             match c {
                 b'W' => wings.push((x, y - i32::from(pose.flap), Part::Wing)),
                 b'B' => rest.push((x, y, Part::Body)),
@@ -325,6 +350,23 @@ mod tests {
             |v: &[(i32, i32, Part)]| v.iter().filter(|c| c.2 == Part::Wing).map(|c| c.1).min();
         assert_eq!(top(&flap), top(&rest).map(|y| y - 1));
         assert_eq!(have(&flap, Part::Wing), have(&rest, Part::Wing));
+    }
+
+    #[test]
+    fn dance_frames_loop_and_stay_in_bounds() {
+        let frames: Vec<_> = (0..4)
+            .map(|f| parts(Pose::dancing(Mood::Idle, f)))
+            .collect();
+        assert_eq!(frames[0], frames[2], "dinlenme kareleri aynı");
+        assert_ne!(frames[0], frames[1]);
+        assert_ne!(frames[1], frames[3]);
+        assert_eq!(parts(Pose::dancing(Mood::Idle, 4)), frames[0]);
+        for f in &frames {
+            for &(x, y, _) in f {
+                // Kayma ve kanat kalkışı 12×11 kutunun bir hücre dışına taşabilir.
+                assert!((-1..=12).contains(&x) && (-2..=11).contains(&y), "{x},{y}");
+            }
+        }
     }
 
     #[test]

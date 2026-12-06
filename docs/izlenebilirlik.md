@@ -84,7 +84,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | U-04 | Z | 4 | yapılıyor | spike 05 (içerik okunmadı) |
 | X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`); v2 (2026-11-30): gövde albüm tonunda, ton temanın yüzey rengine `fx/album-tint-strength` oranında karışır (`paint::album_tint`); dış parıltı Liquid Glass'ta kapalı (`fx/glow-strength` 0), diğer temalarda duruyor; `[media] glow` ile kapatılır |
 | X-02 | O | 4 | planlandı |  |
-| X-03 | D | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0027; `firefly::paint_mascot`, `Mood`, `[notch] mascot`. Boşta ve odak çalışıyor; agent durumları (çalışıyor/soru/hata) çizili, kaynak Faz 3 agent modülü |
+| X-03 | D | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0027; `firefly::paint_mascot`, `Mood`, `[notch] mascot`. Boşta ve odak çalışıyor; müzikte dalganın yerinde dans (`[media] dancer`); agent durumları (çalışıyor/soru/hata) çizili, kaynak Faz 3 agent modülü |
 | X-04 | O | 3 | planlandı |  |
 | X-05 | D | 6 | planlandı |  |
 | X-06 | D | 6 | planlandı |  |

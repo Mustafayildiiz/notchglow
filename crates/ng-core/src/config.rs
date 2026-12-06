@@ -285,6 +285,8 @@ impl<'de> Deserialize<'de> for Pomodoro {
 pub struct Media {
     /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
     pub glow: bool,
+    /// Müzik çalarken kapalı notch'ta ses dalgası yerine Işıl dans eder (X-03; Işıl açıkken).
+    pub dancer: bool,
     /// İlerleme çubuğunun biçimi (kullanıcı isteği 2026-11-29; ileride başka biçimler).
     pub progress_style: ProgressStyle,
 }
@@ -304,6 +306,7 @@ impl Default for Media {
     fn default() -> Self {
         Self {
             glow: true,
+            dancer: true,
             progress_style: ProgressStyle::default(),
         }
     }
@@ -318,6 +321,10 @@ impl<'de> Deserialize<'de> for Media {
                 .get("glow")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(def.glow),
+            dancer: v
+                .get("dancer")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.dancer),
             progress_style: v
                 .get("progress_style")
                 .cloned()
@@ -975,6 +982,29 @@ mod tests {
                 Pomodoro
             ]
         );
+    }
+
+    #[test]
+    fn dancer_defaults_on_and_survives_bad_value() {
+        assert!(Media::default().dancer);
+        let d = temp_dir("dancer");
+        let p = d.join(FILE_NAME);
+        fs::write(
+            &p,
+            "[media]
+dancer = 3
+",
+        )
+        .unwrap();
+        assert!(load(&p).0.media.dancer, "bozuk değer varsayılana düşer");
+        fs::write(
+            &p,
+            "[media]
+dancer = false
+",
+        )
+        .unwrap();
+        assert!(!load(&p).0.media.dancer);
     }
 
     #[test]
