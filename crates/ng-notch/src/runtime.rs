@@ -58,8 +58,8 @@ pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
 /// Göz kırpmada gözün kapalı kaldığı süre.
 const BLINK_HOLD: Duration = Duration::from_millis(140);
-/// Işıl'ın dans karesi süresi (5 kare/sn).
-const DANCE_STEP: Duration = Duration::from_millis(200);
+/// Işıl'ın dans karesi süresi (8 kare/sn).
+const DANCE_STEP: Duration = Duration::from_millis(125);
 /// Dakika zamanlayıcısı dakika başından biraz sonra çalsın (erken çalıp eski dakikayı
 /// çizmesin).
 const MINUTE_SLACK: Duration = Duration::from_millis(40);
@@ -451,7 +451,7 @@ impl Notch {
         };
         Some(if self.dance_armed != 0 {
             let step = self.started.elapsed().as_millis() / DANCE_STEP.as_millis();
-            Pose::dancing(mood, (step % 4) as u32)
+            Pose::dancing(mood, (step % u128::from(Pose::DANCE_FRAMES)) as u32)
         } else {
             Pose {
                 mood,
@@ -931,14 +931,14 @@ impl Notch {
             self.timers.stop(ViewTimer::Minute.id(i));
         }
         let visible = settled && pill && !v.hiding;
-        let playing = c.as_ref().is_some_and(|c| c.media().is_some())
-            && progress.is_some_and(|p| p.rate > 0.0);
+        // Çalıyor: dalganın "canlı" ölçütüyle aynı (ilerleme bilgisi vermeyen oynatıcılar da).
+        let playing = c.as_ref().is_some_and(|c| c.media().is_some() && c.live);
         self.update_blink(i, visible && c.is_none());
         self.update_dance(i, visible && playing);
     }
 
     /// Işıl dalganın yerinde dans eder: yalnızca müzik çalarken, kapalı/hover hapta görünürken,
-    /// 5 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
+    /// 8 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
     fn update_dance(&mut self, i: usize, visible: bool) {
         let id = ViewTimer::Dance.id(i);
         let bit = 1u32 << i.min(31);

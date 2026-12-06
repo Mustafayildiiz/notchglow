@@ -496,6 +496,7 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            in_flight: true,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
@@ -529,6 +530,7 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            in_flight: true,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
@@ -733,6 +735,7 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            in_flight: false,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde

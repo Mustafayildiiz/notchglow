@@ -146,12 +146,18 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// Dans karesi: dört karelik döngü (dinlen, sağa zıpla, dinlen, sola zıpla); kanatlar
-    /// zıplarken açılır.
+    /// Dans karesi: sekiz karelik döngü; sağa, sonra sola iki hücre zıplar, kanatlar
+    /// yükselirken açılır.
+    pub const DANCE_FRAMES: u32 = 8;
+
     pub fn dancing(mood: Mood, frame: u32) -> Pose {
-        let (flap, bob, sway) = match frame % 4 {
+        let (flap, bob, sway) = match frame % Self::DANCE_FRAMES {
             1 => (true, -1, 1),
-            3 => (true, -1, -1),
+            2 => (true, -2, 2),
+            3 => (false, -1, 1),
+            5 => (true, -1, -1),
+            6 => (true, -2, -2),
+            7 => (false, -1, -1),
             _ => (false, 0, 0),
         };
         Pose {
@@ -354,17 +360,23 @@ mod tests {
 
     #[test]
     fn dance_frames_loop_and_stay_in_bounds() {
-        let frames: Vec<_> = (0..4)
+        let n = Pose::DANCE_FRAMES;
+        let frames: Vec<_> = (0..n)
             .map(|f| parts(Pose::dancing(Mood::Idle, f)))
             .collect();
-        assert_eq!(frames[0], frames[2], "dinlenme kareleri aynı");
-        assert_ne!(frames[0], frames[1]);
-        assert_ne!(frames[1], frames[3]);
-        assert_eq!(parts(Pose::dancing(Mood::Idle, 4)), frames[0]);
+        assert_eq!(frames[0], frames[4], "rest frames match");
+        for i in 0..frames.len() {
+            for j in i + 1..frames.len() {
+                if (i, j) != (0, 4) {
+                    assert_ne!(frames[i], frames[j], "{i}/{j}");
+                }
+            }
+        }
+        assert_eq!(parts(Pose::dancing(Mood::Idle, n)), frames[0]);
         for f in &frames {
             for &(x, y, _) in f {
-                // Kayma ve kanat kalkışı 12×11 kutunun bir hücre dışına taşabilir.
-                assert!((-1..=12).contains(&x) && (-2..=11).contains(&y), "{x},{y}");
+                // Two-cell hop: up to 4 dip outside the 24x22 box, still inside the notch.
+                assert!((-2..=13).contains(&x) && (-3..=11).contains(&y), "{x},{y}");
             }
         }
     }
