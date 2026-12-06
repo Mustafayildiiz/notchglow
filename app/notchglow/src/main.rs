@@ -164,12 +164,38 @@ fn rebuilds_notch(old: &config::Config, new: &config::Config) -> bool {
 
 /// Ekranda kullanılacak yapılandırma: "Windows vurgusunu izle" açıksa vurgu rengi Windows'un
 /// rengidir (S-02). Dosyaya yazılan yapılandırma değişmez.
-fn shown(cfg: &config::Config, win_accent: Option<[u8; 3]>) -> config::Config {
+fn shown(cfg: &config::Config, win: WinEnv) -> config::Config {
     let mut c = cfg.clone();
     if c.custom.follow_windows {
-        c.custom.accent = win_accent;
+        c.custom.accent = win.accent;
+    }
+    // Windows Yüksek Kontrast açıksa tema otomatik Yüksek Kontrast'tır (V-08); seçilen tema
+    // dosyada korunur. Windows animasyonları kapalıysa hareket azaltılır.
+    if win.contrast {
+        c.notch.theme = config::ThemeChoice::YuksekKontrast;
+    }
+    if !win.animations {
+        c.custom.reduce_motion = true;
     }
     c
+}
+
+/// Windows'tan okunan, ayar dosyasına yazılmayan ortam (S-02, V-08).
+#[derive(Debug, Clone, Copy)]
+struct WinEnv {
+    accent: Option<[u8; 3]>,
+    contrast: bool,
+    animations: bool,
+}
+
+impl WinEnv {
+    fn read() -> Self {
+        Self {
+            accent: ng_render::backdrop::windows_accent(),
+            contrast: ng_platform::a11y::high_contrast(),
+            animations: ng_platform::a11y::animations(),
+        }
+    }
 }
 
 /// Notch çağrılarını paniğe karşı yalıtır (ADR 0008: notch bir modül değildir). Panik
@@ -279,11 +305,11 @@ fn main() {
     }
     host.borrow_mut().start_all();
 
-    let mut win_accent = ng_render::backdrop::windows_accent();
+    let mut win = WinEnv::read();
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
     let mut notch = match catch_unwind(AssertUnwindSafe(|| {
         Notch::new(
-            &shown(&cfg, win_accent),
+            &shown(&cfg, win),
             Texts::from_i18n(&i18n),
             bus.sender(),
             &event_loop,
@@ -313,7 +339,7 @@ fn main() {
     if let Some(tab) = dev_settings() {
         settings.open(&cfg, waker, tab);
     } else if !cfg.general.first_run_done {
-        settings.open_wizard(&shown(&cfg, win_accent), waker);
+        settings.open_wizard(&shown(&cfg, win), waker);
     }
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);
@@ -375,10 +401,13 @@ fn main() {
                 n.on_timer(id);
             }),
             Signal::Hotkey(id) => with_notch(&mut notch, |n| n.on_hotkey(id)),
+            Signal::Accessibility => {
+                let _ = tx.send(Event::AccessibilityChanged);
+            }
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
             Signal::Events => {
                 with_notch(&mut notch, Notch::pump);
-                settings.pump(&shown(&cfg, win_accent), &loop_host, &tx);
+                settings.pump(&shown(&cfg, win), &loop_host, &tx);
             }
             Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
             Signal::Tray(TrayEvent::Exit) => return Control::Quit,
@@ -394,6 +423,7 @@ fn main() {
         let mut next = None;
         let mut open_settings = None;
         let mut accent_changed = false;
+        let mut a11y_changed = false;
         bus.drain(|ev| {
             quit |= matches!(ev, Event::Shutdown | Event::RestartForUpdate);
             if ev == Event::RestartForUpdate {
@@ -410,11 +440,28 @@ fn main() {
             match &ev {
                 Event::OpenSettings => open_settings = Some(None),
                 Event::AccentChanged => {
-                    win_accent = accent_watch.as_ref().and_then(|w| w.accent());
+                    win.accent = accent_watch.as_ref().and_then(|w| w.accent());
                     accent_changed = true;
                 }
+                Event::AccessibilityChanged => {
+                    win = WinEnv {
+                        accent: win.accent,
+                        ..WinEnv::read()
+                    };
+                    a11y_changed = true;
+                    logging::info(
+                        "a11y",
+                        if win.contrast {
+                            "high_contrast_on"
+                        } else if win.animations {
+                            "changed"
+                        } else {
+                            "animations_off"
+                        },
+                    );
+                }
                 Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
-                Event::Update(status) => settings.on_update(status, &shown(&cfg, win_accent)),
+                Event::Update(status) => settings.on_update(status, &shown(&cfg, win)),
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
                     next = Some(apply_setting(cfg_file.as_mut(), &base, change));
@@ -470,20 +517,20 @@ fn main() {
                         &cfg.notch,
                         &cfg.media,
                         &cfg.lyrics,
-                        &shown(&cfg, win_accent).custom,
+                        &shown(&cfg, win).custom,
                         Texts::from_i18n(&i18n),
                     );
                 });
             }
             // Kısayol kaydı yukarıda yenilendi; pencere çakışma durumunu bundan sonra okur.
             settings.push(
-                &shown(&cfg, win_accent),
+                &shown(&cfg, win),
                 old.general.language != cfg.general.language,
             );
         }
         // Yapılandırma aynı kaldı ama Windows vurgusu değişti (S-02).
-        if accent_changed && !applied && cfg.custom.follow_windows {
-            let c = shown(&cfg, win_accent);
+        if (a11y_changed || accent_changed && cfg.custom.follow_windows) && !applied {
+            let c = shown(&cfg, win);
             with_notch(&mut notch, |n| {
                 n.apply_config(
                     &c.notch,
@@ -496,7 +543,7 @@ fn main() {
             settings.push(&c, false);
         }
         if let Some(tab) = open_settings {
-            settings.open(&shown(&cfg, win_accent), waker, tab);
+            settings.open(&shown(&cfg, win), waker, tab);
         }
         if ng_platform::window::take_hide_from_capture_failure() {
             logging::warn("capture", "hide_failed");
@@ -538,4 +585,39 @@ fn install_panic_hook() {
     std::panic::set_hook(Box::new(|_info| {
         logging::error("app", "panic");
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(contrast: bool, animations: bool) -> WinEnv {
+        WinEnv {
+            accent: Some([1, 2, 3]),
+            contrast,
+            animations,
+        }
+    }
+
+    #[test]
+    fn windows_environment_overrides_only_what_is_shown() {
+        let cfg = config::Config::default();
+        let plain = shown(&cfg, env(false, true));
+        assert_eq!(plain.notch.theme, cfg.notch.theme);
+        assert!(!plain.custom.reduce_motion);
+        // Yüksek Kontrast: tema otomatik; dosyadaki ayar değişmez (V-08).
+        let hc = shown(&cfg, env(true, true));
+        assert_eq!(hc.notch.theme, config::ThemeChoice::YuksekKontrast);
+        assert_ne!(cfg.notch.theme, config::ThemeChoice::YuksekKontrast);
+        // Windows animasyonları kapalı: hareket azalır.
+        assert!(shown(&cfg, env(false, false)).custom.reduce_motion);
+        // Windows vurgusu yalnızca "izle" açıksa uygulanır (S-02).
+        assert_eq!(plain.custom.accent, None);
+        let mut follow = cfg.clone();
+        follow.custom.follow_windows = true;
+        assert_eq!(
+            shown(&follow, env(false, true)).custom.accent,
+            Some([1, 2, 3])
+        );
+    }
 }

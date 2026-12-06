@@ -29,6 +29,7 @@
 //! - [`watch`]: klasör değişim bildirimi (V-04)
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
+pub mod a11y;
 pub mod alarm;
 pub mod app_icon;
 pub mod appwin;
