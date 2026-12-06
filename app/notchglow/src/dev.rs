@@ -131,6 +131,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
                         "medya" => Tab::Media,
                         "odak" => Tab::Focus,
                         "gizlilik" => Tab::Privacy,
+                        "kisayollar" => Tab::Shortcuts,
                         "hakkinda" => Tab::About,
                         _ => return None,
                     })

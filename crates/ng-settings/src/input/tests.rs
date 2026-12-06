@@ -6,7 +6,7 @@ use ng_platform::appwin::AppKey;
 
 use super::*;
 use crate::pages::{self, App, Env, State, Ui};
-use crate::scene::{HEIGHT, ID_CLOSE, ID_NAV, Layer, WIDTH};
+use crate::scene::{Font, HEIGHT, ID_CLOSE, ID_NAV, Layer, WIDTH};
 
 fn state() -> State {
     State {
@@ -28,6 +28,8 @@ fn state() -> State {
             },
         ],
         screens: Vec::new(),
+        notch_blocked: false,
+        focus_blocked: false,
     }
 }
 
@@ -409,6 +411,107 @@ fn update_card_offers_the_right_action() {
     r.st.update = None;
     r.rebuild();
     assert!(r.scene.get(pages::UPDATE_MAIN).is_none(), "güncelleme yok");
+}
+
+const N: u32 = b'N' as u32;
+const WIN_ALT: [bool; 4] = [true, false, true, false];
+
+#[test]
+fn shortcuts_capture_writes_cancels_and_turns_off() {
+    use ng_core::hotkey::HotkeySlot;
+    let mut r = Rig::new(Tab::Shortcuts);
+    let notch = crate::scene::ID_KEYS;
+    // Düğme yakalamayı açar; satır "tuş bekleniyor" olur ve düğme "Vazgeç"e döner.
+    assert!(r.press(notch).is_empty());
+    assert_eq!(r.ui.capture, Some(HotkeySlot::Notch));
+    assert!(matches!(
+        r.scene.get(notch).and_then(|w| w.act.clone()),
+        Some(Act::CancelCapture)
+    ));
+    // Geçerli birleşim yazılır ve yakalama biter.
+    let e = chord(
+        &mut r.ui,
+        &r.st,
+        [false, true, true, false],
+        u32::from(b'K'),
+    );
+    assert_eq!(
+        e,
+        [Effect::Change(SettingChange::NotchHotkey(Some(
+            "Ctrl+Alt+K".into()
+        )))]
+    );
+    assert_eq!(r.ui.capture, None);
+    // Esc vazgeçer; Delete kapatır.
+    r.press(notch);
+    assert!(chord(&mut r.ui, &r.st, [false; 4], 0x1B).is_empty());
+    assert_eq!(r.ui.capture, None);
+    r.press(notch + 1);
+    assert_eq!(
+        chord(&mut r.ui, &r.st, [false; 4], 0x2E),
+        [Effect::Change(SettingChange::FocusHotkey(String::new()))]
+    );
+    // Sıfırla bir değişiklik bildirir.
+    assert_eq!(
+        r.press(notch + 2),
+        [Effect::Change(SettingChange::ResetHotkeys)]
+    );
+}
+
+#[test]
+fn shortcuts_capture_rejects_duplicates_and_bare_keys() {
+    use crate::scene::KeyNote;
+    let mut r = Rig::new(Tab::Shortcuts);
+    r.press(crate::scene::ID_KEYS);
+    // Odak kısayolunun aynısı (Win+Alt+O) verilmez; yakalama sürer ve uyarı çıkar.
+    assert!(chord(&mut r.ui, &r.st, WIN_ALT, u32::from(b'O')).is_empty());
+    assert_eq!(r.ui.note, Some(KeyNote::Taken));
+    assert!(r.ui.capture.is_some());
+    // Değiştiricisiz tuş ve desteklenmeyen tuş geçersizdir.
+    assert!(chord(&mut r.ui, &r.st, [false; 4], N).is_empty());
+    assert_eq!(r.ui.note, Some(KeyNote::Invalid));
+    assert!(chord(&mut r.ui, &r.st, WIN_ALT, 0x0D).is_empty());
+    assert_eq!(r.ui.note, Some(KeyNote::Invalid));
+    // Uyarı ekranda görünür.
+    r.rebuild();
+    let warned = r.scene.widgets.iter().any(|w| {
+        matches!(
+            w.kind,
+            Kind::Text {
+                font: Font::Warning,
+                ..
+            }
+        )
+    });
+    assert!(warned);
+    // Kendi kısayolunu yeniden vermek serbest.
+    assert!(!chord(&mut r.ui, &r.st, WIN_ALT, N).is_empty());
+    // Kapalı odak kısayolu çakışma sayılmaz.
+    r.st.config.focus.hotkey.clear();
+    r.rebuild();
+    r.press(crate::scene::ID_KEYS);
+    assert!(!chord(&mut r.ui, &r.st, WIN_ALT, u32::from(b'O')).is_empty());
+}
+
+#[test]
+fn shortcuts_show_a_conflict_with_another_app() {
+    let mut r = Rig::new(Tab::Shortcuts);
+    r.st.focus_blocked = true;
+    r.rebuild();
+    let warned = r.scene.widgets.iter().any(|w| {
+        matches!(
+            w.kind,
+            Kind::Text {
+                font: Font::Warning,
+                ..
+            }
+        ) && w.text.contains("Win + Alt + O")
+    });
+    assert!(warned);
+    // Sekme değişince yakalama kapanır.
+    r.press(crate::scene::ID_KEYS);
+    r.press(Tab::About.id());
+    assert_eq!(r.ui.capture, None);
 }
 
 #[test]

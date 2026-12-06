@@ -23,8 +23,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VIRTUAL_KEY, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN,
-    VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
@@ -34,8 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, SetWindowTextW, ShowWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
     WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT,
     WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE,
-    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WNDCLASSW, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_MINIMIZEBOX, WS_SYSMENU,
+    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WNDCLASSW,
+    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 use windows::core::PCWSTR;
 
@@ -68,6 +68,11 @@ pub enum AppKey {
     Enter,
     Space,
     Escape,
+}
+
+/// Shift, Ctrl, Alt ve Win tuşları (sağ/sol dahil).
+fn is_modifier(vk: u32) -> bool {
+    matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
 }
 
 fn app_key(vk: usize, shift: bool) -> Option<AppKey> {
@@ -110,6 +115,14 @@ pub enum AppMsg {
         delta: i16,
     },
     Key(AppKey),
+    /// Kısayol yakalama açıkken basılan birleşim (S-08). Değiştiriciler tek başına gelmez.
+    Chord {
+        win: bool,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        vk: u32,
+    },
     Activated(bool),
     /// Alt+F4, sistem menüsü ya da görev çubuğundan kapatma; pencereyi sahibi bırakır.
     CloseRequested,
@@ -129,6 +142,8 @@ struct Slot {
     handler: RefCell<Box<dyn FnMut(AppMsg)>>,
     caption: CaptionFn,
     tracking: Cell<bool>,
+    /// Kısayol yakalama: tuş vuruşları `AppMsg::Chord` olur (yalnızca kullanıcı isteyince).
+    capture: Cell<bool>,
     uia: Rc<uia::Host>,
 }
 
@@ -154,6 +169,7 @@ impl AppWindow {
             handler: RefCell::new(Box::new(handler)),
             caption,
             tracking: Cell::new(false),
+            capture: Cell::new(false),
             uia: Rc::new(uia::Host::new(access)),
         });
         let class_w = wide(class);
@@ -242,6 +258,12 @@ impl AppWindow {
             let _ = ShowWindow(self.hwnd, cmd);
             let _ = SetForegroundWindow(self.hwnd);
         }
+    }
+
+    /// Kısayol yakalamayı açar ya da kapatır (S-08). Açıkken pencereye gelen her tuş birleşimi
+    /// `AppMsg::Chord` olur ve başka işlem görmez; bir şey saklanmaz (E-11).
+    pub fn set_key_capture(&self, on: bool) {
+        self.slot.capture.set(on);
     }
 
     pub fn minimize(&self) {
@@ -372,6 +394,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     HTCLIENT
                 };
                 LRESULT(hit as isize)
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN if slot.capture.get() => {
+                let vk = wparam.0 as u32;
+                if !is_modifier(vk) {
+                    let down = |k: VIRTUAL_KEY| {
+                        // SAFETY: Yalnızca tuş durumu okunur.
+                        let state = unsafe { GetKeyState(i32::from(k.0)) };
+                        state < 0
+                    };
+                    dispatch(
+                        slot,
+                        AppMsg::Chord {
+                            win: down(VK_LWIN) || down(VK_RWIN),
+                            ctrl: down(VK_CONTROL),
+                            alt: down(VK_MENU),
+                            shift: down(VK_SHIFT),
+                            vk,
+                        },
+                    );
+                }
+                LRESULT(0)
             }
             WM_KEYDOWN => {
                 // SAFETY: Yalnızca tuş durumu okunur.

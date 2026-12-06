@@ -7,11 +7,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ng_core::config::{self, FocusScope, Visibility};
+use ng_core::hotkey::{self, HotkeySlot};
 use ng_core::{PomodoroDetail, ViewState, logging};
 use ng_platform::desktop::{self, App, Front};
 use ng_platform::event_loop::APP_TIMER_BASE;
 use ng_platform::geom::RectPx;
-use ng_platform::hotkey::HotkeyHandle;
+use ng_platform::hotkey::{HotkeyError, HotkeyHandle};
 use ng_platform::monitor;
 use ng_platform::shell::ProcessWatch;
 use ng_platform::window::{Hwnd, PopupWindow};
@@ -96,15 +97,18 @@ impl FocusMode {
 /// F-06 kısayolu; boş yazım kapalı demektir.
 fn register(hotkeys: HotkeyHandle, spec: &str) -> bool {
     if spec.is_empty() {
+        hotkey::set_blocked(HotkeySlot::Focus, false);
         return false;
     }
     match hotkeys.register(FOCUS_HOTKEY_ID, spec) {
         Ok(()) => {
             logging::info("focus", "hotkey_registered");
+            hotkey::set_blocked(HotkeySlot::Focus, false);
             true
         }
         Err(e) => {
             logging::warn("focus", e.kind());
+            hotkey::set_blocked(HotkeySlot::Focus, e == HotkeyError::InUse);
             false
         }
     }
@@ -154,6 +158,20 @@ impl Notch {
             self.hotkeys.unregister(FOCUS_HOTKEY_ID);
         }
         self.timers.stop(FOCUS_DROP_TIMER);
+    }
+
+    /// Kısayol yakalanırken ayarlar penceresi tuşları görebilsin diye global kısayollar
+    /// bırakılır; yakalama bitince şimdiki ayarla yeniden kaydedilir (S-08).
+    pub fn hold_hotkeys(&mut self, hold: bool) {
+        self.hotkeys.unregister(super::HOTKEY_ID);
+        if self.focus.hotkey {
+            self.hotkeys.unregister(FOCUS_HOTKEY_ID);
+            self.focus.hotkey = false;
+        }
+        if !hold {
+            super::register_hotkey(self.hotkeys, &self.cfg);
+            self.focus.hotkey = register(self.hotkeys, &self.focus.cfg.hotkey);
+        }
     }
 
     /// Ayar dosyasındaki `[focus]` bölümü değişti.

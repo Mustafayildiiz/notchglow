@@ -411,6 +411,7 @@ fn main() {
                     win_accent = accent_watch.as_ref().and_then(|w| w.accent());
                     accent_changed = true;
                 }
+                Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win_accent)),
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
@@ -452,10 +453,6 @@ fn main() {
                     command: Command::Update(UpdateCommand::SetBeta(cfg.update.beta)),
                 });
             }
-            settings.push(
-                &shown(&cfg, win_accent),
-                old.general.language != cfg.general.language,
-            );
             if old.pomodoro.sound != cfg.pomodoro.sound {
                 loop_host.borrow_mut().dispatch(&Event::Command {
                     module: ng_mod_pomodoro::ID,
@@ -476,6 +473,11 @@ fn main() {
                     );
                 });
             }
+            // Kısayol kaydı yukarıda yenilendi; pencere çakışma durumunu bundan sonra okur.
+            settings.push(
+                &shown(&cfg, win_accent),
+                old.general.language != cfg.general.language,
+            );
         }
         // Yapılandırma aynı kaldı ama Windows vurgusu değişti (S-02).
         if accent_changed && !applied && cfg.custom.follow_windows {

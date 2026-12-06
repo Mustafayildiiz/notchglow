@@ -14,13 +14,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ng_core::config::{self, MonitorMode, Visibility};
+use ng_core::hotkey::{self, HotkeySlot};
 use ng_core::{
     Command, Event, EventSender, LyricLine, LyricsCommand, LyricsState, MediaCommand, ModuleId,
     PomodoroCommand, PomodoroDetail, TrackKey, ViewState, Waker, logging,
 };
 use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
-use ng_platform::hotkey::HotkeyHandle;
+use ng_platform::hotkey::{HotkeyError, HotkeyHandle};
 use ng_platform::monitor::{self, MonitorInfo};
 use ng_platform::shell::{self, AppBar, FullscreenHint, ShellEvents, ShellHooks};
 use ng_platform::window::WindowMsg;
@@ -186,13 +187,19 @@ fn watch_effects(changed: &Arc<AtomicBool>, waker: HwndWaker) -> Option<EffectsW
 }
 
 /// Notch kısayolunu (N-04) açıksa kaydeder.
-fn register_hotkey(hotkeys: HotkeyHandle, cfg: &config::Notch) {
+pub(super) fn register_hotkey(hotkeys: HotkeyHandle, cfg: &config::Notch) {
+    let mut blocked = false;
     if cfg.triggers.hotkey {
         match hotkeys.register(HOTKEY_ID, &cfg.hotkey) {
             Ok(()) => logging::info("notch", "hotkey_registered"),
-            Err(e) => logging::warn("notch", e.kind()),
+            Err(e) => {
+                blocked = e == HotkeyError::InUse;
+                logging::warn("notch", e.kind());
+            }
         }
     }
+    // Ayarlar penceresi çakışmayı gösterir (S-08).
+    hotkey::set_blocked(HotkeySlot::Notch, blocked);
 }
 
 pub struct Notch {

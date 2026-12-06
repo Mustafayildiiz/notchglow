@@ -79,6 +79,9 @@ pub enum Event {
     OpenSettings,
     /// Windows'un vurgu rengi değişti (S-02); uygulama rengi yeniden okur.
     AccentChanged,
+    /// Ayarlar penceresi kısayol yakalıyor (`true`) ya da bıraktı: global kısayollar
+    /// yakalama boyunca bırakılır, yoksa basılan tuşu onlar yutar (S-08).
+    HotkeyCapture(bool),
     /// Güncelleme durumu değişti (S-09). Bu olayı hiç almayan arayüz güncelleme
     /// özelliğini göstermez (anahtarsız derleme).
     Update(UpdateStatus),

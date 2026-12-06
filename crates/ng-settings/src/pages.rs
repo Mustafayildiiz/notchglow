@@ -2,18 +2,19 @@
 //! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
 
 use ng_core::config::{
-    Config, DEFAULT_OPEN_MODULE, FocusScope, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle,
-    ShapeChoice, ThemeChoice, ToneChoice, Visibility,
+    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, LyricsPlace,
+    MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice, Visibility,
 };
+use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
 use ng_core::setting::SHOWN_PRIORITY;
 use ng_core::{PriorityItem, SettingChange, Trigger, UpdateCommand, UpdateStatus};
 use ng_render::{Icon, RectDip};
 
 use crate::scene::{
-    Act, Dialog, Font, ID_CANCEL, ID_CLOSE, ID_CONFIRM, ID_MINIMIZE, ID_MYTHEME, ID_MYTHEME_DEL,
-    ID_PICK, ID_POPUP, ID_SWATCH, ID_THUMB, Kind, Layer, Modal, NAV_W, SYSTEM_W, Scene, Slider,
-    TITLE_H, Tab, Widget,
+    Act, Dialog, Font, ID_CANCEL, ID_CLOSE, ID_CONFIRM, ID_KEYS, ID_MINIMIZE, ID_MYTHEME,
+    ID_MYTHEME_DEL, ID_PICK, ID_POPUP, ID_SWATCH, ID_THUMB, KeyNote, Kind, Layer, Modal, NAV_W,
+    SYSTEM_W, Scene, Slider, TITLE_H, Tab, Widget,
 };
 
 // Denetim kimlikleri: sayfalar arasında tekil ve yeniden kurmada kararlı.
@@ -141,6 +142,9 @@ pub struct State {
     pub folder: String,
     pub apps: Vec<App>,
     pub screens: Vec<Screen>,
+    /// Kısayol kaydı başka uygulamada ya da sistemde (S-08).
+    pub notch_blocked: bool,
+    pub focus_blocked: bool,
 }
 
 /// Pencerenin kendi durumu.
@@ -162,6 +166,9 @@ pub struct Ui {
     pub opener: Option<u32>,
     /// Sürüklenen ya da yazılmayı bekleyen kaydırıcı değeri (öğe kimliği, değer).
     pub slide: Option<(u32, i32)>,
+    /// Tuş bekleyen kısayol yuvası (S-08).
+    pub capture: Option<HotkeySlot>,
+    pub note: Option<KeyNote>,
 }
 
 pub struct Env<'a> {
@@ -1163,6 +1170,94 @@ impl Builder<'_> {
         );
     }
 
+    /// Kısayollar (S-08): her işlev için tuş yakalama, çakışma uyarısı ve sıfırlama.
+    fn shortcuts(&mut self) {
+        let c = &self.state.config;
+        self.lead();
+        self.heading("settings-keys-global");
+        for (i, slot) in HotkeySlot::ALL.into_iter().enumerate() {
+            let (name, spec, busy) = match slot {
+                HotkeySlot::Notch => (
+                    "settings-keys-notch",
+                    if c.notch.triggers.hotkey {
+                        c.notch.hotkey.as_str()
+                    } else {
+                        ""
+                    },
+                    self.state.notch_blocked,
+                ),
+                HotkeySlot::Focus => (
+                    "settings-keys-focus",
+                    c.focus.hotkey.as_str(),
+                    self.state.focus_blocked,
+                ),
+            };
+            let capturing = self.ui.capture == Some(slot);
+            let mut title = self.t(name);
+            let keys = hotkey_text(spec, &self.t("settings-off"));
+            let (desc, warn, key, act) = if capturing {
+                title = format!("{title} ({})", self.t("settings-keys-waiting"));
+                let (text, warn) = match self.ui.note {
+                    Some(KeyNote::Invalid) => (self.t("settings-keys-invalid"), true),
+                    Some(KeyNote::Taken) => (self.t("settings-keys-taken"), true),
+                    None => (self.t("settings-keys-hint"), false),
+                };
+                (text, warn, "settings-keys-cancel", Act::CancelCapture)
+            } else if busy && !spec.is_empty() {
+                let text = format!("{keys} · {}", self.t("settings-keys-busy"));
+                (text, true, "settings-keys-change", Act::Capture(slot))
+            } else {
+                (keys, false, "settings-keys-change", Act::Capture(slot))
+            };
+            let id = ID_KEYS + i as u32;
+            let end = self.button_width(&self.t(key)) + CONTROL_END;
+            let card = self.row(Icon::Klavye, &title, &desc, end, false);
+            if warn
+                && let Some(w) = self.out.iter_mut().rev().find(|w| {
+                    matches!(
+                        w.kind,
+                        Kind::Text {
+                            font: Font::Caption,
+                            ..
+                        }
+                    )
+                })
+            {
+                w.kind = Kind::Text {
+                    font: Font::Warning,
+                    wrap: false,
+                    end: false,
+                };
+            }
+            let name = format!("{title}: {}", self.t(key));
+            self.button(
+                id,
+                card.right() - CONTROL_END,
+                card.y + 20.0,
+                key,
+                name,
+                false,
+                act,
+            );
+        }
+        self.heading("settings-keys-rules");
+        self.info_row(Icon::Bilgi, "settings-keys-rules-info");
+        let defaults = format!(
+            "{}, {}",
+            hotkey_text(DEFAULT_HOTKEY, ""),
+            hotkey_text(DEFAULT_FOCUS_HOTKEY, "")
+        );
+        let title = self.t("settings-keys-reset");
+        self.button_row(
+            ID_KEYS + 2,
+            Icon::Sifirla,
+            &title,
+            &defaults,
+            "settings-keys-reset-btn",
+            Act::Change(SettingChange::ResetHotkeys),
+        );
+    }
+
     fn privacy(&mut self) {
         let hide = self.state.config.general.hide_from_capture;
         self.toggle(
@@ -1613,6 +1708,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::Media => b.media(),
         Tab::Focus => b.focus(),
         Tab::Privacy => b.privacy(),
+        Tab::Shortcuts => b.shortcuts(),
         Tab::About => b.about(),
     }
     let bottom = match b.prev {
