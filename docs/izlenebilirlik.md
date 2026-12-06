@@ -41,8 +41,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-03 | Z | 1 | yapıldı | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | yapıldı | ADR 0019; `config::ConfigFile`, ng-platform `watch::DirWatch`, `Notch::apply_config`; tema ve şekil tepsi menüsünden ve `config.toml` değişince yeniden başlatmadan uygulanır. Ayar penceresi dilim 4 |
 | V-05 | Z | 1 | yapıldı | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
-| C-01 | Z | 3 | planlandı |  |
-| C-02 | Z | 3 | planlandı |  |
+| C-01 | Z | 3 | kısmen | ADR 0029; crates/ng-mod-calendar ICS ayrıştırma, saat dilimleri ve yineleme hazır; ağ/önbellek dilim 2 |
+| C-02 | Z | 3 | kısmen | ADR 0029; `Calendar::occurrences/next` (RRULE, EXDATE, RECURRENCE-ID, yaz saati testli); arayüz dilim 3 |
 | C-03 | O | 3 | planlandı |  |
 | C-04 | Z | 3 | planlandı |  |
 | C-05 | O | 3 | planlandı |  |
