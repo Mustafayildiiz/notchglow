@@ -31,6 +31,19 @@ Windows'ta sistem saat dilimi veritabanı yoktur.
   5 000 gerçekleşme; üretim üst sınırı vardır. Bozuk girdi hata vermez, atlanır.
 - **Gizlilik:** ICS adresleri ve etkinlik başlıkları günlüğe yazılmaz.
 
+## Kaynak ve yenileme (dilim 2)
+
+- **Adres:** yalnızca `https://`; `webcal://` ve `webcals://` HTTPS'e çevrilir, düz `http://` ve
+  kimlik bilgili (`kullanıcı:parola@`) adresler reddedilir. Mevcut WinHTTP istemcisi kullanılır
+  (ADR 0013): TLS 1.2+, HTTPS'ten HTTP'ye yönlendirme yok, yanıt üst sınırı 8 MiB.
+- **Ağ izni (NF-08):** takvim adresleri yalnızca kullanıcının girdiği ICS adresleridir; başka
+  sunucuya istek gitmez. Hiç adres yoksa ağ açılmaz.
+- **Önbellek:** `%LOCALAPPDATA%\NotchGlow\cache\calendar\<adres özeti>.ics`; adres diske yazılmaz,
+  yazma atomik, en çok 20 dosya. Açılışta önbellekten ağ beklemeden yayın yapılır (çevrimdışı çalışır).
+- **Yenileme:** tek iş parçacığı, başarıdan 30 dk, hatadan 5 dk sonra; "şimdi yenile" iletisi.
+  Tek zamanlayıcı, polling yok (NF-04). Başarısız turda eski veri korunur; takvim olmayan yanıt
+  (giriş sayfası) hata sayılır ve önbelleği ezmez.
+
 ## Sonuçlar
 
 - Kütüphane tek başına test edilir (RRULE, DST, geçersiz girdi). Faz 3 çıkış ölçütü olan

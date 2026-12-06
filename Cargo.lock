@@ -177,6 +177,8 @@ name = "ng-mod-calendar"
 version = "0.2.0-beta.1"
 dependencies = [
  "jiff",
+ "ng-core",
+ "ng-platform",
 ]
 
 [[package]]
