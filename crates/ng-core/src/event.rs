@@ -13,7 +13,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
-    Command, LyricsState, PriorityClass, TrackKey, UpdateStatus, ViewState, Volume,
+    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, TrackKey,
+    UpdateStatus, ViewState, Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -90,6 +91,10 @@ pub enum Event {
     /// Kullanıcı hazır güncellemeyi uygulamak istedi: uygulama kapanır, exe'yi değiştirir
     /// ve yeniden başlar.
     RestartForUpdate,
+    /// Takvim ayarı değişti ya da açılışta kuruldu (C-01, C-03, C-05).
+    CalendarSetup(Box<CalendarSetup>),
+    /// Takvim bağlantılarının durumu (ayarlar sayfası gösterir).
+    CalendarStatus(Vec<CalendarSourceStatus>),
     /// Uygulama kapanıyor.
     Shutdown,
 }

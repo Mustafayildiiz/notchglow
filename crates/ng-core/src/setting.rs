@@ -6,8 +6,9 @@
 //! düzenlemeler korunur.
 
 use crate::config::{
-    Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope, LyricsPlace, MonitorMode,
-    OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice, Visibility, ranges,
+    Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
+    LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice,
+    Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -59,6 +60,12 @@ pub enum SettingChange {
     UpdateCheck(bool),
     Beta(bool),
     PomodoroSound(bool),
+    /// Takvim bağlantısı ekler (adres; ad adresten türetilir, C-01).
+    CalendarAdd(String),
+    CalendarRemove(usize),
+    /// Yenileme aralığı, dakika (C-03).
+    CalendarRefresh(u16),
+    CalendarAutoOpen(bool),
     FocusScope(FocusScope),
     FocusAuto(bool),
     /// Karartılmayacak uygulama ekler (exe adı; F-03).
@@ -130,6 +137,27 @@ impl SettingChange {
             Self::UpdateCheck(v) => c.update.check = *v,
             Self::Beta(v) => c.update.beta = *v,
             Self::PomodoroSound(v) => c.pomodoro.sound = *v,
+            Self::CalendarAdd(url) => {
+                let s = CalendarSource::named("", url);
+                let cal = &mut c.calendar;
+                if !s.url.is_empty()
+                    && cal.sources.len() < Calendar::MAX_SOURCES
+                    && cal.sources.iter().all(|e| e.url != s.url)
+                {
+                    cal.sources.push(s);
+                }
+            }
+            Self::CalendarRemove(i) => {
+                if *i < c.calendar.sources.len() {
+                    c.calendar.sources.remove(*i);
+                }
+            }
+            Self::CalendarRefresh(m) => {
+                if Calendar::REFRESH_CHOICES.contains(m) {
+                    c.calendar.refresh_minutes = *m;
+                }
+            }
+            Self::CalendarAutoOpen(v) => c.calendar.auto_open = *v,
             Self::FocusScope(v) => c.focus.scope = *v,
             Self::FocusAuto(v) => c.focus.auto = *v,
             Self::AllowAdd(exe) => {
@@ -245,6 +273,28 @@ fn move_priority(order: &mut [PriorityItem], item: PriorityItem, up: bool) {
 mod tests {
     use super::*;
     use PriorityItem::*;
+
+    #[test]
+    fn calendar_changes() {
+        let mut c = Config::default();
+        SettingChange::CalendarAdd(" webcal://www.okul.edu.tr/a.ics ".into()).apply(&mut c);
+        SettingChange::CalendarAdd("webcal://www.okul.edu.tr/a.ics".into()).apply(&mut c);
+        SettingChange::CalendarAdd("   ".into()).apply(&mut c);
+        assert_eq!(c.calendar.sources.len(), 1, "yinelenen ve boş eklenmez");
+        assert_eq!(c.calendar.sources[0].name, "okul.edu.tr");
+        for i in 0..9 {
+            SettingChange::CalendarAdd(format!("https://h/{i}")).apply(&mut c);
+        }
+        assert_eq!(c.calendar.sources.len(), Calendar::MAX_SOURCES);
+        SettingChange::CalendarRemove(0).apply(&mut c);
+        SettingChange::CalendarRemove(99).apply(&mut c);
+        assert_eq!(c.calendar.sources.len(), Calendar::MAX_SOURCES - 1);
+        SettingChange::CalendarRefresh(60).apply(&mut c);
+        SettingChange::CalendarRefresh(7).apply(&mut c);
+        assert_eq!(c.calendar.refresh_minutes, 60, "geçersiz aralık yok sayılır");
+        SettingChange::CalendarAutoOpen(false).apply(&mut c);
+        assert!(!c.calendar.auto_open);
+    }
 
     fn applied(change: SettingChange) -> Config {
         let mut c = Config::default();

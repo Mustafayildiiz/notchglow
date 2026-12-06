@@ -24,7 +24,7 @@ use jiff::{SignedDuration, Timestamp, ToSpan};
 
 use ics::{DtValue, RawEvent};
 
-pub use feed::{Feed, Settings, Snapshot};
+pub use feed::{Feed, Settings, Snapshot, SourceInfo};
 pub use module::{CalendarModule, ID, plan};
 
 /// Bir takvimden en çok bu kadar etkinlik okunur (bozuk ya da kötü niyetli dosyaya karşı).

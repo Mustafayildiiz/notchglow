@@ -29,6 +29,7 @@ fn state() -> State {
         ],
         screens: Vec::new(),
         notch_blocked: false,
+        calendar: Vec::new(),
         focus_blocked: false,
     }
 }

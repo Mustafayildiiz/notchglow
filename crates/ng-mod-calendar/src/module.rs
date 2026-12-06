@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use ng_core::{
-    CalendarCommand, CalendarDetail, CalendarEvent, CalendarStatus, Command, Ctx, Detail, Event,
-    Module, ModuleError, ModuleId, PriorityClass, ViewState, logging,
+    CalendarCommand, CalendarDetail, CalendarEvent, CalendarSourceStatus, CalendarStatus, Command,
+    Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass, ViewState, logging,
 };
 use ng_platform::alarm::Alarm;
 
@@ -177,6 +177,8 @@ pub struct CalendarModule {
     snapshot: Snapshot,
     updated: Option<(u8, u8)>,
     shown: bool,
+    /// Etkinliğe 10 ve 1 dk kala notch kısa süre genişlesin (C-05).
+    auto_open: bool,
 }
 
 impl CalendarModule {
@@ -189,7 +191,46 @@ impl CalendarModule {
             snapshot: Snapshot::default(),
             updated: None,
             shown: false,
+            auto_open: true,
         }
+    }
+
+    /// Kaynakları (yeniden) kurar: eski iş parçacığı durur, yenisi ayarla başlar. Kaynak yoksa
+    /// ağ açılmaz; yalnızca "bağlı değil" durumu sunulur.
+    fn restart(&mut self, ctx: &mut Ctx<'_>) -> Result<(), ModuleError> {
+        self.feed = None;
+        self.slot = Arc::new(Mutex::new(Slot::default()));
+        if self.settings.sources.iter().all(|s| s.trim().is_empty()) {
+            if let Some(a) = &self.alarm {
+                a.clear();
+            }
+            let mut p = plan(&[], 0, None, Timestamp::now(), &TimeZone::system());
+            p.detail.status = CalendarStatus::NoSource;
+            let _ = ctx.events.send(Event::CalendarStatus(Vec::new()));
+            let _ = ctx.events.send(Event::Present {
+                module: ID,
+                class: p.class,
+                view: Box::new(ViewState {
+                    icon: ID,
+                    detail: Some(Box::new(Detail::Calendar(p.detail))),
+                    ..ViewState::default()
+                }),
+            });
+            return Ok(());
+        }
+        let events = ctx.events.clone();
+        let slot = Arc::clone(&self.slot);
+        self.feed = Feed::spawn(self.settings.clone(), move |snap| {
+            if let Ok(mut s) = slot.lock() {
+                s.snapshot = Some(snap);
+                s.dirty = true;
+            }
+            let _ = events.send(Event::Alarm { module: ID });
+        });
+        if self.feed.is_none() {
+            return Err(ModuleError::new("feed_failed"));
+        }
+        Ok(())
     }
 
     fn present(&mut self, ctx: &mut Ctx<'_>) {
@@ -231,22 +272,6 @@ impl Module for CalendarModule {
     }
 
     fn start(&mut self, ctx: &mut Ctx<'_>) -> Result<(), ModuleError> {
-        // Kaynak yoksa ağ açılmaz; yalnızca "bağlı değil" durumu sunulur.
-        if self.settings.sources.iter().all(|s| s.trim().is_empty()) {
-            // Sekme yine de açılır ve ne yapılacağını söyler.
-            let mut p = plan(&[], 0, None, Timestamp::now(), &TimeZone::system());
-            p.detail.status = CalendarStatus::NoSource;
-            let _ = ctx.events.send(Event::Present {
-                module: ID,
-                class: p.class,
-                view: Box::new(ViewState {
-                    icon: ID,
-                    detail: Some(Box::new(Detail::Calendar(p.detail))),
-                    ..ViewState::default()
-                }),
-            });
-            return Ok(());
-        }
         let events = ctx.events.clone();
         self.alarm = Some(
             Alarm::new({
@@ -257,18 +282,7 @@ impl Module for CalendarModule {
             })
             .ok_or(ModuleError::new("alarm_failed"))?,
         );
-        let slot = Arc::clone(&self.slot);
-        self.feed = Feed::spawn(self.settings.clone(), move |snap| {
-            if let Ok(mut s) = slot.lock() {
-                s.snapshot = Some(snap);
-                s.dirty = true;
-            }
-            let _ = events.send(Event::Alarm { module: ID });
-        });
-        if self.feed.is_none() {
-            return Err(ModuleError::new("feed_failed"));
-        }
-        Ok(())
+        self.restart(ctx)
     }
 
     fn on_event(&mut self, ev: &Event, ctx: &mut Ctx<'_>) {
@@ -283,9 +297,35 @@ impl Module for CalendarModule {
                         let tz = TimeZone::system();
                         self.updated = Some(hm(&tz, Timestamp::now()));
                     }
+                    let tz = TimeZone::system();
+                    let status = snap
+                        .sources
+                        .iter()
+                        .map(|s| CalendarSourceStatus {
+                            ok: s.ok,
+                            updated: s.updated.map(|t| {
+                                let ts = Timestamp::try_from(t).unwrap_or(Timestamp::UNIX_EPOCH);
+                                hm(&tz, ts)
+                            }),
+                        })
+                        .collect();
+                    let _ = ctx.events.send(Event::CalendarStatus(status));
                     self.snapshot = snap;
                 }
                 self.present(ctx);
+            }
+            Event::CalendarSetup(s) => {
+                self.auto_open = s.auto_open;
+                // Yalnızca adresler ya da aralık değiştiyse yeniden kurulur ve indirilir.
+                if self.settings.sources != s.urls || self.settings.interval != s.refresh {
+                    self.settings.sources.clone_from(&s.urls);
+                    self.settings.interval = s.refresh;
+                    self.snapshot = Snapshot::default();
+                    self.updated = None;
+                    if self.restart(ctx).is_err() {
+                        logging::warn(ID, "feed_failed");
+                    }
+                }
             }
             Event::Command {
                 module,

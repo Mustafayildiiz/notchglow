@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use ng_core::logging;
 use ng_platform::http::{HttpClient, Url};
@@ -57,6 +57,17 @@ pub struct Snapshot {
     pub failed: usize,
     /// En az bir kaynak ağdan güncellendi.
     pub fresh: bool,
+    /// Her kaynağın durumu (ayar sırasıyla).
+    pub sources: Vec<SourceInfo>,
+}
+
+/// Bir kaynağın durumu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceInfo {
+    /// Son yenileme başarılı (adres çözülmüş ve indirilmiş).
+    pub ok: bool,
+    /// Son başarılı indirmenin (ya da önbellek dosyasının) zamanı.
+    pub updated: Option<SystemTime>,
 }
 
 enum Msg {
@@ -106,22 +117,24 @@ fn run(rx: &mpsc::Receiver<Msg>, s: &Settings, on_update: &dyn Fn(Snapshot)) {
     let mut calendars: Vec<Option<Calendar>> = vec![None; urls.len()];
     // Son turda indirilemeyen ya da çözülemeyen kaynaklar.
     let mut bad: Vec<bool> = urls.iter().map(Option::is_none).collect();
+    let mut updated: Vec<Option<SystemTime>> = vec![None; urls.len()];
     // Açılışta önbellek: ağ beklemeden etkinlikler görünsün.
     let mut any_cached = false;
     for (i, u) in urls.iter().enumerate() {
         if let (Some(u), Some(c)) = (u, &cache)
-            && let Some((text, _)) = c.get(source::key(u))
+            && let Some((text, at)) = c.get(source::key(u))
         {
             calendars[i] = Some(Calendar::parse(&text));
+            updated[i] = Some(at);
             any_cached = true;
         }
     }
     if any_cached {
-        on_update(snapshot(&calendars, &bad, false));
+        on_update(snapshot(&calendars, &bad, &updated, false));
     }
     if urls.iter().all(Option::is_none) {
         // Hiç geçerli adres yok: bir kez bildir, sonra yalnızca durdurulmayı bekle.
-        on_update(snapshot(&calendars, &bad, false));
+        on_update(snapshot(&calendars, &bad, &updated, false));
         while let Ok(m) = rx.recv() {
             if matches!(m, Msg::Stop) {
                 return;
@@ -161,6 +174,7 @@ fn run(rx: &mpsc::Receiver<Msg>, s: &Settings, on_update: &dyn Fn(Snapshot)) {
                     }
                     calendars[i] = Some(Calendar::parse(&text));
                     bad[i] = false;
+                    updated[i] = Some(SystemTime::now());
                     fresh = true;
                 }
                 Err(e) => {
@@ -169,7 +183,7 @@ fn run(rx: &mpsc::Receiver<Msg>, s: &Settings, on_update: &dyn Fn(Snapshot)) {
                 }
             }
         }
-        on_update(snapshot(&calendars, &bad, fresh));
+        on_update(snapshot(&calendars, &bad, &updated, fresh));
         next = Instant::now()
             + if bad.iter().any(|b| *b) {
                 s.retry
@@ -179,10 +193,23 @@ fn run(rx: &mpsc::Receiver<Msg>, s: &Settings, on_update: &dyn Fn(Snapshot)) {
     }
 }
 
-fn snapshot(cals: &[Option<Calendar>], bad: &[bool], fresh: bool) -> Snapshot {
+fn snapshot(
+    cals: &[Option<Calendar>],
+    bad: &[bool],
+    updated: &[Option<SystemTime>],
+    fresh: bool,
+) -> Snapshot {
     Snapshot {
         calendars: cals.iter().flatten().cloned().collect(),
         failed: bad.iter().filter(|b| **b).count(),
         fresh,
+        sources: bad
+            .iter()
+            .zip(updated)
+            .map(|(b, u)| SourceInfo {
+                ok: !*b,
+                updated: *u,
+            })
+            .collect(),
     }
 }

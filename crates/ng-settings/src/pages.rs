@@ -147,6 +147,8 @@ pub struct State {
     /// Kısayol kaydı başka uygulamada ya da sistemde (S-08).
     pub notch_blocked: bool,
     pub focus_blocked: bool,
+    /// Takvim bağlantılarının durumu (ayar sırasıyla; boşsa henüz bilinmiyor).
+    pub calendar: Vec<ng_core::CalendarSourceStatus>,
 }
 
 /// Pencerenin kendi durumu.

@@ -298,7 +298,10 @@ fn main() {
         )));
     // Takvim (C-01..C-05, ADR 0029): adres yoksa modül hiçbir şey yapmaz.
     {
-        let mut s = ng_mod_calendar::Settings::product(cfg.calendar.sources.clone());
+        let mut s = ng_mod_calendar::Settings::product(
+            cfg.calendar.sources.iter().map(|c| c.url.clone()).collect(),
+        );
+        s.interval = std::time::Duration::from_secs(u64::from(cfg.calendar.refresh_minutes) * 60);
         // Yalnızca geliştirme sürümü: yerel düz `http://` sunucudan takvim okunabilir.
         s.allow_http = cfg!(feature = "dev");
         host.borrow_mut()
@@ -471,6 +474,7 @@ fn main() {
                 }
                 Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win)),
+                Event::CalendarStatus(st) => settings.on_calendar(st, &shown(&cfg, win)),
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
                     next = Some(apply_setting(cfg_file.as_mut(), &base, change));
@@ -510,6 +514,17 @@ fn main() {
                     module: ng_mod_update::ID,
                     command: Command::Update(UpdateCommand::SetBeta(cfg.update.beta)),
                 });
+            }
+            if old.calendar != cfg.calendar {
+                loop_host
+                    .borrow_mut()
+                    .dispatch(&Event::CalendarSetup(Box::new(ng_core::CalendarSetup {
+                        urls: cfg.calendar.sources.iter().map(|c| c.url.clone()).collect(),
+                        refresh: std::time::Duration::from_secs(
+                            u64::from(cfg.calendar.refresh_minutes) * 60,
+                        ),
+                        auto_open: cfg.calendar.auto_open,
+                    })));
             }
             if old.pomodoro.sound != cfg.pomodoro.sound {
                 loop_host.borrow_mut().dispatch(&Event::Command {

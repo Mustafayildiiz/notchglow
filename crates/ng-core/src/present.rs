@@ -387,6 +387,25 @@ pub enum Command {
     Calendar(CalendarCommand),
 }
 
+/// Takvim modülünün çalışma ayarı (ayarlar değişince yeniden gönderilir).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarSetup {
+    /// Bağlantı adresleri (gizli; log'a yazılmaz).
+    pub urls: Vec<String>,
+    pub refresh: Duration,
+    /// Etkinliğe 10 ve 1 dakika kala notch kısa süre genişlesin (C-05).
+    pub auto_open: bool,
+}
+
+/// Bir takvim bağlantısının durumu (ayarlar sayfası, C-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalendarSourceStatus {
+    /// Son yenileme başarılı.
+    pub ok: bool,
+    /// Son başarılı yenilemenin (ya da önbelleğin) saati (saat, dakika).
+    pub updated: Option<(u8, u8)>,
+}
+
 /// Notch'tan takvim modülüne komutlar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalendarCommand {
