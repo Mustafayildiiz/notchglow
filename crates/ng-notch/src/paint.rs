@@ -18,7 +18,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{firefly, focus, pomodoro, update};
+use crate::{calendar, firefly, focus, pomodoro, update};
 
 /// Güncelleme satırı ve bildirimi (S-09).
 #[derive(Debug, Clone, Default)]
@@ -75,6 +75,8 @@ pub struct Texts {
     pub update: UpdateTexts,
     /// Pomodoro metinleri (P-01..P-04).
     pub pomodoro: pomodoro::Texts,
+    /// Takvim metinleri (C-02).
+    pub calendar: calendar::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
@@ -136,6 +138,7 @@ impl Texts {
                 notice_button: i.t("update-notice-button"),
             },
             pomodoro: pomodoro::Texts::from_i18n(i),
+            calendar: calendar::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             themes: [
                 "theme-liquid-glass",
@@ -319,6 +322,14 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 
 /// İçeriği çizer (gövde dolgusundan sonra).
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    if let Some((v, d)) = c.content.and_then(|v| v.calendar().map(|d| (v, d))) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        calendar::content(p, c, v, d);
+        focus_ring(p, c);
+        return;
+    }
     if let Some((v, d)) = c.content.and_then(|v| v.pomodoro().map(|d| (v, d))) {
         if c.phase == Phase::Open {
             tabs(p, c);
@@ -520,10 +531,7 @@ fn tabs(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Icon::Agent,
         Icon::Zil,
     ];
-    let shown = match c.content.and_then(ViewState::pomodoro) {
-        Some(_) => panel::TAB_POMODORO,
-        None => panel::TAB_MEDIA,
-    };
+    let shown = panel::tab_of(c.content);
     // Tasarım v2: seçili sekmenin arkasında hap yok; seçili ikon birincil renkte.
     for (i, icon) in ICONS.iter().enumerate() {
         let color = if i == shown {

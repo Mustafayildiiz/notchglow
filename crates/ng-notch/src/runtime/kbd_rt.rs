@@ -11,17 +11,14 @@ use ng_core::logging;
 use ng_platform::shell;
 use ng_platform::window::MenuKey;
 
-use super::{Notch, POMODORO};
+use super::Notch;
 use crate::panel::{self, Hit};
 use crate::state::{Input, Phase};
 use crate::{paint, pomodoro};
 
 /// Açık panelde gezinme sırası; her öğe `Hit` olarak panelin fare yolundaki karşılığıdır.
-pub(crate) fn order(pomodoro_tab: bool, body: &[Hit]) -> Vec<Hit> {
-    let mut o = vec![Hit::Tab(panel::TAB_MEDIA)];
-    if pomodoro_tab {
-        o.push(Hit::Tab(panel::TAB_POMODORO));
-    }
+pub(crate) fn order(tabs: &[usize], body: &[Hit]) -> Vec<Hit> {
+    let mut o: Vec<Hit> = tabs.iter().map(|&t| Hit::Tab(t)).collect();
     o.extend_from_slice(body);
     o
 }
@@ -70,7 +67,7 @@ pub(crate) fn step(cur: Option<usize>, n: usize, forward: bool) -> usize {
 impl Notch {
     /// Panelin şu anki gezinme sırası.
     fn kbd_order(&self, i: usize) -> Vec<Hit> {
-        let tab = self.selector.get(POMODORO).is_some();
+        let tab = self.tab_pages();
         let content = self.content_for(i);
         if let Some(d) = content.as_ref().and_then(|c| c.pomodoro()) {
             let mut body = Vec::new();
@@ -85,10 +82,10 @@ impl Notch {
                         .map(|p| Hit::Pomodoro(p.button)),
                 );
             }
-            return order(tab, &body);
+            return order(&tab, &body);
         }
         let Some(m) = content.as_ref().and_then(|c| c.media()) else {
-            return order(tab, &[]);
+            return order(&tab, &[]);
         };
         let mut body = Vec::new();
         let layout = self.layout_of(content.as_ref());
@@ -117,7 +114,7 @@ impl Notch {
             }
         }
         body.push(Hit::Volume);
-        order(tab, &body)
+        order(&tab, &body)
     }
 
     /// Panel kısayolla açıldı: klavye notch'a alınır, önceki pencere saklanır.
@@ -224,10 +221,10 @@ mod tests {
 
     #[test]
     fn order_starts_with_the_tabs() {
-        assert_eq!(order(false, &[Hit::Volume]), [Hit::Tab(0), Hit::Volume]);
+        assert_eq!(order(&[0], &[Hit::Volume]), [Hit::Tab(0), Hit::Volume]);
         assert_eq!(
-            order(true, &[Hit::Prev]),
-            [Hit::Tab(0), Hit::Tab(1), Hit::Prev]
+            order(&[0, 1, 2], &[Hit::Prev]),
+            [Hit::Tab(0), Hit::Tab(1), Hit::Tab(2), Hit::Prev]
         );
     }
 

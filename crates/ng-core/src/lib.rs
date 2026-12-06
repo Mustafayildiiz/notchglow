@@ -29,8 +29,9 @@ pub mod timer;
 pub use event::{Event, EventBus, EventSender, Waker};
 pub use module::{Ctx, Module, ModuleError, ModuleHost, ModuleId, ModuleState};
 pub use present::{
-    Command, Detail, ImageHandle, LyricLine, LyricsCommand, LyricsState, MediaCommand, MediaDetail,
-    PlayStatus, PomodoroCommand, PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass,
-    PriorityItem, Progress, SessionItem, TrackKey, UpdateCommand, UpdateStatus, ViewState, Volume,
+    CalendarCommand, CalendarDetail, CalendarEvent, CalendarStatus, Command, Detail, ImageHandle,
+    LyricLine, LyricsCommand, LyricsState, MediaCommand, MediaDetail, PlayStatus, PomodoroCommand,
+    PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass, PriorityItem, Progress,
+    SessionItem, TrackKey, UpdateCommand, UpdateStatus, ViewState, Volume,
 };
 pub use setting::{SettingChange, Trigger};

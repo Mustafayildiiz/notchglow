@@ -301,6 +301,7 @@ name = "notchglow"
 version = "0.2.0-beta.1"
 dependencies = [
  "ng-core",
+ "ng-mod-calendar",
  "ng-mod-lyrics",
  "ng-mod-media",
  "ng-mod-pomodoro",

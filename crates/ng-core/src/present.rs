@@ -10,7 +10,7 @@
 //! yalnızca `&'static str` alır.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -148,10 +148,19 @@ impl ViewState {
         }
     }
 
-    /// Yalnızca kendi sekmesinde gösterilen içerik (süre ayarı): kapalı notch'ta yer
-    /// tutmaz, öncelik seçici onu atlar.
+    /// Takvim ayrıntısı varsa.
+    pub fn calendar(&self) -> Option<&CalendarDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Calendar(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Yalnızca kendi sekmesinde gösterilen içerik (süre ayarı, yaklaşmayan etkinlikler):
+    /// kapalı notch'ta yer tutmaz, öncelik seçici onu atlar.
     pub fn idle(&self) -> bool {
         matches!(self.pomodoro(), Some(PomodoroDetail::Setup { .. }))
+            || self.calendar().is_some_and(|c| !c.pill)
     }
 }
 
@@ -161,6 +170,55 @@ impl ViewState {
 pub enum Detail {
     Media(MediaDetail),
     Pomodoro(PomodoroDetail),
+    Calendar(CalendarDetail),
+}
+
+/// Takvim panelinin verisi (C-02, ADR 0029). Saatler yerel saattir; metinleri notch dile göre
+/// kurar. Başlıklar ve yerler veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalendarDetail {
+    /// Bugün: haftanın günü (0 = pazartesi), ay günü, ay (1..=12).
+    pub today: (u8, u8, u8),
+    /// Verinin son güncellenme saati (saat, dakika); önbellekten geldiyse eski bir saat.
+    pub updated: Option<(u8, u8)>,
+    /// Sıradaki etkinlik (kahraman kart). Süren etkinlik de buradadır.
+    pub next: Option<CalendarEvent>,
+    /// Sıradakinden sonraki etkinlikler (en çok 3).
+    pub items: Vec<CalendarEvent>,
+    pub status: CalendarStatus,
+    /// Kapalı notch'ta hap olarak gösterilsin mi (etkinliğe 60 dakikadan az kala).
+    pub pill: bool,
+}
+
+/// Takvimdeki bir etkinliğin gösterim verisi.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalendarEvent {
+    pub title: String,
+    pub place: String,
+    /// İlk kategori (ör. DERS); yoksa boş.
+    pub tag: String,
+    pub start: SystemTime,
+    pub end: SystemTime,
+    /// Bugünden kaç gün sonra başlıyor (0 = bugün).
+    pub day_offset: u8,
+    pub start_hm: (u8, u8),
+    pub end_hm: (u8, u8),
+    pub all_day: bool,
+}
+
+/// Takvim verisinin durumu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarStatus {
+    /// Gösterilecek etkinlik var.
+    Ready,
+    /// Kaynak okundu, yakında etkinlik yok.
+    Empty,
+    /// Hiç veri alınamadı (ağ yok ve önbellek yok).
+    Offline,
+    /// Takvim adresi tanımlı değil.
+    NoSource,
+    /// Veri var ama son yenileme başarısız (eski veri gösteriliyor).
+    Stale,
 }
 
 /// Pomodoro evresi (P-01..P-03).
@@ -325,6 +383,15 @@ pub enum Command {
     Update(UpdateCommand),
     /// Pomodoro modülüne (P-01..P-04).
     Pomodoro(PomodoroCommand),
+    /// Takvim modülüne (C-03).
+    Calendar(CalendarCommand),
+}
+
+/// Notch'tan takvim modülüne komutlar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarCommand {
+    /// Şimdi yenile.
+    Refresh,
 }
 
 /// Söz komutları (M-06, ADR 0013).

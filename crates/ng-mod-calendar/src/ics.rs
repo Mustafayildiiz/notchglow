@@ -206,6 +206,8 @@ pub(crate) struct RawEvent {
     pub uid: String,
     pub summary: String,
     pub location: String,
+    /// İlk kategori (`CATEGORIES`); yoksa boş.
+    pub category: String,
     pub start: Option<DtValue>,
     pub end: Option<DtValue>,
     pub duration: Option<i64>,
@@ -245,6 +247,11 @@ pub(crate) fn parse_events(text: &str) -> Vec<RawEvent> {
                     "UID" => e.uid = line.value.clone(),
                     "SUMMARY" => e.summary = unescape(&line.value),
                     "LOCATION" => e.location = unescape(&line.value),
+                    "CATEGORIES" => {
+                        e.category = unescape(line.value.split(',').next().unwrap_or_default())
+                            .trim()
+                            .to_owned();
+                    }
                     "DTSTART" => e.start = parse_dt(&line),
                     "DTEND" => e.end = parse_dt(&line),
                     "DURATION" => e.duration = parse_duration(&line.value),

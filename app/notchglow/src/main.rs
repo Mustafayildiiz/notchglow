@@ -296,6 +296,14 @@ fn main() {
                 sound: cfg.pomodoro.sound,
             },
         )));
+    // Takvim (C-01..C-05, ADR 0029): adres yoksa modül hiçbir şey yapmaz.
+    {
+        let mut s = ng_mod_calendar::Settings::product(cfg.calendar.sources.clone());
+        // Yalnızca geliştirme sürümü: yerel düz `http://` sunucudan takvim okunabilir.
+        s.allow_http = cfg!(feature = "dev");
+        host.borrow_mut()
+            .register(Box::new(ng_mod_calendar::CalendarModule::new(s)));
+    }
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;

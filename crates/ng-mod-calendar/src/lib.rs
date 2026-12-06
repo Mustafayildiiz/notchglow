@@ -11,6 +11,7 @@
 
 mod feed;
 mod ics;
+mod module;
 mod rrule;
 mod source;
 mod zone;
@@ -24,6 +25,7 @@ use jiff::{SignedDuration, Timestamp, ToSpan};
 use ics::{DtValue, RawEvent};
 
 pub use feed::{Feed, Settings, Snapshot};
+pub use module::{CalendarModule, ID, plan};
 
 /// Bir takvimden en çok bu kadar etkinlik okunur (bozuk ya da kötü niyetli dosyaya karşı).
 const MAX_EVENTS: usize = 20_000;
@@ -36,6 +38,8 @@ pub struct Occurrence {
     pub uid: String,
     pub summary: String,
     pub location: String,
+    /// İlk kategori (ör. DERS); yoksa boş.
+    pub category: String,
     pub start: Timestamp,
     /// Bitiş (dışarıda). Süresiz etkinlikte başlangıca eşit.
     pub end: Timestamp,
@@ -208,6 +212,7 @@ fn place(
         uid: e.uid.clone(),
         summary: e.summary.clone(),
         location: e.location.clone(),
+        category: e.category.clone(),
         start,
         end,
         all_day,

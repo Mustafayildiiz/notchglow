@@ -313,3 +313,109 @@ fn unsupported_rule_still_shows_the_first_occurrence() {
     );
     assert_eq!(o.len(), 1);
 }
+
+mod plan_tests {
+    use super::*;
+    use crate::plan;
+    use ng_core::{CalendarStatus, PriorityClass};
+
+    fn cal_one(start: &str, end: &str) -> Calendar {
+        cal(&format!(
+            "BEGIN:VEVENT\nUID:a\nSUMMARY:Yazılım Mühendisliği\nLOCATION:B-204\nCATEGORIES:Ders\nDTSTART:{start}\nDTEND:{end}\nEND:VEVENT\n"
+        ))
+    }
+
+    #[test]
+    fn pill_window_and_priority_follow_distance() {
+        let c = cal_one("20261127T170000Z", "20261127T183000Z");
+        let tz = ist();
+        let at = |s: &str| plan(std::slice::from_ref(&c), 0, None, ts(s), &tz);
+        let far = at("2026-11-27T14:00:00Z");
+        assert!(!far.detail.pill, "3 saat kala hap yok");
+        assert_eq!(far.class, PriorityClass::Info);
+        assert_eq!(far.detail.status, CalendarStatus::Ready);
+        let near = at("2026-11-27T16:10:00Z");
+        assert!(near.detail.pill, "50 dk kala hap");
+        assert_eq!(near.class, PriorityClass::Info);
+        let soon = at("2026-11-27T16:56:00Z");
+        assert!(soon.detail.pill);
+        assert_eq!(soon.class, PriorityClass::CriticalTime, "5 dk altı kritik");
+        let running = at("2026-11-27T17:10:00Z");
+        assert!(!running.detail.pill, "başlayınca hap kapanır");
+        assert_eq!(running.detail.next.as_ref().unwrap().tag, "DERS");
+    }
+
+    #[test]
+    fn wake_is_the_next_boundary() {
+        let c = cal_one("20261127T170000Z", "20261127T183000Z");
+        let tz = ist();
+        let p = plan(
+            std::slice::from_ref(&c),
+            0,
+            None,
+            ts("2026-11-27T14:00:00Z"),
+            &tz,
+        );
+        assert_eq!(p.wake, Some(ts("2026-11-27T16:00:00Z")), "60 dk öncesi");
+        let p = plan(
+            std::slice::from_ref(&c),
+            0,
+            None,
+            ts("2026-11-27T16:30:00Z"),
+            &tz,
+        );
+        assert_eq!(p.wake, Some(ts("2026-11-27T16:55:00Z")), "5 dk öncesi");
+        let p = plan(
+            std::slice::from_ref(&c),
+            0,
+            None,
+            ts("2026-11-27T17:30:00Z"),
+            &tz,
+        );
+        assert_eq!(p.wake, Some(ts("2026-11-27T18:30:00Z")), "bitiş");
+    }
+
+    #[test]
+    fn local_times_days_and_following_items() {
+        let c = cal(
+            "BEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART:20261127T170000Z\nDTEND:20261127T190000Z\nEND:VEVENT\n\
+             BEGIN:VEVENT\nUID:b\nSUMMARY:B\nDTSTART:20261128T063000Z\nDTEND:20261128T070000Z\nEND:VEVENT\n",
+        );
+        let p = plan(&[c], 0, None, ts("2026-11-27T10:00:00Z"), &ist());
+        assert_eq!(p.detail.today, (4, 27, 11), "cuma 27 Kasım");
+        let n = p.detail.next.unwrap();
+        assert_eq!((n.start_hm, n.end_hm, n.day_offset), ((20, 0), (22, 0), 0));
+        assert_eq!(p.detail.items.len(), 1);
+        let b = &p.detail.items[0];
+        assert_eq!((b.start_hm, b.day_offset), ((9, 30), 1), "yarın 09:30");
+    }
+
+    #[test]
+    fn empty_offline_and_stale_states() {
+        let tz = ist();
+        let now = ts("2026-11-27T10:00:00Z");
+        assert_eq!(
+            plan(&[], 1, None, now, &tz).detail.status,
+            CalendarStatus::Offline
+        );
+        let empty = cal("");
+        assert_eq!(
+            plan(&[empty], 0, None, now, &tz).detail.status,
+            CalendarStatus::Empty
+        );
+        let c = cal_one("20261127T170000Z", "20261127T183000Z");
+        assert_eq!(
+            plan(&[c], 1, None, now, &tz).detail.status,
+            CalendarStatus::Stale
+        );
+    }
+
+    #[test]
+    fn all_day_events_are_not_next() {
+        let c = cal(
+            "BEGIN:VEVENT\nUID:h\nSUMMARY:Tatil\nDTSTART;VALUE=DATE:20261127\nDTEND;VALUE=DATE:20261128\nEND:VEVENT\n",
+        );
+        let p = plan(&[c], 0, None, ts("2026-11-27T10:00:00Z"), &ist());
+        assert!(p.detail.next.is_none());
+    }
+}

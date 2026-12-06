@@ -74,6 +74,7 @@ const LYRIC_SLACK: Duration = Duration::from_millis(15);
 /// Şarkıyı sunan ve sözleri veren modüller (ADR 0008 eki 2).
 const MEDIA: ModuleId = "media";
 const LYRICS: ModuleId = "lyrics";
+use crate::calendar::{self, ID as CALENDAR};
 use crate::pomodoro::{self, ID as POMODORO};
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
@@ -680,10 +681,12 @@ impl Notch {
         let h = match (
             self.layout_of(c.as_ref()),
             c.as_ref().and_then(|v| v.pomodoro()),
+            c.as_ref().and_then(|v| v.calendar()),
         ) {
-            (Some(l), _) => l.height(),
-            (None, Some(d)) => pomodoro::open_height(d),
-            (None, None) => panel::open_height(media, rows),
+            (Some(l), _, _) => l.height(),
+            (None, Some(d), _) => pomodoro::open_height(d),
+            (None, None, Some(d)) => calendar::open_height(d),
+            (None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
         self.views[i].layout.set_open_height(h);
@@ -920,11 +923,21 @@ impl Notch {
         let c = self.content_for(i);
         let phase = v.machine.phase();
         let pomodoro = c.as_ref().is_some_and(|c| c.pomodoro().is_some());
+        let calendar = c.as_ref().and_then(|c| c.calendar());
         let pill = matches!(phase, Phase::Closed | Phase::Hover);
         let settled = v.shown && !v.animating;
         let progress = c.as_ref().and_then(|c| c.progress);
         let wait = if !settled {
             None
+        } else if let Some(d) = calendar {
+            // Geri sayım: gösterilen değer değişeceği ana tek atımlık (NF-04).
+            (phase == Phase::Open || pill && !v.hiding)
+                .then(|| {
+                    d.next
+                        .as_ref()
+                        .and_then(|e| calendar::tick_wait(e, std::time::SystemTime::now()))
+                })
+                .flatten()
         } else if pomodoro {
             // Kalan süre: gösterilen saniye değişeceği ana tek atımlık (NF-04).
             (phase == Phase::Open || pill && !v.hiding)
@@ -943,7 +956,7 @@ impl Notch {
             None => self.timers.stop(ViewTimer::Clock.id(i)),
         }
         // Kapalı/hover hapta saat: yalnızca görünürken, dakika başında (polling yok).
-        if settled && pill && !v.hiding && !pomodoro {
+        if settled && pill && !v.hiding && !pomodoro && calendar.is_none() {
             let wait = ng_platform::clock::now().until_next_minute() + MINUTE_SLACK;
             self.timers.start(ViewTimer::Minute.id(i), wait);
         } else {
@@ -1132,20 +1145,9 @@ impl Notch {
         }
         let forward = self.page_acc < 0;
         self.page_acc = 0;
-        let pages = [
-            Some(panel::TAB_MEDIA),
-            self.selector
-                .get(POMODORO)
-                .is_some()
-                .then_some(panel::TAB_POMODORO),
-        ];
-        let pages: Vec<usize> = pages.into_iter().flatten().collect();
+        let pages = self.tab_pages();
         let content = self.content_for(i);
-        let shown = if content.as_ref().and_then(|c| c.pomodoro()).is_some() {
-            panel::TAB_POMODORO
-        } else {
-            panel::TAB_MEDIA
-        };
+        let shown = panel::tab_of(content.as_ref());
         let Some(at) = pages.iter().position(|&t| t == shown) else {
             return;
         };
@@ -1229,6 +1231,15 @@ impl Notch {
         if let Some(d) = c.as_ref().and_then(|c| c.pomodoro()) {
             return Some(self.pomodoro_hit(d, dx, dy));
         }
+        if c.as_ref().and_then(|c| c.calendar()).is_some() {
+            // Takvim panelinde yalnızca sekmeler tıklanır.
+            let h = panel::hit_test(dx, dy, false, None);
+            return Some(if matches!(h, Hit::Tab(_)) {
+                h
+            } else {
+                Hit::None
+            });
+        }
         if let Some(pane) = self.pane(c.as_ref()) {
             let unsynced = pane.unsynced(c.as_ref().and_then(|c| c.progress), Instant::now());
             return Some(panel::hit_test_lyrics(dx, dy, pane.layout, unsynced));
@@ -1265,18 +1276,33 @@ impl Notch {
         });
     }
 
+    /// Açık panelde gösterilebilen sekmeler (Medya her zaman; Pomodoro ve Takvim modülü
+    /// sunum yaptıysa).
+    pub(super) fn tab_pages(&self) -> Vec<usize> {
+        let mut pages = vec![panel::TAB_MEDIA];
+        if self.selector.get(POMODORO).is_some() {
+            pages.push(panel::TAB_POMODORO);
+        }
+        if self.selector.get(CALENDAR).is_some() {
+            pages.push(panel::TAB_CALENDAR);
+        }
+        pages
+    }
+
     /// Açık panelde sekmeye tıklama: gösterilecek modülü değiştirir. Modülü olmayan sekme
     /// bir şey yapmaz.
     fn select_tab(&mut self, i: usize, tab: usize) {
         let target = match tab {
             panel::TAB_MEDIA => MEDIA,
             panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
+            panel::TAB_CALENDAR if self.selector.get(CALENDAR).is_some() => CALENDAR,
             _ => return,
         };
         let content = self.content_for(i);
-        let shown = match content.as_ref().and_then(|c| c.pomodoro()) {
-            Some(_) => POMODORO,
-            None => MEDIA,
+        let shown = match panel::tab_of(content.as_ref()) {
+            panel::TAB_POMODORO => POMODORO,
+            panel::TAB_CALENDAR => CALENDAR,
+            _ => MEDIA,
         };
         if target == shown {
             // Söz görünümünde medya sekmesi medya görünümüne döner.
