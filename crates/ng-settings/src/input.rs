@@ -8,8 +8,8 @@ use ng_platform::appwin::AppKey;
 
 use crate::pages::{MOVE_DOWN, MOVE_UP, SHAPE, State, THEME, Ui, candidates, picker_rows};
 use crate::scene::{
-    Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, Kind, Modal, SLIDER_STEP, Scene,
-    Slider, Tab, Widget,
+    Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, KeyNote, Kind, Modal, SLIDER_STEP,
+    Scene, Slider, Tab, Widget,
 };
 
 /// Tekerleğin bir çentiğinde ve ok tuşunda kaydırma (DIP).
@@ -100,6 +100,15 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
                 ui.focus = Some(ID_POPUP);
                 ui.opener = Some(combo);
             }
+            Vec::new()
+        }
+        Act::Capture(slot) => {
+            ui.capture = Some(slot);
+            ui.note = None;
+            Vec::new()
+        }
+        Act::CancelCapture => {
+            cancel_capture(ui);
             Vec::new()
         }
         Act::OpenFolder => vec![Effect::OpenFolder],
@@ -193,7 +202,54 @@ pub fn set_slider(ui: &mut Ui, scene: &Scene, id: u32, v: i32) -> Vec<Effect> {
     vec![Effect::Change(s.change(v))]
 }
 
+/// Tuş beklemeyi bırakır (S-08).
+pub fn cancel_capture(ui: &mut Ui) {
+    ui.capture = None;
+    ui.note = None;
+}
+
+/// Yakalama açıkken basılan birleşim: Esc vazgeçer, Delete kısayolu kapatır, geçerli
+/// birleşim yazılır. Öbür işlevin kısayoluyla aynıysa yazılmaz, uyarı gösterilir.
+pub fn chord(ui: &mut Ui, state: &State, mods: [bool; 4], vk: u32) -> Vec<Effect> {
+    use ng_core::hotkey::{self, HotkeySlot as Slot};
+    let Some(slot) = ui.capture else {
+        return Vec::new();
+    };
+    let [win, ctrl, alt, shift] = mods;
+    let bare = !(win || ctrl || alt || shift);
+    if bare && vk == 0x1B {
+        cancel_capture(ui);
+        return Vec::new();
+    }
+    if bare && vk == 0x2E {
+        cancel_capture(ui);
+        return vec![Effect::Change(match slot {
+            Slot::Notch => SettingChange::NotchHotkey(None),
+            Slot::Focus => SettingChange::FocusHotkey(String::new()),
+        })];
+    }
+    let Some(spec) = ng_platform::hotkey::spec_from(win, ctrl, alt, shift, vk) else {
+        ui.note = Some(KeyNote::Invalid);
+        return Vec::new();
+    };
+    let c = &state.config;
+    let other = match slot.other() {
+        Slot::Notch => c.notch.triggers.hotkey.then_some(&c.notch.hotkey),
+        Slot::Focus => Some(&c.focus.hotkey),
+    };
+    if other.is_some_and(|o| hotkey::same(o, &spec)) {
+        ui.note = Some(KeyNote::Taken);
+        return Vec::new();
+    }
+    cancel_capture(ui);
+    vec![Effect::Change(match slot {
+        Slot::Notch => SettingChange::NotchHotkey(Some(spec)),
+        Slot::Focus => SettingChange::FocusHotkey(spec),
+    })]
+}
+
 pub fn show(ui: &mut Ui, tab: Tab) {
+    cancel_capture(ui);
     if ui.tab != tab {
         ui.tab = tab;
         ui.scroll = 0.0;

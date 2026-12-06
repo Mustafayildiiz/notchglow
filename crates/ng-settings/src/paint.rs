@@ -44,6 +44,7 @@ struct Palette {
     disabled: Color,
     accent: Color,
     on_accent: Color,
+    danger: Color,
 }
 
 impl Palette {
@@ -72,6 +73,7 @@ impl Palette {
             disabled: tokens::color::TEXT_DISABLED.at(look),
             accent: look.accent(),
             on_accent: look.on_accent(),
+            danger: tokens::color::DANGER.at(look),
         }
     }
 
@@ -114,6 +116,7 @@ fn font(c: &Palette, f: Font) -> (f32, u16, Color) {
         Font::Body => (13.0, 400, c.text),
         Font::Window => (12.0, 400, c.text),
         Font::Caption => (12.0, 400, c.secondary),
+        Font::Warning => (12.0, 400, c.danger),
     }
 }
 

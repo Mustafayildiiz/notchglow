@@ -5,6 +5,7 @@
 //! Koordinatlar pencereye göre DIP'tir; kaydırma uygulanmıştır.
 
 use ng_core::config::{ShapeChoice, ThemeChoice};
+use ng_core::hotkey::HotkeySlot;
 use ng_core::{SettingChange, UpdateCommand};
 use ng_render::{Icon, RectDip};
 
@@ -28,6 +29,8 @@ pub const ID_THUMB: u32 = 3000;
 pub const ID_SWATCH: u32 = 1200;
 pub const ID_MYTHEME: u32 = 1300;
 pub const ID_MYTHEME_DEL: u32 = 1320;
+/// Kısayollar sayfası: iki yuvanın düğmesi, sonra "Sıfırla".
+pub const ID_KEYS: u32 = 1400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -39,11 +42,12 @@ pub enum Tab {
     Media,
     Focus,
     Privacy,
+    Shortcuts,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
@@ -51,6 +55,7 @@ impl Tab {
         Tab::Media,
         Tab::Focus,
         Tab::Privacy,
+        Tab::Shortcuts,
         Tab::About,
     ];
 
@@ -64,6 +69,7 @@ impl Tab {
             Tab::Media => ("settings-tab-media", Icon::Muzik),
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
             Tab::Privacy => ("settings-tab-privacy", Icon::Kalkan),
+            Tab::Shortcuts => ("settings-tab-shortcuts", Icon::Klavye),
             Tab::About => ("settings-tab-about", Icon::Bilgi),
         }
     }
@@ -107,6 +113,18 @@ pub enum Act {
     PickColor,
     ImportTheme,
     ExportTheme,
+    /// Kısayol yakalamayı başlat (S-08).
+    Capture(HotkeySlot),
+    CancelCapture,
+}
+
+/// Yakalamada kullanıcıya gösterilen uyarı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyNote {
+    /// Değiştirici ya da desteklenen tuş yok.
+    Invalid,
+    /// Aynı birleşim öbür işlevde.
+    Taken,
 }
 
 /// Özelleştirme sayfasının kaydırıcıları.
@@ -167,6 +185,8 @@ pub enum Font {
     Window,
     /// 12, ikincil renk.
     Caption,
+    /// 12, uyarı rengi (çakışma).
+    Warning,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -15,6 +15,7 @@
 
 pub mod config;
 pub mod event;
+pub mod hotkey;
 pub mod i18n;
 pub mod logging;
 pub mod module;

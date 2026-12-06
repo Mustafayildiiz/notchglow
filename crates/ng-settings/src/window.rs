@@ -44,6 +44,8 @@ pub enum Request {
     PickColor,
     ImportTheme,
     ExportTheme,
+    /// Kısayol yakalama başladı ya da bitti (S-08).
+    KeyCapture(bool),
 }
 
 pub struct SettingsWindow {
@@ -61,6 +63,8 @@ pub struct SettingsWindow {
     /// Pencere boyutu (DIP).
     size: (f32, f32),
     drag: Option<Drag>,
+    /// Yakalama durumu son bildirilen değer.
+    capturing: bool,
     sent: Tree,
     /// Başlık alanı sınırı için çizim ölçeği ve genişlik (piksel); pencere yordamı okur.
     caption: Rc<std::cell::Cell<(f32, i32)>>,
@@ -149,6 +153,7 @@ impl SettingsWindow {
             scale,
             size,
             drag: None,
+            capturing: false,
             sent: Tree::default(),
             caption,
         };
@@ -352,6 +357,12 @@ impl SettingsWindow {
         for e in effects {
             out.extend(self.perform(e));
         }
+        let capture = self.ui.capture.is_some();
+        if capture != self.capturing {
+            self.capturing = capture;
+            self.win.set_key_capture(capture);
+            out.push(Request::KeyCapture(capture));
+        }
         self.redraw();
         out
     }
@@ -413,7 +424,17 @@ impl SettingsWindow {
                 input::wheel(&mut self.ui, &self.scene, &self.state, delta);
             }
             AppMsg::Key(k) => return self.key(k),
+            AppMsg::Chord {
+                win,
+                ctrl,
+                alt,
+                shift,
+                vk,
+            } => {
+                return input::chord(&mut self.ui, &self.state, [win, ctrl, alt, shift], vk);
+            }
             AppMsg::Activated(false) => {
+                input::cancel_capture(&mut self.ui);
                 self.ui.hover = None;
                 self.ui.pressed = None;
             }

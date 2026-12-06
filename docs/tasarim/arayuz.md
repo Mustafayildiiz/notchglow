@@ -228,3 +228,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
    Türetilen ekran karşılaştırma görüntüsünde "türetildi" diye belirtilir. Bu durumda kullanıcıya ayrıca sormak gerekmez.
 
 Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya sor.
+
+### Kısayollar sayfası (S-08; kullanıcı onayı 2026-12-06, Figma `331:822`)
+- Gezinmede Gizlilik ile Hakkında arasında "Kısayollar". Bölümler: Global kısayollar (Notch'u aç / kapat, Odak modu; her satırda "Değiştir"), Kurallar (bilgi satırı, "Varsayılan kısayollar" + "Sıfırla").
+- Tuş beklerken satır başlığına "(tuş bekleniyor)" eklenir, açıklama "Tuşlara bas · Esc: vazgeç · Delete: kapat" olur ve düğme "Vazgeç"e döner. Çakışma ve geçersiz tuş uyarısı açıklamada kırmızıdır ("Başka bir uygulama kullanıyor", "Bu kısayol öbür işlevde").

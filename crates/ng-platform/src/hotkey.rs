@@ -68,6 +68,30 @@ pub fn parse(spec: &str) -> Option<Hotkey> {
     Some(Hotkey { modifiers, vk: vk? })
 }
 
+/// Basılan birleşimden `parse`'ın okuduğu kısayol metni üretir (`"Win+Ctrl+Alt+Shift+N"`
+/// sırasıyla). Değiştirici yoksa ya da tuş desteklenmiyorsa `None`.
+pub fn spec_from(win: bool, ctrl: bool, alt: bool, shift: bool, vk: u32) -> Option<String> {
+    let key = match vk {
+        0x30..=0x39 | 0x41..=0x5A => char::from(vk as u8).to_string(),
+        0x20 => "Space".to_owned(),
+        0x70..=0x87 => format!("F{}", vk - 0x70 + 1),
+        _ => return None,
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for (on, name) in [(win, "Win"), (ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift")] {
+        if on {
+            parts.push(name);
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut out = parts.join("+");
+    out.push('+');
+    out.push_str(&key);
+    Some(out)
+}
+
 /// Döngü penceresine bağlı kısayol kaydı. Yalnızca UI iş parçacığında kullanılır.
 #[derive(Debug, Clone, Copy)]
 pub struct HotkeyHandle {
@@ -111,6 +135,27 @@ mod tests {
         assert_eq!(parse("Ctrl+Shift+F12").unwrap().vk, 0x7B);
         assert_eq!(parse("Control+1").unwrap().vk, u32::from(b'1'));
         assert_eq!(parse("Alt+Space").unwrap().vk, 0x20);
+    }
+
+    #[test]
+    fn spec_from_round_trips_through_parse() {
+        let s = spec_from(true, false, true, false, u32::from(b'N')).unwrap();
+        assert_eq!(s, "Win+Alt+N");
+        assert_eq!(parse(&s), parse("Win+Alt+N"));
+        assert_eq!(
+            spec_from(false, true, false, true, 0x7B).as_deref(),
+            Some("Ctrl+Shift+F12")
+        );
+        assert_eq!(
+            spec_from(false, false, true, false, 0x20).as_deref(),
+            Some("Alt+Space")
+        );
+        assert_eq!(spec_from(false, false, false, false, u32::from(b'N')), None);
+        assert_eq!(spec_from(true, false, false, false, 0x1B), None, "Esc");
+        for vk in (0x70..=0x87).chain(0x30..=0x39).chain(0x41..=0x5A) {
+            let s = spec_from(false, true, false, false, vk).unwrap();
+            assert!(parse(&s).is_some(), "{s}");
+        }
     }
 
     #[test]

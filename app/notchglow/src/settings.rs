@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ng_core::SettingChange;
 use ng_core::config::Config;
+use ng_core::hotkey::{self, HotkeySlot};
 use ng_core::i18n::I18n;
 use ng_core::saved_theme::{MAX_FILE, SavedTheme, clean_name};
 use ng_core::{Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, logging};
@@ -27,6 +28,8 @@ pub struct Settings {
     autostart: bool,
     /// Açık bir iletişim kutusu varken ikincisi açılmaz.
     dialog_open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Pencere kısayol yakalıyor: kapanırken kısayollar geri verilir.
+    capturing: bool,
 }
 
 impl Settings {
@@ -37,6 +40,7 @@ impl Settings {
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
             dialog_open: std::sync::Arc::default(),
+            capturing: false,
         }
     }
 
@@ -77,6 +81,8 @@ impl Settings {
             folder,
             apps: Vec::new(),
             screens: Vec::new(),
+            notch_blocked: hotkey::blocked(HotkeySlot::Notch),
+            focus_blocked: hotkey::blocked(HotkeySlot::Focus),
         }
     }
 
@@ -91,6 +97,8 @@ impl Settings {
                 s.config = state.config;
                 s.autostart = state.autostart;
                 s.update = state.update;
+                s.notch_blocked = state.notch_blocked;
+                s.focus_blocked = state.focus_blocked;
             });
         }
     }
@@ -189,6 +197,10 @@ impl Settings {
                         import_theme(owner, &cfg, &tx)
                     });
                 }
+                Request::KeyCapture(on) => {
+                    self.capturing = on;
+                    let _ = tx.send(Event::HotkeyCapture(on));
+                }
                 Request::ExportTheme => {
                     let (owner, cfg) = (win.hwnd(), cfg.clone());
                     Self::dialog(&self.dialog_open, tx, move |_| export_theme(owner, &cfg));
@@ -198,6 +210,9 @@ impl Settings {
         if close {
             // Pencere, D2D yüzeyi ve erişilebilirlik ağacı birlikte bırakılır (S-04).
             self.win = None;
+            if std::mem::take(&mut self.capturing) {
+                let _ = tx.send(Event::HotkeyCapture(false));
+            }
             logging::info("settings", "closed");
         } else if refresh {
             self.push(cfg, false);

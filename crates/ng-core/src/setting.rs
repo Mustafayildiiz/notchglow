@@ -6,9 +6,10 @@
 //! düzenlemeler korunur.
 
 use crate::config::{
-    Config, Custom, FocusScope, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
-    ThemeChoice, ToneChoice, Visibility, ranges,
+    Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope, LyricsPlace, MonitorMode,
+    OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice, Visibility, ranges,
 };
+use crate::hotkey;
 use crate::i18n::Language;
 use crate::present::PriorityItem;
 use crate::saved_theme::{MAX_THEMES, SavedTheme, clean_name, unique_name};
@@ -84,6 +85,12 @@ pub enum SettingChange {
     DeleteTheme(usize),
     /// Dosyadan içe aktarılan, doğrulanmış tema.
     ImportTheme(Box<SavedTheme>),
+    /// Notch kısayolu (S-08): `None` kısayolu kapatır, `Some` yazar ve açar.
+    NotchHotkey(Option<String>),
+    /// Odak kısayolu; boş yazım kapalı demektir.
+    FocusHotkey(String),
+    /// İki kısayolu da varsayılana döndürür.
+    ResetHotkeys,
 }
 
 impl SettingChange {
@@ -177,6 +184,26 @@ impl SettingChange {
                         ..(**t).clone()
                     });
                 }
+            }
+            Self::NotchHotkey(None) => c.notch.triggers.hotkey = false,
+            Self::NotchHotkey(Some(spec)) => {
+                let spec = spec.trim();
+                if !spec.is_empty() && !hotkey::same(spec, &c.focus.hotkey) {
+                    c.notch.hotkey = spec.to_owned();
+                    c.notch.triggers.hotkey = true;
+                }
+            }
+            Self::FocusHotkey(spec) => {
+                let spec = spec.trim();
+                let taken = c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey);
+                if !taken {
+                    c.focus.hotkey = spec.to_owned();
+                }
+            }
+            Self::ResetHotkeys => {
+                c.notch.hotkey = DEFAULT_HOTKEY.to_owned();
+                c.notch.triggers.hotkey = true;
+                c.focus.hotkey = DEFAULT_FOCUS_HOTKEY.to_owned();
             }
         }
     }
@@ -393,5 +420,37 @@ mod tests {
         let text = toml::to_string(&c).expect("yazılır");
         let back: Config = toml::from_str(&text).expect("okunur");
         assert_eq!(back, c, "yapılandırmada tur atar");
+    }
+
+    #[test]
+    fn hotkeys_edit_disable_and_never_duplicate() {
+        use SettingChange as S;
+        let base = Config::default();
+        let mut c = base.clone();
+        S::NotchHotkey(Some(" Ctrl+Alt+K ".into())).apply(&mut c);
+        assert_eq!(c.notch.hotkey, "Ctrl+Alt+K");
+        S::NotchHotkey(None).apply(&mut c);
+        assert!(!c.notch.triggers.hotkey);
+        // Aynı birleşim başka işleve verilmez (büyük/küçük harf ve sıra sayılmaz).
+        let mut c = base.clone();
+        S::NotchHotkey(Some("alt+win+o".into())).apply(&mut c);
+        assert_eq!(c.notch, base.notch, "odak kısayolunu almaz");
+        S::FocusHotkey("Win+Alt+N".into()).apply(&mut c);
+        assert_eq!(c.focus.hotkey, "Win+Alt+O", "notch kısayolunu almaz");
+        S::FocusHotkey(String::new()).apply(&mut c);
+        assert!(c.focus.hotkey.is_empty(), "boş: kapalı");
+        // Kapalı notch kısayolu çakışma sayılmaz.
+        S::NotchHotkey(None).apply(&mut c);
+        S::FocusHotkey("Win+Alt+N".into()).apply(&mut c);
+        assert_eq!(c.focus.hotkey, "Win+Alt+N");
+        S::ResetHotkeys.apply(&mut c);
+        assert_eq!(
+            (
+                c.notch.hotkey.as_str(),
+                c.notch.triggers.hotkey,
+                c.focus.hotkey.as_str()
+            ),
+            ("Win+Alt+N", true, "Win+Alt+O")
+        );
     }
 }
