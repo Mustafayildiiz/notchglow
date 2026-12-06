@@ -291,7 +291,10 @@ mod tests {
         assert_eq!(c.calendar.sources.len(), Calendar::MAX_SOURCES - 1);
         SettingChange::CalendarRefresh(60).apply(&mut c);
         SettingChange::CalendarRefresh(7).apply(&mut c);
-        assert_eq!(c.calendar.refresh_minutes, 60, "geçersiz aralık yok sayılır");
+        assert_eq!(
+            c.calendar.refresh_minutes, 60,
+            "geçersiz aralık yok sayılır"
+        );
         SettingChange::CalendarAutoOpen(false).apply(&mut c);
         assert!(!c.calendar.auto_open);
     }

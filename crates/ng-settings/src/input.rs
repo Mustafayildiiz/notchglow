@@ -34,6 +34,8 @@ pub enum Effect {
     ExportTheme,
     /// Penceresi açık uygulamalar yeniden okunsun.
     LoadApps,
+    /// Panodaki metin yeniden okunsun.
+    LoadClipboard,
 }
 
 /// Sürüklenen kaydırma çubuğu: başlangıç imleci ve kaydırması.
@@ -138,6 +140,10 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
                     ui.focus = Some(ID_PICK);
                     vec![Effect::LoadApps]
                 }
+                Dialog::AddCalendar => {
+                    ui.focus = Some(ID_CANCEL);
+                    vec![Effect::LoadClipboard]
+                }
             }
         }
         Act::ConfirmReset => {
@@ -155,6 +161,10 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
         Act::Pick(exe) => {
             close_dialog(ui);
             vec![Effect::Change(SettingChange::AllowAdd(exe))]
+        }
+        Act::PickCalendar(url) => {
+            close_dialog(ui);
+            vec![Effect::Change(SettingChange::CalendarAdd(url))]
         }
         Act::Update(c) => vec![Effect::Update(c)],
         Act::Restart => vec![Effect::Restart],
@@ -388,7 +398,7 @@ pub fn wheel(ui: &mut Ui, scene: &Scene, state: &State, delta: i16) {
     let notches = f32::from(delta) / 120.0;
     match ui.dialog {
         Some(Dialog::Picker) => scroll_picker(ui, state, if delta > 0 { -1 } else { 1 }),
-        Some(Dialog::Reset) => {}
+        Some(Dialog::Reset | Dialog::AddCalendar) => {}
         None => {
             close_popup(ui);
             scroll_to(ui, scene, ui.scroll - notches * WHEEL);

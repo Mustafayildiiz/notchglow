@@ -577,6 +577,15 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
                 x += width + 6.0;
             }
         }
+        Kind::Badge { good } => {
+            let fill = if *good {
+                tokens::color::SUCCESS.at(c.look)
+            } else {
+                c.danger
+            };
+            p.fill_shape(rounded(r, r.h / 2.0), Color { a: 0.2, ..fill });
+            p.text(&w.text, r, style(12.0, 500, fill, Align::Center));
+        }
         Kind::KeyCap => {
             boxed(p, r, CONTROL_R, c.raised, c.control_stroke);
             p.text(&w.text, r, style(12.0, 400, c.text, Align::Center));

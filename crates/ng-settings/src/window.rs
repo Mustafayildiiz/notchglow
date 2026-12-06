@@ -534,6 +534,9 @@ impl SettingsWindow {
             Effect::Source => {
                 open::open(REPO);
             }
+            Effect::LoadClipboard => {
+                self.state.clip = ng_platform::clipboard::read_text();
+            }
             Effect::LoadApps => {
                 self.state.apps = desktop::apps()
                     .into_iter()

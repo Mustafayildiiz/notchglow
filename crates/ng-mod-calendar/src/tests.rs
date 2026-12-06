@@ -364,7 +364,23 @@ mod plan_tests {
             ts("2026-11-27T16:30:00Z"),
             &tz,
         );
-        assert_eq!(p.wake, Some(ts("2026-11-27T16:55:00Z")), "5 dk öncesi");
+        assert_eq!(p.wake, Some(ts("2026-11-27T16:50:00Z")), "10 dk öncesi");
+        for (now, wake, what) in [
+            (
+                "2026-11-27T16:50:00Z",
+                "2026-11-27T16:55:00Z",
+                "5 dk öncesi",
+            ),
+            (
+                "2026-11-27T16:55:00Z",
+                "2026-11-27T16:59:00Z",
+                "1 dk öncesi",
+            ),
+            ("2026-11-27T16:59:00Z", "2026-11-27T17:00:00Z", "başlangıç"),
+        ] {
+            let p = plan(std::slice::from_ref(&c), 0, None, ts(now), &tz);
+            assert_eq!(p.wake, Some(ts(wake)), "{what}");
+        }
         let p = plan(
             std::slice::from_ref(&c),
             0,
@@ -373,6 +389,18 @@ mod plan_tests {
             &tz,
         );
         assert_eq!(p.wake, Some(ts("2026-11-27T18:30:00Z")), "bitiş");
+    }
+
+    #[test]
+    fn auto_open_fires_at_ten_and_one_minute_only() {
+        let start = ts("2026-11-27T17:00:00Z");
+        let mark = |now: &str| crate::module::auto_open_mark(start, ts(now));
+        assert_eq!(mark("2026-11-27T16:50:00Z"), Some(10));
+        assert_eq!(mark("2026-11-27T16:50:02Z"), Some(10), "geç alarm");
+        assert_eq!(mark("2026-11-27T16:50:06Z"), None, "yenileme açmaz");
+        assert_eq!(mark("2026-11-27T16:45:00Z"), None);
+        assert_eq!(mark("2026-11-27T16:59:00Z"), Some(1));
+        assert_eq!(mark("2026-11-27T17:00:00Z"), None, "başladı");
     }
 
     #[test]

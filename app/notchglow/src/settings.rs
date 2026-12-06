@@ -92,6 +92,7 @@ impl Settings {
             notch_blocked: hotkey::blocked(HotkeySlot::Notch),
             focus_blocked: hotkey::blocked(HotkeySlot::Focus),
             calendar: self.calendar.clone(),
+            clip: None,
         }
     }
 

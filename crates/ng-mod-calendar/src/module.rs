@@ -26,6 +26,10 @@ pub const ID: ModuleId = "calendar";
 pub const PILL_WINDOW: Duration = Duration::from_secs(60 * 60);
 /// Etkinliğe bu kadar kala öncelik "zamana bağlı kritik" olur (8.1 #11).
 pub const CRITICAL_WINDOW: Duration = Duration::from_secs(5 * 60);
+/// Kendiliğinden açma anları: etkinliğe kalan dakika (C-05).
+pub const AUTO_OPEN_MINUTES: [i64; 2] = [10, 1];
+/// Alarm bu kadar geç gelse de açma sayılır; sonrası (ör. yenileme) açmaz.
+const AUTO_OPEN_GRACE: i64 = 5;
 /// Bakılan ileri pencere: bugün ve yarın.
 const LOOKAHEAD_HOURS: i64 = 48;
 /// Sıradakinden sonra listelenen etkinlik sayısı.
@@ -116,7 +120,7 @@ pub fn plan(
     // Zaman sınırları: bir sonraki değişiklik anı.
     let mut marks: Vec<Timestamp> = Vec::new();
     if let Some(o) = next {
-        for before in [60, 5] {
+        for before in [60, 10, 5, 1] {
             if let Ok(t) = o.start.checked_sub(before.minutes()) {
                 marks.push(t);
             }
@@ -161,6 +165,15 @@ pub fn plan(
     }
 }
 
+/// `now` etkinliğin 10 ya da 1 dk öncesine denk geliyorsa o dakikayı döner (C-05). Tam
+/// anı kaçıranlar (uyku, geç alarm) beş saniye içinde yakalanır; sonrası açmaz.
+pub fn auto_open_mark(start: Timestamp, now: Timestamp) -> Option<i64> {
+    let left = start.as_second() - now.as_second();
+    AUTO_OPEN_MINUTES
+        .into_iter()
+        .find(|m| left <= m * 60 && left > m * 60 - AUTO_OPEN_GRACE)
+}
+
 /// Feed'den modüle ortak yuva.
 #[derive(Default)]
 struct Slot {
@@ -177,6 +190,8 @@ pub struct CalendarModule {
     snapshot: Snapshot,
     updated: Option<(u8, u8)>,
     shown: bool,
+    /// Son kendiliğinden açılan (başlangıç, dakika): aynı an iki kez açmaz.
+    last_pulse: Option<(Timestamp, i64)>,
     /// Etkinliğe 10 ve 1 dk kala notch kısa süre genişlesin (C-05).
     auto_open: bool,
 }
@@ -191,6 +206,7 @@ impl CalendarModule {
             snapshot: Snapshot::default(),
             updated: None,
             shown: false,
+            last_pulse: None,
             auto_open: true,
         }
     }
@@ -254,15 +270,35 @@ impl CalendarModule {
             }
         }
         self.shown = true;
+        let pulse = self.auto_open.then(|| self.due_pulse(&p, now)).flatten();
+        let view = ViewState {
+            icon: ID,
+            detail: Some(Box::new(Detail::Calendar(p.detail))),
+            ..ViewState::default()
+        };
         let _ = ctx.events.send(Event::Present {
             module: ID,
             class: p.class,
-            view: Box::new(ViewState {
-                icon: ID,
-                detail: Some(Box::new(Detail::Calendar(p.detail))),
-                ..ViewState::default()
-            }),
+            view: Box::new(view.clone()),
         });
+        if pulse.is_some() {
+            let _ = ctx.events.send(Event::Pulse {
+                module: ID,
+                view: Box::new(view),
+            });
+        }
+    }
+
+    /// Şimdi kendiliğinden açılma zamanıysa işaretler ve dakikayı döner.
+    fn due_pulse(&mut self, p: &Plan, now: Timestamp) -> Option<i64> {
+        let e = p.detail.next.as_ref()?;
+        let start = Timestamp::try_from(e.start).ok()?;
+        let mark = auto_open_mark(start, now)?;
+        if self.last_pulse == Some((start, mark)) {
+            return None;
+        }
+        self.last_pulse = Some((start, mark));
+        Some(mark)
     }
 }
 
