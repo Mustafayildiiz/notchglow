@@ -315,16 +315,19 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
                 tokens::stroke::HAIRLINE,
             );
             let (x, tw) = (r.x + 139.0, r.w - 143.0);
+            let lone = w.help.is_empty();
             p.text(
                 &w.text,
-                RectDip::new(x, r.y + 16.0, tw, 18.0),
+                RectDip::new(x, r.y + if lone { 24.0 } else { 16.0 }, tw, 18.0),
                 style(13.0, 400, c.text, Align::Start),
             );
-            p.text(
-                &w.help,
-                RectDip::new(x, r.y + 34.0, tw, 16.0),
-                style(12.0, 400, c.secondary, Align::Start),
-            );
+            if !lone {
+                p.text(
+                    &w.help,
+                    RectDip::new(x, r.y + 34.0, tw, 16.0),
+                    style(12.0, 400, c.secondary, Align::Start),
+                );
+            }
             if hover {
                 p.fill_shape(rounded(r, PREVIEW_R), c.hover());
             }

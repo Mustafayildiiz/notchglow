@@ -215,8 +215,14 @@ pub fn candidates(state: &State) -> Vec<&App> {
 }
 
 impl Builder<'_> {
+    /// `…-desc` anahtarı yoksa boş döner: açıklaması olmayan satır yalnızca başlık gösterir.
     fn t(&self, key: &str) -> String {
-        self.env.i18n.t(key)
+        let text = self.env.i18n.t(key);
+        if text == key && key.ends_with("-desc") {
+            String::new()
+        } else {
+            text
+        }
     }
 
     fn t1(&self, key: &str, name: &'static str, value: &str) -> String {
@@ -288,8 +294,14 @@ impl Builder<'_> {
             Layer::Content,
         ));
         let w = card.w - TITLE_X - end - ROW_GAP;
+        let lone = desc.is_empty();
         let mut t = label(
-            RectDip::new(card.x + TITLE_X, card.y + 17.0, w, 18.0),
+            RectDip::new(
+                card.x + TITLE_X,
+                card.y + if lone { 25.0 } else { 17.0 },
+                w,
+                18.0,
+            ),
             title,
             Font::Body,
             Layer::Content,
@@ -299,12 +311,14 @@ impl Builder<'_> {
             t.name = format!("{title}. {desc}");
         }
         self.push(t);
-        self.push(label(
-            RectDip::new(card.x + TITLE_X, card.y + 35.0, w, 16.0),
-            desc,
-            Font::Caption,
-            Layer::Content,
-        ));
+        if !lone {
+            self.push(label(
+                RectDip::new(card.x + TITLE_X, card.y + 35.0, w, 16.0),
+                desc,
+                Font::Caption,
+                Layer::Content,
+            ));
+        }
         card
     }
 
@@ -999,7 +1013,17 @@ impl Builder<'_> {
         }
         let w = right - card.x - TITLE_X - ROW_GAP;
         let mut t = label(
-            RectDip::new(card.x + TITLE_X, card.y + 11.0, w, 18.0),
+            RectDip::new(
+                card.x + TITLE_X,
+                card.y
+                    + if desc.is_empty() {
+                        (card.h - 18.0) / 2.0
+                    } else {
+                        11.0
+                    },
+                w,
+                18.0,
+            ),
             title.clone(),
             Font::Body,
             Layer::Content,
