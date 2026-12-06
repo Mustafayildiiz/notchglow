@@ -44,6 +44,20 @@ Windows'ta sistem saat dilimi veritabanı yoktur.
   Tek zamanlayıcı, polling yok (NF-04). Başarısız turda eski veri korunur; takvim olmayan yanıt
   (giriş sayfası) hata sayılır ve önbelleği ezmez.
 
+## Notch'ta gösterim (dilim 3)
+
+- **Modül:** `CalendarModule` takvimleri `plan()` ile notch'a sunar. Öncelik sınıfı: etkinliğe 5 dk
+  kala `CriticalTime`, daha önce `Info`. Hap yalnızca 60 dk kala görünür; öncesinde ve sürerken
+  sunum "boşta" sayılır (yalnızca Takvim sekmesinde görünür). Tüm gün etkinlikleri şimdilik sıradaki
+  sayılmaz.
+- **Zaman:** modül tek duvar saati alarmı kurar (60 dk, 5 dk, başlangıç, bitiş, gece yarısı).
+  Geri sayımın dakika/saniye değişimini notch kendi tek atımlık zamanlayıcısıyla çizer.
+- **Rozet:** ilk `CATEGORIES` değeri; `DERS` açık gri, diğerleri yeşil (Figma'da iki örnek var).
+- **Kaynak:** `config.toml` `[calendar] sources = ["https://…"]` (en çok 5). Ayarlar sayfası için
+  ayrı Figma tasarımı ve onay gerekir. Geliştirme derlemesi düz `http://` adrese izin verir.
+- **Türetilenler (Figma'da yok):** süren etkinlik (yeşil kalan süre), boş ve çevrimdışı durumlar,
+  "Güncellenemedi" etiketi.
+
 ## Sonuçlar
 
 - Kütüphane tek başına test edilir (RRULE, DST, geçersiz girdi). Faz 3 çıkış ölçütü olan

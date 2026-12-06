@@ -28,6 +28,7 @@ pub struct Config {
     pub lyrics: Lyrics,
     pub update: Update,
     pub pomodoro: Pomodoro,
+    pub calendar: Calendar,
     pub focus: Focus,
     pub custom: Custom,
     /// Temalarım (V-07).
@@ -275,6 +276,36 @@ impl<'de> Deserialize<'de> for Pomodoro {
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(Self::default().sound),
         })
+    }
+}
+
+/// Takvim ayarları (C-01, ADR 0029): ICS yayın adresleri. Adresler gizlidir (çoğu zaman
+/// gizli bir anahtar içerir): log'a yazılmaz. Bozuk giriş atılır, en çok [`Calendar::MAX_SOURCES`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Calendar {
+    pub sources: Vec<String>,
+}
+
+impl Calendar {
+    pub const MAX_SOURCES: usize = 5;
+}
+
+impl<'de> Deserialize<'de> for Calendar {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let sources = v
+            .get("sources")
+            .and_then(toml::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .take(Self::MAX_SOURCES)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Self { sources })
     }
 }
 
@@ -584,6 +615,7 @@ impl Default for Config {
             lyrics: Lyrics::default(),
             update: Update::default(),
             pomodoro: Pomodoro::default(),
+            calendar: Calendar::default(),
             focus: Focus::default(),
             custom: Custom::default(),
             themes: Vec::new(),
@@ -982,6 +1014,41 @@ mod tests {
                 AgentApproval,
                 Pomodoro
             ]
+        );
+    }
+
+    #[test]
+    fn calendar_sources_are_read_leniently() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().calendar.sources;
+        assert!(read("").is_empty());
+        assert_eq!(
+            read(
+                "[calendar]
+sources = [\" webcal://a/x.ics \", 5, \"\", \"https://b/y\"]
+"
+            ),
+            ["webcal://a/x.ics", "https://b/y"]
+        );
+        assert!(
+            read(
+                "[calendar]
+sources = \"yanlış\"
+"
+            )
+            .is_empty()
+        );
+        let many = (0..9)
+            .map(|i| format!("\"https://h/{i}\""))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            read(&format!(
+                "[calendar]
+sources = [{many}]
+"
+            ))
+            .len(),
+            Calendar::MAX_SOURCES
         );
     }
 

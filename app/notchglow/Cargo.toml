@@ -13,6 +13,7 @@ ng-core.workspace = true
 ng-mod-lyrics.workspace = true
 ng-mod-media.workspace = true
 ng-mod-pomodoro.workspace = true
+ng-mod-calendar.workspace = true
 ng-mod-update.workspace = true
 ng-notch.workspace = true
 ng-platform.workspace = true

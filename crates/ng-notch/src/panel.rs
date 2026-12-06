@@ -35,6 +35,7 @@ pub const TAB_COUNT: usize = 9;
 /// Modülü olan sekmeler.
 pub const TAB_MEDIA: usize = 0;
 pub const TAB_POMODORO: usize = 1;
+pub const TAB_CALENDAR: usize = 2;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
@@ -150,6 +151,15 @@ pub fn hover_title(w: f32, h: f32) -> RectDip {
 pub fn tab(i: usize) -> RectDip {
     r(TAB_X + TAB_STEP * i as f32, TAB_Y, TAB_W, TAB_H)
 }
+/// Gösterilen içeriğin sekmesi: Pomodoro, Takvim, aksi halde Medya.
+pub fn tab_of(content: Option<&ng_core::ViewState>) -> usize {
+    match content {
+        Some(v) if v.pomodoro().is_some() => TAB_POMODORO,
+        Some(v) if v.calendar().is_some() => TAB_CALENDAR,
+        _ => TAB_MEDIA,
+    }
+}
+
 pub fn tab_icon(i: usize) -> RectDip {
     let t = tab(i);
     r(t.x + 10.0, t.y + 6.0, 16.0, 16.0)

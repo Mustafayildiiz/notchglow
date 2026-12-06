@@ -22,6 +22,7 @@ ng-settings = { path = "crates/ng-settings" }
 ng-mod-media = { path = "crates/ng-mod-media" }
 ng-mod-lyrics = { path = "crates/ng-mod-lyrics" }
 ng-mod-pomodoro = { path = "crates/ng-mod-pomodoro" }
+ng-mod-calendar = { path = "crates/ng-mod-calendar" }
 ng-mod-update = { path = "crates/ng-mod-update" }
 windows = "0.62"
 windows-core = "0.62"

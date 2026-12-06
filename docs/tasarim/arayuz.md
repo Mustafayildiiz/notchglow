@@ -236,6 +236,11 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 ### İlk açılış (S-07, S-10; kullanıcı onayı 2026-12-06, Figma "10 İlk açılış")
 - 720×520, 5 adım, adım noktaları (etkin 20×6), Atla/Geri hayalet, İleri/Başla/Bitir birincil. Figma'dan çıkarılanlar (yazılmamış özellik): maskot (logo konur), taskbar biçimi ve önizleme şeridi, "sistemi takip et" tonu, bildirim/konum/takvim/agent satırları, olmayan kısayollar (Alt+Boşluk, Ctrl+1…9, Win+Alt+L). Odak kısayolu Win+Alt+O.
 
+### Takvim (C-02, C-04; ADR 0029; Figma `246:2201`, `248:20037`, `248:20059`, `248:20081`)
+- Hap 220×36: solda takvim ikonu ve ad (Regular 12), sağda geri sayım (Semi Bold 13). 10 dk altı sarı (`color/warning`), 1 dk altı kırmızı (`color/danger`); ikon da aynı renk.
+- Panel 400 geniş: sekmeler, "Bugün · Cuma 27 Kasım" (Semi Bold 13) ve sağda "Güncellendi 20:05" (Medium 11); ana kart 360×72 (r14, `surface-raised`): solda 28 punto geri sayım ve birim, ortada başlık (Semi Bold 15), rozet ve "20:30–22:00 · B-204"; altta en çok 3 satır (ikon, ad, rozet, sağda "Yarın 09:30–10:00"). Yükseklik 174 / 204 / 234 / 264.
+- Türetildi: süren etkinlikte yeşil kalan süre; boş ve çevrimdışı durum (`empty()` deseni); "Güncellenemedi".
+
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
 
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.
