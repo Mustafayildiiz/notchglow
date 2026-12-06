@@ -6,6 +6,7 @@
 //! - [`timer`]: yalnızca görünürken çalışan zamanlayıcı kaydı (NF-04)
 //! - [`config`]: sürümlü, bozulmaya dayanıklı yapılandırma (NF-09)
 //! - [`i18n`]: TR/EN Fluent metinleri (NF-10)
+//! - [`setting`]: ayarlar penceresinden gelen tek alanlık değişiklikler (S-01, V-04)
 //! - [`logging`]: boyut sınırlı, dönen, kişisel veri içermeyen log
 //! - [`present`]: modüllerin notch'a verdiği içerik ve öncelik sınıfları (N-09, ADR 0008)
 //!
@@ -18,6 +19,7 @@ pub mod i18n;
 pub mod logging;
 pub mod module;
 pub mod present;
+pub mod setting;
 pub mod state;
 pub mod time;
 pub mod timer;
@@ -29,3 +31,4 @@ pub use present::{
     PlayStatus, PomodoroCommand, PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass,
     PriorityItem, Progress, SessionItem, TrackKey, UpdateCommand, UpdateStatus, ViewState, Volume,
 };
+pub use setting::{SettingChange, Trigger};

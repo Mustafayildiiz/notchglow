@@ -106,6 +106,7 @@ fn fixture(name: &str) -> Fixture {
         current: Version::parse("0.1.0-alpha.1").unwrap(),
         target,
         auto: false,
+        beta: false,
     };
     let bus = EventBus::new(Box::new(NoWake));
     let f = Fixture {

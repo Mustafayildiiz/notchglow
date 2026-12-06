@@ -1,0 +1,19 @@
+[package]
+name = "ng-settings"
+description = "NotchGlow ayarlar penceresi: kendi çizimimiz, klavye ve UI Automation (S-01..S-05)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ng-core.workspace = true
+ng-notch.workspace = true
+ng-platform.workspace = true
+ng-render.workspace = true
+ng-theme.workspace = true
+
+[lints]
+workspace = true

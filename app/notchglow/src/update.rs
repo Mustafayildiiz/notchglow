@@ -42,6 +42,7 @@ fn build(public: [u8; 64], source: Source, dir: impl Into<std::path::PathBuf>) -
         current: Version::parse(env!("CARGO_PKG_VERSION"))?,
         target: std::env::current_exe().ok()?,
         auto: true,
+        beta: false,
     })
 }
 

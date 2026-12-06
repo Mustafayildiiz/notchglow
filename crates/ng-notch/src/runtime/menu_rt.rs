@@ -246,6 +246,10 @@ impl Notch {
                 self.close_menu();
                 let _ = self.events.send(Event::Shutdown);
             }
+            Item::Settings => {
+                self.close_menu();
+                let _ = self.events.send(Event::OpenSettings);
+            }
             Item::Appearance => self.show_menu(Page::Look, anchor, kept(Item::Theme(theme))),
             Item::Back => {
                 let update = self.update.is_some();

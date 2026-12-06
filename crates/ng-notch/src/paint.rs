@@ -70,6 +70,7 @@ pub struct Texts {
     pub tray_show: String,
     pub tray_exit: String,
     pub tray_appearance: String,
+    pub tray_settings: String,
     /// Güncelleme metinleri (S-09).
     pub update: UpdateTexts,
     /// Pomodoro metinleri (P-01..P-04).
@@ -121,6 +122,7 @@ impl Texts {
             tray_show: i.t("tray-show"),
             tray_exit: i.t("tray-exit"),
             tray_appearance: i.t("tray-appearance"),
+            tray_settings: i.t("tray-settings"),
             update: UpdateTexts {
                 check: i.t("update-check"),
                 checking: i.t("update-checking"),

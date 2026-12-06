@@ -8,6 +8,7 @@
 
 #[cfg(feature = "dev")]
 mod dev;
+mod settings;
 mod update;
 
 use std::cell::{Cell, RefCell};
@@ -19,13 +20,16 @@ use ng_core::config::{self, ConfigFile, LoadOutcome, Reread};
 use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{
-    Command, Event, EventBus, EventSender, ModuleHost, PomodoroCommand, UpdateCommand, logging,
+    Command, Event, EventBus, EventSender, ModuleHost, PomodoroCommand, SettingChange,
+    UpdateCommand, logging,
 };
 use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
 use ng_platform::single_instance::SingleInstance;
 use ng_platform::tray::{TrayEvent, TrayIcon};
 use ng_platform::watch::DirWatch;
+use ng_settings::Tab;
+use settings::Settings;
 
 const INSTANCE_LOCK: &str = "Local\\NotchGlow.SingleInstance";
 
@@ -86,6 +90,40 @@ fn save_look(file: &mut ConfigFile, cfg: &config::Config) -> Option<config::Conf
     }
 }
 
+/// Ayar penceresinden gelen tek alanlık değişikliği yazar ve uygulanmış ayarı döndürür.
+/// Yazılamazsa değişiklik bu oturumda geçerli kalır (menüdeki görünüm seçimiyle aynı).
+fn apply_setting(
+    file: Option<&mut ConfigFile>,
+    base: &config::Config,
+    change: &SettingChange,
+) -> config::Config {
+    if let Some(f) = file {
+        match f.update(base, |c| change.apply(c)) {
+            Ok(Some(c)) => {
+                logging::info("config", "setting_saved");
+                return c;
+            }
+            Ok(None) => logging::warn("config", "newer_schema_not_written"),
+            Err(_) => logging::warn("config", "save_failed"),
+        }
+    }
+    let mut c = base.clone();
+    change.apply(&mut c);
+    c
+}
+
+/// `--settings`: ayarlar penceresi açılışta açık (yalnızca `dev` derlemesi).
+fn dev_settings() -> Option<Option<Tab>> {
+    #[cfg(feature = "dev")]
+    {
+        dev::parse(std::env::args().skip(1)).settings
+    }
+    #[cfg(not(feature = "dev"))]
+    {
+        None
+    }
+}
+
 /// Dışarıdan değişen ayar dosyasını okur. Çözümlenemezse eski ayar kalır.
 fn reread(file: &mut ConfigFile) -> Option<config::Config> {
     match file.reread() {
@@ -133,8 +171,18 @@ fn with_notch(notch: &mut Option<Notch>, f: impl FnOnce(&mut Notch)) {
     }
 }
 
+/// `dev` derlemesi `--config` ile ayrı kilit kullanır: deneme, kullanıcının çalışan
+/// NotchGlow'unu kapatmadan açılabilir.
+fn instance_lock() -> &'static str {
+    #[cfg(feature = "dev")]
+    if dev::parse(std::env::args().skip(1)).config.is_some() {
+        return r"Local\NotchGlow.Dev.SingleInstance";
+    }
+    INSTANCE_LOCK
+}
+
 fn main() {
-    let Some(instance) = SingleInstance::acquire(INSTANCE_LOCK) else {
+    let Some(instance) = SingleInstance::acquire(instance_lock()) else {
         return;
     };
 
@@ -162,6 +210,7 @@ fn main() {
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .or_else(config::local_dir)
         .map(|d| d.join(ng_mod_pomodoro::store::FILE_NAME));
+    let custom_config = cfg_override.is_some();
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
     let (mut cfg_file, mut cfg, outcome) = match cfg_path {
@@ -213,6 +262,7 @@ fn main() {
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;
+        s.beta = cfg.update.beta;
         host.borrow_mut()
             .register(Box::new(ng_mod_update::UpdateModule::new(s)));
     }
@@ -241,6 +291,16 @@ fn main() {
     // Tepsi simgesi (T-24) notch'a değil uygulamaya aittir: notch dursa da çıkış çalışır.
     let mut tray = TrayIcon::new(&event_loop, &i18n.t("app-name"), ng_notch::tray_image);
     let mut exit_label = i18n.t("tray-exit");
+    let waker = event_loop.waker();
+    let mut settings = Settings::new(
+        updater.is_some(),
+        cfg_file.as_ref().map(|f| f.path()),
+        custom_config,
+    );
+    settings.refresh_autostart();
+    if let Some(tab) = dev_settings() {
+        settings.open(&cfg, waker, tab);
+    }
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);
     }
@@ -296,7 +356,10 @@ fn main() {
             }),
             Signal::Hotkey(id) => with_notch(&mut notch, |n| n.on_hotkey(id)),
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
-            Signal::Events => with_notch(&mut notch, Notch::pump),
+            Signal::Events => {
+                with_notch(&mut notch, Notch::pump);
+                settings.pump(&cfg, &loop_host, &tx);
+            }
             Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
             Signal::Tray(TrayEvent::Exit) => return Control::Quit,
             Signal::Tray(TrayEvent::Menu { x, y }) => {
@@ -309,6 +372,7 @@ fn main() {
         let mut quit = false;
         // Boşaltma sırasında toplanır, sonra bir kez uygulanır.
         let mut next = None;
+        let mut open_settings = None;
         bus.drain(|ev| {
             quit |= matches!(ev, Event::Shutdown | Event::RestartForUpdate);
             if ev == Event::RestartForUpdate {
@@ -321,6 +385,15 @@ fn main() {
                 if let Some(f) = cfg_file.as_mut() {
                     next = save_look(f, &cfg).or(next.take());
                 }
+            }
+            match &ev {
+                Event::OpenSettings => open_settings = Some(None),
+                Event::Update(status) => settings.on_update(status, &cfg),
+                Event::Setting(change) => {
+                    let base = next.clone().unwrap_or_else(|| cfg.clone());
+                    next = Some(apply_setting(cfg_file.as_mut(), &base, change));
+                }
+                _ => {}
             }
             if ev == Event::ConfigChanged
                 && let Some(f) = cfg_file.as_mut()
@@ -348,6 +421,13 @@ fn main() {
                     command: Command::Update(UpdateCommand::SetAuto(cfg.update.check)),
                 });
             }
+            if old.update.beta != cfg.update.beta {
+                loop_host.borrow_mut().dispatch(&Event::Command {
+                    module: ng_mod_update::ID,
+                    command: Command::Update(UpdateCommand::SetBeta(cfg.update.beta)),
+                });
+            }
+            settings.push(&cfg, old.general.language != cfg.general.language);
             if old.pomodoro.sound != cfg.pomodoro.sound {
                 loop_host.borrow_mut().dispatch(&Event::Command {
                     module: ng_mod_pomodoro::ID,
@@ -362,6 +442,9 @@ fn main() {
                     n.apply_config(&cfg.notch, &cfg.media, &cfg.lyrics, Texts::from_i18n(&i18n));
                 });
             }
+        }
+        if let Some(tab) = open_settings {
+            settings.open(&cfg, waker, tab);
         }
         if ng_platform::window::take_hide_from_capture_failure() {
             logging::warn("capture", "hide_failed");

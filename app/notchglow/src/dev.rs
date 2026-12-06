@@ -21,6 +21,8 @@
 //! - `--focus`: odak modu açık başlasın (görsel karşılaştırma, ölçüm)
 //! - `--focus-toast`: odak modunun kısayol bildirimi ekranda kalsın
 //! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
+//! - `--settings [genel|gorunum|notch|medya|odak|gizlilik|hakkinda]`: ayarlar penceresi açık
+//!   başlasın (görsel karşılaştırma, ölçüm)
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 //! - `--update-key <hex> --update-feed <taban adres> --update-dir <yol>`: güncellemeyi sınama
 //!   anahtarı, yerel sunucu ve ayrı kayıt klasörüyle dene. Üçü birden verilmezse `dev`
@@ -48,6 +50,8 @@ pub struct Dev {
     pub update: DevUpdate,
     /// Açılışta Pomodoro modülüne gönderilecek komutlar (`--pomodoro`).
     pub pomodoro: Vec<PomodoroCommand>,
+    /// Ayarlar penceresi açılışta açık (`--settings`); iç değer istenen sayfa.
+    pub settings: Option<Option<ng_settings::Tab>>,
 }
 
 /// Güncelleme sınaması (`--update-*`).
@@ -93,6 +97,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
     let mut o = DevOptions::default();
     let mut update = DevUpdate::default();
     let mut pomodoro = Vec::new();
+    let mut settings = None;
     let mut args = args.peekable();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -115,6 +120,22 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             }
             "--lyrics" => o.lyrics = true,
             "--float" => o.float = true,
+            "--settings" => {
+                use ng_settings::Tab;
+                let tab = args.next_if(|v| !v.starts_with("--")).and_then(|v| {
+                    Some(match v.as_str() {
+                        "genel" => Tab::General,
+                        "gorunum" => Tab::Look,
+                        "notch" => Tab::Notch,
+                        "medya" => Tab::Media,
+                        "odak" => Tab::Focus,
+                        "gizlilik" => Tab::Privacy,
+                        "hakkinda" => Tab::About,
+                        _ => return None,
+                    })
+                });
+                settings = Some(tab);
+            }
             "--volume" => o.volume = true,
             "--focus" => o.focus = true,
             "--focus-toast" => o.focus_toast = true,
@@ -147,6 +168,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
         fake_lyrics,
         update,
         pomodoro,
+        settings,
     }
 }
 

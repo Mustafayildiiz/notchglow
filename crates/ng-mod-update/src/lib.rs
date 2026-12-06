@@ -45,6 +45,8 @@ pub struct Settings {
     pub target: PathBuf,
     /// Günde bir kendiliğinden denetim (`[update] check`).
     pub auto: bool,
+    /// Beta kanalı (`[update] beta`): kararlı sürümdeyken ön sürümler de alınır.
+    pub beta: bool,
 }
 
 impl Settings {
@@ -94,6 +96,7 @@ impl Module for UpdateModule {
         {
             let _ = tx.send(match c {
                 UpdateCommand::SetAuto(on) => worker::Msg::SetAuto(*on),
+                UpdateCommand::SetBeta(on) => worker::Msg::SetBeta(*on),
                 UpdateCommand::Check => worker::Msg::Check,
                 UpdateCommand::Download => worker::Msg::Download,
             });

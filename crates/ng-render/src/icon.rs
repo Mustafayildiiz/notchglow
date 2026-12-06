@@ -92,6 +92,19 @@ icons! {
     Sifirla => "sifirla",
     Arti => "arti",
     Eksi => "eksi",
+    Genel => "genel",
+    Gorsel => "gorsel",
+    NotchKutu => "notch",
+    Kalkan => "kalkan",
+    Bilgi => "bilgi",
+    Dosya => "dosya",
+    Ekran => "ekran",
+    Klavye => "klavye",
+    Baglanti => "baglanti",
+    Yapilacaklar => "yapilacaklar",
+    Kod => "kod",
+    Kucult => "kucult",
+    Asagi2 => "yukari",
 }
 
 /// Yüzey başına SVG belgesi önbelleği. `ID2D1DeviceContext5` yoksa (Windows 10 1703
@@ -176,7 +189,7 @@ mod tests {
                 assert!(!s.contains(bad), "{} içinde {bad}", i.figma_name());
             }
         }
-        assert_eq!(Icon::ALL.len(), 38);
+        assert_eq!(Icon::ALL.len(), 51);
     }
 
     #[test]

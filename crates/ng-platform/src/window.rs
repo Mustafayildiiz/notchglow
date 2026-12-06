@@ -59,6 +59,15 @@ pub fn set_hide_from_capture(on: bool) {
     HIDE_FROM_CAPTURE.store(on, Ordering::Relaxed);
 }
 
+/// Yeni pencerelere uygulanacak yakalamadan gizleme ayarı.
+pub(crate) fn hide_from_capture() -> bool {
+    HIDE_FROM_CAPTURE.load(Ordering::Relaxed)
+}
+
+pub(crate) fn note_hide_failure() {
+    HIDE_FAILED.store(true, Ordering::Relaxed);
+}
+
 /// Son sorgudan bu yana bir pencere gizlenemediyse `true` (bir kez).
 pub fn take_hide_from_capture_failure() -> bool {
     HIDE_FAILED.swap(false, Ordering::Relaxed)

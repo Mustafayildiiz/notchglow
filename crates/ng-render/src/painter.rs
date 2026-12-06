@@ -285,6 +285,37 @@ impl Painter<'_> {
         }
     }
 
+    /// Şekli sol üstten sağ alta doğrusal gradyanla doldurur (ayarlarda tema önizlemesinin
+    /// duvar kağıdı). `stops`: (0..1; renk).
+    pub fn fill_gradient(&mut self, s: ShapeDip, stops: &[(f32, Color)]) {
+        if self.err.is_some() || stops.is_empty() {
+            return;
+        }
+        let raw: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|(p, c)| D2D1_GRADIENT_STOP {
+                position: *p,
+                color: d2d_color(*c),
+            })
+            .collect();
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: v(s.rect.x, s.rect.y),
+            endPoint: v(s.rect.right(), s.rect.bottom()),
+        };
+        let radius = s.radii.clamp_to(&s.rect).top;
+        // SAFETY: Duraklar ve yapılar yerel; fırça bu çizimde kullanılıp bırakılır.
+        let r = unsafe {
+            let rt: &ID2D1RenderTarget = self.ctx;
+            rt.CreateGradientStopCollection(&raw, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+                .and_then(|coll| rt.CreateLinearGradientBrush(&props, None, &coll))
+                .map(|b| {
+                    self.ctx.FillRoundedRectangle(&rounded(s.rect, radius), &b);
+                })
+                .map_err(e("d2d_gradient"))
+        };
+        self.record(r);
+    }
+
     /// İç gölge (Figma INNER_SHADOW): şeklin dışı `c` renginde, `radius` (σ = r/2) ile
     /// bulanıklaştırılıp `offset_y` kaydırılır ve şeklin içine kırpılır.
     pub fn inner_shadow(&mut self, s: ShapeDip, c: Color, radius: f32, offset_y: f32) {

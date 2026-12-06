@@ -30,11 +30,11 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | P-02 | Z | 2 | yapıldı (kullanıcı denedi 2026-12-05) | kalan süre kapalı ve hover hapında; panelde duraklat / devam, sıfırla, atla; saniyelik tek atımlık zamanlayıcı yalnızca süre akarken ve notch görünürken; `docs/tasarim/arayuz.md` |
 | P-03 | O | 2 | yapıldı (ses kulakla denenmedi) | duvar saati alarmı (`ng_platform::alarm`, uykuda geçen süre sayılır), kısa genişleme, sistem bildirim sesi (`ng_platform::sound`), `[pomodoro] sound`; açılma `triggers.auto_open` ayarına uyar |
 | P-04 | Ol | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `pomodoro.toml` yalnızca geçişlerde yazılır; düzgün kapanış ve `WM_ENDSESSION` kalan süreyi, çökme bitiş anını bırakır; açılışta "devam / iptal" sorusu; `store::tests`, `tests::running_session_is_offered_again_after_restart` |
-| S-01 | Z | 2 | yapılıyor | tek oku-değiştir-yaz yolu ve canlı yenileme (ADR 0019); ayar penceresi dilim 4 (kendi D2D çizimimiz, kullanıcı kararı 2026-12-05) |
+| S-01 | Z | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0019, ADR 0022; `ng-settings` (kendi D2D çizimimiz, 7 sayfa: Genel, Görünüm, Notch, Medya, Odak ve Pomodoro, Gizlilik, Hakkında), `ng-core::setting::SettingChange`; tepsi menüsünde "Ayarlar"; tek yazma yolu `ConfigFile::update`. Kalan: Özelleştirme (V-06, S-02) ve Kısayollar (S-08) sonraki dilimlerde |
 | S-02 | O | 2 | planlandı |  |
-| S-03 | O | 2 | yapılıyor | ng-core i18n (TR/EN); dil `config.toml` değişince canlı uygulanır (ADR 0019) |
-| S-04 | O | 2 | planlandı |  |
-| S-05 | O | 2 | planlandı |  |
+| S-03 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ng-core i18n (TR/EN); dil `config.toml` ya da ayar penceresinden değişince canlı uygulanır (ADR 0019, ADR 0022) |
+| S-04 | O | 2 | yapıldı (ölçüldü) | pencere, D2D yüzeyi ve UI Automation ağacı yalnızca açıkken vardır (ADR 0022); boşta işlemci %0,00, kapanınca private bayt 66 → 42 MB, iş parçacığı 45 → 28 (dev yapısı, 2026-12-06) |
+| S-05 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | "Windows ile başlat": `ng-platform::autostart` (HKCU Run; kaynak kayıt defteri, `config.toml`'da yok), Genel sayfasında anahtar |
 | S-06 | O | 1 | yapıldı | ADR 0017; `[general] hide_from_capture` (varsayılan kapalı), ng-platform `window::set_hide_from_capture`; notch, gölge, menü, süzülen pencere ve ses çubuğu yakalamada yok (2026-12-04 doğrulandı). Ayarlar penceresindeki anahtar Faz 2; taskbar pencereleri Faz 5; `config.toml` değişince yeniden başlatmadan uygulanır (ADR 0019) |
 | V-01 | Z | 1 | yapıldı | crates/ng-theme (ADR 0009); 5 tema × 2 ton, tasarım v2 (Inter, ADR 0014 eki; `docs/tasarim/arayuz.md`); görüntüler `docs/gorsel/yeni-tasarim/v2/`; tema ve ton tepsi menüsünden ya da `config.toml`, ayarlar penceresi Faz 2 |
 | V-02 | Z | 1 | yapıldı | ng-theme `Shape` (varsayılan Yüzen Ada); notch/yüzen ada çiziliyor (docs/gorsel/faz1); şekil tepsi menüsünden seçilir ve `config.toml`'a yazılır (ADR 0015), ayarlar penceresi Faz 2 |

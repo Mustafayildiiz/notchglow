@@ -5,6 +5,8 @@
 //!
 //! - [`alarm`]: duvar saatine göre tek atımlık uyandırma (P-02, P-03, NF-04)
 //! - [`app_icon`]: uygulama ikonu (Shell; M-05 seçici)
+//! - [`appwin`]: olağan uygulama penceresi (ayarlar; S-01, S-04)
+//! - [`autostart`]: Windows ile başlat (S-05)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
 //! - [`crypto`]: CNG; SHA-256, ECDSA P-256, parola ile saklama (S-09, ADR 0018)
@@ -15,6 +17,8 @@
 //! - [`http`]: WinHTTP ile bloklayan GET (ADR 0013, NF-08)
 //! - [`single_instance`]: tek örnek kilidi
 //! - [`sound`]: Windows bildirim sesi (P-03)
+//! - [`open`]: klasörü, dosyayı ya da bağlantıyı kullanıcının uygulamasıyla açma
+//! - [`uia`]: kendi çizdiğimiz pencerenin UI Automation sağlayıcısı
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
@@ -26,7 +30,9 @@
 
 pub mod alarm;
 pub mod app_icon;
+pub mod appwin;
 pub mod audio;
+pub mod autostart;
 pub mod clock;
 pub mod com;
 pub mod console;
@@ -39,11 +45,13 @@ pub mod guard;
 pub mod hotkey;
 pub mod http;
 pub mod monitor;
+pub mod open;
 pub mod process;
 pub mod shell;
 pub mod single_instance;
 pub mod sound;
 pub mod tray;
+pub mod uia;
 pub mod watch;
 pub mod window;
 
