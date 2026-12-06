@@ -31,11 +31,13 @@ pub const OPEN_SCREEN: u32 = 311;
 pub const OPEN_MODULE: u32 = 312;
 pub const MONITOR: u32 = 313;
 pub const DEVICE: u32 = 314;
+pub const MASCOT: u32 = 315;
 pub const MOVE_UP: u32 = 320;
 pub const MOVE_DOWN: u32 = 340;
 pub const LYRICS: u32 = 400;
 pub const GLOW: u32 = 401;
 pub const PROGRESS: u32 = 402;
+pub const DANCER: u32 = 403;
 pub const SCOPE: u32 = 500;
 pub const FOCUS_AUTO: u32 = 501;
 pub const ALLOW_ADD: u32 = 502;
@@ -926,6 +928,13 @@ impl Builder<'_> {
             "settings-visibility",
             visibility.into(),
         );
+        self.toggle(
+            MASCOT,
+            Icon::Palet,
+            "settings-mascot",
+            n.mascot,
+            SettingChange::Mascot,
+        );
         let screen = [
             (OpenScreen::Smart, "settings-open-screen-smart"),
             (OpenScreen::Last, "settings-open-screen-last"),
@@ -1080,6 +1089,13 @@ impl Builder<'_> {
             "settings-glow",
             m.glow,
             SettingChange::Glow,
+        );
+        self.toggle(
+            DANCER,
+            Icon::Muzik,
+            "settings-dancer",
+            m.dancer,
+            SettingChange::Dancer,
         );
         let styles = [
             (ProgressStyle::Line, "settings-progress-line"),

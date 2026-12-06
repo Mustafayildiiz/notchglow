@@ -32,6 +32,6 @@ mod view;
 pub mod visibility;
 mod volume;
 
-pub use firefly::{paint_logo, tray_image};
+pub use firefly::{Mood, Pose, paint_logo, tray_image};
 pub use paint::Texts;
 pub use runtime::{DevOptions, Notch};

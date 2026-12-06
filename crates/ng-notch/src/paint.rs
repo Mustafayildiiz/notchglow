@@ -241,6 +241,13 @@ pub(crate) struct Ctx<'a> {
     pub others: bool,
     /// Odak modu açık (Pomodoro panelindeki düğme).
     pub focus_on: bool,
+    /// Boşta kapalı notch'taki Işıl; `None` ise çizilmez ve saat ortada kalır.
+    pub mascot: Option<crate::firefly::Pose>,
+    /// Medya çalarken kapalı/hover notch'ta ses dalgasının yerindeki Işıl.
+    pub dancer: Option<crate::firefly::Pose>,
+    /// Bu bağlam geçiş katmanını çiziyor: Işıl yerini ayırır ama çizilmez; yerleşince belirir
+    /// (şekil küçülürken Işıl'ın hedef yerinde asılı kalması bozuk görünüyordu).
+    pub in_flight: bool,
 }
 
 impl Ctx<'_> {
@@ -325,6 +332,14 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 (panel::hover_cover(w, h), panel::hover_title(w, h))
             };
             cover(p, c, c.at(b));
+            if let Some(pose) = c.dancer.filter(|_| !c.in_flight) {
+                let wave = if c.phase == Phase::Closed {
+                    panel::closed_wave(w, h)
+                } else {
+                    panel::hover_wave(w, h)
+                };
+                crate::firefly::paint_mascot(p, c.look, c.at(dancer_rect(wave, h)), pose);
+            }
             // Kapalıda ortada saat, hover'da şarkı adı (Figma v2 `231:2`).
             let clock;
             let title = if c.phase == Phase::Closed {
@@ -359,14 +374,29 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         }
         // Boşta: ortada saat (Figma 02 "Boşta — Saat").
         (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
+            // Işıl açıkken solda, saat sağda (Figma v2 "02 · Kapalı"); kapalıyken saat ortada.
+            let r = c.shape.rect;
+            let (rect, align) = match c.mascot {
+                Some(pose) => {
+                    if !c.in_flight {
+                        let at = c.at(panel::mascot(r.w, r.h));
+                        crate::firefly::paint_mascot(p, c.look, at, pose);
+                    }
+                    (
+                        RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
+                        Align::End,
+                    )
+                }
+                None => (r, Align::Center),
+            };
             p.text(
                 &clock_text(),
-                c.shape.rect,
+                rect,
                 style(
                     tokens::r#type::TYPE_13,
                     600,
                     c.c(tokens::color::TEXT_PRIMARY),
-                    Align::Center,
+                    align,
                 ),
             );
         }
@@ -1122,6 +1152,11 @@ impl Elem {
     }
 }
 
+/// Dans eden Işıl'ın kutusu: dalganın solunda başlar, dikeyde ortalanır (24×22).
+fn dancer_rect(wave: RectDip, h: f32) -> RectDip {
+    RectDip::new(wave.x, (h - 22.0) / 2.0, 24.0, 22.0)
+}
+
 /// Bir görünümün sahnesi: öğeler ve pencereye göre dikdörtgenleri (`panel.rs` ölçüleri).
 pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
     use panel::LyricsLayout as L;
@@ -1142,7 +1177,15 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
                 (Elem::Empty, c.at(r(20.0, 56.0, 360.0, 96.0))),
             ],
             (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
-                vec![(Elem::Title, c.shape.rect)]
+                let r = c.shape.rect;
+                match c.mascot {
+                    // Saat Işıl'ın sağında; Işıl öğe değil, yerleşince çizilir.
+                    Some(_) => {
+                        let left = panel::MASCOT_PAD + 24.0;
+                        vec![(Elem::Title, c.at(RectDip::new(left, 0.0, r.w - left, r.h)))]
+                    }
+                    None => vec![(Elem::Title, r)],
+                }
             }
             (Phase::Closed | Phase::Hover, None) => Vec::new(),
             _ => vec![(Elem::Body, c.shape.rect)],
@@ -1405,8 +1448,15 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
     };
     let (w, h) = (c.shape.rect.w, c.shape.rect.h);
     match c.phase {
-        Phase::Closed => (Some(wave(panel::closed_wave(w, h))), None),
-        Phase::Hover => (Some(wave(panel::hover_wave(w, h))), None),
+        // Işıl dalganın yerini aldıysa (müzikte dans) dalga çizilmez.
+        Phase::Closed => (
+            c.dancer.is_none().then(|| wave(panel::closed_wave(w, h))),
+            None,
+        ),
+        Phase::Hover => (
+            c.dancer.is_none().then(|| wave(panel::hover_wave(w, h))),
+            None,
+        ),
         Phase::Open => {
             use panel::LyricsLayout as L;
             let (wave_rect, dy) = match c.lyrics.map(|l| l.layout) {

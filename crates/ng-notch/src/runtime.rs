@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ng_core::config::{self, MonitorMode, Visibility};
 use ng_core::hotkey::{self, HotkeySlot};
@@ -56,6 +56,10 @@ pub const TRIM_DELAY: Duration = Duration::from_secs(2);
 pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 /// Açık panelde süre etiketi bu aralıkla yenilenir (yalnızca açıkken ve çalarken; NF-04).
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
+/// Göz kırpmada gözün kapalı kaldığı süre.
+const BLINK_HOLD: Duration = Duration::from_millis(140);
+/// Işıl'ın dans karesi süresi (yaklaşık 14 kare/sn).
+const DANCE_STEP: Duration = Duration::from_millis(70);
 /// Dakika zamanlayıcısı dakika başından biraz sonra çalsın (erken çalıp eski dakikayı
 /// çizmesin).
 const MINUTE_SLACK: Duration = Duration::from_millis(40);
@@ -101,10 +105,14 @@ enum ViewTimer {
     Lyric,
     /// Kapalı hapın saati: dakika başı (tasarım v2).
     Minute,
+    /// Işıl göz kırpar (X-11): kırpma anı ve gözün açılması.
+    Blink,
+    /// Işıl'ın dans karesi değişir (müzik çalarken, kapalı notch).
+    Dance,
 }
 
 impl ViewTimer {
-    const ALL: [ViewTimer; 10] = [
+    const ALL: [ViewTimer; 12] = [
         ViewTimer::Machine(Timer::Dwell),
         ViewTimer::Machine(Timer::Close),
         ViewTimer::Machine(Timer::Pulse),
@@ -115,6 +123,8 @@ impl ViewTimer {
         ViewTimer::Wave,
         ViewTimer::Lyric,
         ViewTimer::Minute,
+        ViewTimer::Blink,
+        ViewTimer::Dance,
     ];
 
     const fn code(self) -> u32 {
@@ -129,6 +139,8 @@ impl ViewTimer {
             ViewTimer::Wave => 7,
             ViewTimer::Lyric => 8,
             ViewTimer::Minute => 9,
+            ViewTimer::Blink => 10,
+            ViewTimer::Dance => 11,
         }
     }
 
@@ -174,6 +186,8 @@ pub struct DevOptions {
     pub focus: bool,
     /// Odak modunun kısayol bildirimi ekranda kalsın (görsel karşılaştırma).
     pub focus_toast: bool,
+    /// Işıl bu durumda dursun (agent durumları için kaynak gelene kadar görsel karşılaştırma).
+    pub mood: Option<crate::firefly::Mood>,
 }
 
 /// Saydamlık ya da güç tasarrufu değişince notch'u uyandırır (ADR 0006).
@@ -218,6 +232,23 @@ pub struct Notch {
     lyrics_view: bool,
     /// Sözlerde tekerlekle gezilen yer.
     lyrics_scroll: Scroll,
+    /// Işıl'ın gözü kapalı (göz kırpma anı).
+    blink: bool,
+    /// Göz kırpma zamanlayıcısı kurulu görünümler (bit = görünüm sırası).
+    blink_armed: u32,
+    /// Dans zamanlayıcısı kurulu görünümler (bit = görünüm sırası).
+    dance_armed: u32,
+    /// Dans sürüyor (müzik çalıyor, hap görünüyor): kare saatten çıkar. `dance_armed`'dan ayrıdır,
+    /// çünkü zamanlayıcı tetiklenince o bit çizimden önce temizlenir.
+    dancing: u32,
+    started: Instant,
+    /// `[media] dancer`: müzikte Işıl dalganın yerinde.
+    dancer_cfg: bool,
+    /// Işıl'ı zorla bu durumda göster (`DevOptions::mood`).
+    dev_mood: Option<crate::firefly::Mood>,
+    /// Sayfalar arası tekerlek gezinmesi: biriken tekerlek adımı ve son geçiş anı.
+    page_acc: i32,
+    page_at: Option<Instant>,
     /// Söz modülüne son bildirilen "sözler ekranda" (ADR 0013: istek yalnızca o zaman).
     lyrics_want: bool,
     /// Notch'tan modüllere komutlar (ADR 0008).
@@ -308,6 +339,15 @@ impl Notch {
             lyrics: None,
             lyrics_view: dev.lyrics,
             lyrics_scroll: Scroll::default(),
+            blink: false,
+            blink_armed: 0,
+            dance_armed: 0,
+            dancing: 0,
+            started: Instant::now(),
+            dancer_cfg: media.dancer,
+            dev_mood: dev.mood,
+            page_acc: 0,
+            page_at: None,
             lyrics_want: false,
             events,
             look,
@@ -397,7 +437,49 @@ impl Notch {
             volume: self.volume,
             others: self.selector.select(&self.cfg.priority).secondary.is_some(),
             focus_on: self.focus.on(),
+            mascot: self.mascot(),
+            dancer: self.dancer(),
         }
+    }
+
+    /// Müzik çalarken dalganın yerindeki Işıl; ayarlardan kapalıysa `None` (dalga çizilir).
+    fn dancer(&self) -> Option<crate::firefly::Pose> {
+        use crate::firefly::{Mood, Pose};
+        if !self.cfg.mascot || !self.dancer_cfg {
+            return None;
+        }
+        let mood = if self.focus.on() {
+            Mood::Focus
+        } else {
+            Mood::Idle
+        };
+        Some(if self.dancing != 0 {
+            let step = self.started.elapsed().as_millis() / DANCE_STEP.as_millis();
+            Pose::dancing(mood, (step % u128::from(Pose::DANCE_FRAMES)) as u32)
+        } else {
+            Pose {
+                mood,
+                ..Pose::default()
+            }
+        })
+    }
+
+    /// Kapalı notch'taki Işıl'ın duruşu; ayarlardan kapalıysa `None` (X-03).
+    fn mascot(&self) -> Option<crate::firefly::Pose> {
+        use crate::firefly::{Mood, Pose};
+        if !self.cfg.mascot {
+            return None;
+        }
+        let mood = self.dev_mood.unwrap_or(if self.focus.on() {
+            Mood::Focus
+        } else {
+            Mood::Idle
+        });
+        Some(Pose {
+            mood,
+            blink: self.blink,
+            ..Pose::default()
+        })
     }
 
     /// Monitör moduna göre görünümleri (yeniden) kurar (N-05).
@@ -500,6 +582,7 @@ impl Notch {
         self.update_location_hook();
         self.triggers = Triggers::from(&cfg.triggers);
         self.glow_on = media.glow;
+        self.dancer_cfg = media.dancer;
         self.wave_progress = media.progress_style == config::ProgressStyle::Wave;
         self.lyrics_cfg = lyrics.clone();
         self.texts = texts;
@@ -851,6 +934,50 @@ impl Notch {
         } else {
             self.timers.stop(ViewTimer::Minute.id(i));
         }
+        let visible = settled && pill && !v.hiding;
+        // Çalıyor: dalganın "canlı" ölçütüyle aynı (ilerleme bilgisi vermeyen oynatıcılar da).
+        let playing = c.as_ref().is_some_and(|c| c.media().is_some() && c.live);
+        self.update_blink(i, visible && c.is_none());
+        self.update_dance(i, visible && playing);
+    }
+
+    /// Işıl dalganın yerinde dans eder: yalnızca müzik çalarken, kapalı/hover hapta görünürken,
+    /// 14 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
+    fn update_dance(&mut self, i: usize, visible: bool) {
+        let id = ViewTimer::Dance.id(i);
+        let bit = 1u32 << i.min(31);
+        let on = visible && self.cfg.mascot && self.dancer_cfg && !self.look.custom.reduce_motion;
+        if on {
+            self.dancing |= bit;
+            if self.dance_armed & bit == 0 {
+                self.dance_armed |= bit;
+                self.timers.start(id, DANCE_STEP);
+            }
+        } else if self.dancing & bit != 0 {
+            self.timers.stop(id);
+            self.dance_armed &= !bit;
+            self.dancing &= !bit;
+            self.redraw(i);
+        }
+    }
+
+    /// Işıl göz kırpar: yalnızca boşta kapalı notch'ta görünürken, 4–8 sn'de bir; hareketi
+    /// azalt açıkken kırpma yok (X-11). Tek atımlık zamanlayıcı, polling yok (NF-04).
+    fn update_blink(&mut self, i: usize, visible: bool) {
+        let id = ViewTimer::Blink.id(i);
+        let on = visible && self.cfg.mascot && !self.look.custom.reduce_motion;
+        let bit = 1u32 << i.min(31);
+        if !on {
+            self.timers.stop(id);
+            self.blink_armed &= !bit;
+            self.blink = false;
+        } else if !self.blink && self.blink_armed & bit == 0 {
+            self.blink_armed |= bit;
+            let ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| u64::from(d.subsec_millis()));
+            self.timers.start(id, Duration::from_millis(4000 + ms * 4));
+        }
     }
 
     /// Söz satırı zamanlayıcısı: yalnızca söz görünümü ekranda, yerleşmiş, senkron sözler
@@ -954,7 +1081,7 @@ impl Notch {
         }
         let c = self.content_for(i);
         let Some(p) = self.pane(c.as_ref()) else {
-            return;
+            return self.page_wheel(i, delta);
         };
         let active = match p.state {
             Some(LyricsState::Synced(l)) => {
@@ -969,6 +1096,57 @@ impl Notch {
         if moved {
             self.redraw(i);
         }
+    }
+
+    /// Açık notch'ta tekerlekle sayfalar (Medya, Pomodoro) arasında gezme: aşağı sonraki,
+    /// yukarı önceki sayfa. Dokunmatik yüzeyin küçük adımları birikir; geçiş sonrası kısa
+    /// bir bekleme tek kaydırmanın birden çok sayfa atlamasını önler.
+    fn page_wheel(&mut self, i: usize, delta: i16) {
+        const STEP: i32 = 120;
+        const COOLDOWN: Duration = Duration::from_millis(350);
+        if self.page_at.is_some_and(|t| t.elapsed() < COOLDOWN) {
+            return;
+        }
+        // Yön değişince birikim sıfırlanır.
+        if self.page_acc.signum() * i32::from(delta).signum() < 0 {
+            self.page_acc = 0;
+        }
+        self.page_acc += i32::from(delta);
+        if self.page_acc.abs() < STEP {
+            return;
+        }
+        let forward = self.page_acc < 0;
+        self.page_acc = 0;
+        let pages = [
+            Some(panel::TAB_MEDIA),
+            self.selector
+                .get(POMODORO)
+                .is_some()
+                .then_some(panel::TAB_POMODORO),
+        ];
+        let pages: Vec<usize> = pages.into_iter().flatten().collect();
+        let content = self.content_for(i);
+        let shown = if content.as_ref().and_then(|c| c.pomodoro()).is_some() {
+            panel::TAB_POMODORO
+        } else {
+            panel::TAB_MEDIA
+        };
+        let Some(at) = pages.iter().position(|&t| t == shown) else {
+            return;
+        };
+        let to = if forward {
+            at + 1
+        } else {
+            match at.checked_sub(1) {
+                Some(k) => k,
+                None => return,
+            }
+        };
+        let Some(&tab) = pages.get(to) else {
+            return;
+        };
+        self.page_at = Some(Instant::now());
+        self.select_tab(i, tab);
     }
 
     /// Tıklanan söz satırına sarar (yalnızca senkron sözler).
@@ -1591,6 +1769,21 @@ impl Notch {
             ViewTimer::Minute => {
                 self.redraw(i);
                 self.update_clock(i);
+            }
+            ViewTimer::Dance => {
+                self.dance_armed &= !(1u32 << i.min(31));
+                self.redraw(i);
+                self.update_clock(i);
+            }
+            ViewTimer::Blink => {
+                self.blink_armed &= !(1u32 << i.min(31));
+                self.blink = !self.blink;
+                self.redraw(i);
+                if self.blink {
+                    self.timers.start(id, BLINK_HOLD);
+                } else {
+                    self.update_clock(i);
+                }
             }
             ViewTimer::Hide => {
                 if self.views[i].hiding {

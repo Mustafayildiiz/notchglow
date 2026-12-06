@@ -84,7 +84,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | U-04 | Z | 4 | yapılıyor | spike 05 (içerik okunmadı) |
 | X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`); v2 (2026-11-30): gövde albüm tonunda, ton temanın yüzey rengine `fx/album-tint-strength` oranında karışır (`paint::album_tint`); dış parıltı Liquid Glass'ta kapalı (`fx/glow-strength` 0), diğer temalarda duruyor; `[media] glow` ile kapatılır |
 | X-02 | O | 4 | planlandı |  |
-| X-03 | D | 2 | planlandı |  |
+| X-03 | D | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0027; `firefly::paint_mascot`, `Mood`, `[notch] mascot`. Boşta ve odak çalışıyor; müzikte dalganın yerinde dans (`[media] dancer`); agent durumları (çalışıyor/soru/hata) çizili, kaynak Faz 3 agent modülü |
 | X-04 | O | 3 | planlandı |  |
 | X-05 | D | 6 | planlandı |  |
 | X-06 | D | 6 | planlandı |  |
@@ -122,7 +122,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | S-09 | O | 1 | yapıldı | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
 | T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. "Odak modu" satırı (F-06) ve güncelleme satırı var; Ayarlar ve taskbar maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
-| X-11 | D | 2 | planlandı |  |
+| X-11 | D | 2 | kısmen | ADR 0027; göz kırpma (4–8 sn) ve hareketi azalt hazır. Uçuş ve pil %15 animasyonu bildirim/pil modülü gelince |
 | S-10 | O | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0025; seçimler anında ayar olarak yazılır: gerçek notch ve pencerenin kendisi temalanır. Işıl ve taskbar önizlemesi o modüller gelince |
 | NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50) |
 | NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
