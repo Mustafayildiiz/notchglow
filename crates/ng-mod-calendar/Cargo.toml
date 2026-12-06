@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+ng-core.workspace = true
+ng-platform.workspace = true
 
 [lints]
 workspace = true

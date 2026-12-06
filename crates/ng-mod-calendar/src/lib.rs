@@ -9,8 +9,10 @@
 //! yazılmaz. Sınırsız yinelenen kural yalnızca istenen pencere kadar açılır.
 #![forbid(unsafe_code)]
 
+mod feed;
 mod ics;
 mod rrule;
+mod source;
 mod zone;
 
 use std::collections::{HashMap, HashSet};
@@ -20,6 +22,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 
 use ics::{DtValue, RawEvent};
+
+pub use feed::{Feed, Settings, Snapshot};
 
 /// Bir takvimden en çok bu kadar etkinlik okunur (bozuk ya da kötü niyetli dosyaya karşı).
 const MAX_EVENTS: usize = 20_000;
