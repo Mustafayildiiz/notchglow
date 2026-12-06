@@ -169,6 +169,9 @@ pub(crate) struct Ui {
     pub drag: Option<f32>,
     /// Ses çubuğu açık (ses düğmesi vurgulu).
     pub volume: bool,
+    /// Klavyeyle odaklanan öğe (V-08): halkası çizilir. Fareyle tıklayınca ya da klavye
+    /// gezinmesi bitince `None`.
+    pub kbd: Option<Hit>,
 }
 
 /// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,
@@ -320,8 +323,55 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         if c.phase == Phase::Open {
             tabs(p, c);
         }
-        return pomodoro::paint::content(p, c, v, d);
+        pomodoro::paint::content(p, c, v, d);
+        focus_ring(p, c);
+        return;
     }
+    open_content(p, c);
+    focus_ring(p, c);
+}
+
+/// V-08 klavye odak halkası (Figma `128:1898`): `color/focus-ring`, 2 px çizgi, öğeden 2 px
+/// dışta. Yalnızca açık panelde; fareyle gösterilmez (`ui.kbd` yalnızca tuşla dolar).
+fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    let Some(hit) = c.ui.kbd.filter(|_| c.phase == Phase::Open) else {
+        return;
+    };
+    let dy = c.lyrics.and_then(|l| l.layout.controls_dy()).unwrap_or(0.0);
+    let (rect, radius) = match hit {
+        Hit::Tab(i) => (panel::tab(i), 8.0),
+        Hit::Progress(_) => (panel::down(panel::progress_hit(), dy), 10.0),
+        Hit::Prev => (panel::down(panel::prev(), dy), 16.0),
+        Hit::Toggle => (panel::down(panel::toggle(), dy), 22.0),
+        Hit::Next => (panel::down(panel::next(), dy), 16.0),
+        Hit::Lyrics => (panel::down(panel::lyrics(), dy), 16.0),
+        Hit::Chip => (panel::down(panel::chip(), dy), 10.0),
+        Hit::Volume => (panel::volume_handle(c.shape.rect.h), 7.0),
+        Hit::PopOut => (panel::popout(), 12.0),
+        Hit::Row(k) => (panel::row(k), 10.0),
+        Hit::Pomodoro(b) => {
+            let Some(d) = c.content.and_then(ViewState::pomodoro) else {
+                return;
+            };
+            let Some(pl) = pomodoro::paint::placed(p, c, d)
+                .into_iter()
+                .find(|x| x.button == b)
+            else {
+                return;
+            };
+            (pl.rect, pl.rect.h / 2.0)
+        }
+        _ => return,
+    };
+    let r = c.at(rect).inflate(3.0);
+    p.stroke_shape(
+        rounded(r, radius + 3.0),
+        c.c(tokens::color::FOCUS_RING),
+        2.0,
+    );
+}
+
+fn open_content(p: &mut Painter<'_>, c: &Ctx<'_>) {
     match (c.phase, c.media()) {
         (Phase::Closed | Phase::Hover, Some((v, _))) => {
             // Tasarım v2 (`231:2`): solda dalga, ortada yazı (Semi Bold 13), sağda kapak.

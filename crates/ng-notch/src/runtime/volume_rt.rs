@@ -323,6 +323,14 @@ impl Notch {
         self.volume_changed();
     }
 
+    /// Klavyeyle ±5 puan (V-08).
+    pub(super) fn kbd_volume(&mut self, dir: i32) {
+        if let Some(v) = self.volume {
+            let to = (i32::from(v.percent) + 5 * dir.signum()).clamp(0, 100);
+            self.set_volume(to as u8);
+        }
+    }
+
     /// Tekerlek çubuğun ya da tutamacın üstünde.
     pub(super) fn volume_wheel(&mut self, delta: i16) {
         if let Some(v) = self.volume {

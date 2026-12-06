@@ -24,7 +24,7 @@ use ng_platform::geom::RectPx;
 use ng_platform::hotkey::{HotkeyError, HotkeyHandle};
 use ng_platform::monitor::{self, MonitorInfo};
 use ng_platform::shell::{self, AppBar, FullscreenHint, ShellEvents, ShellHooks};
-use ng_platform::window::WindowMsg;
+use ng_platform::window::{Hwnd, WindowMsg};
 use ng_render::backdrop::{EffectsWatch, WinrtCompositor, effects_available};
 use ng_render::{Gpu, RenderError};
 use ng_theme::Look;
@@ -41,6 +41,7 @@ use crate::view::{Inbox, Src, Style, View};
 
 mod float_rt;
 mod focus_rt;
+mod kbd_rt;
 mod menu_rt;
 mod update_rt;
 mod volume_rt;
@@ -265,6 +266,10 @@ pub struct Notch {
     glass_on: bool,
     selector: Selector,
     last_opened: Option<ModuleId>,
+    /// Klavye gezinmesi (V-08) hangi görünümde sürüyor ve önceki ön plan penceresi.
+    kbd_view: Option<usize>,
+    kbd_float: bool,
+    kbd_prev: Option<Hwnd>,
     /// Açık panelde sekmeden seçilen modül; panel kapanınca unutulur.
     tab: Option<ModuleId>,
     fullscreen_hint: FullscreenHint,
@@ -361,6 +366,9 @@ impl Notch {
             glass_on: has_glass && effects_available() && !dev.no_glass,
             selector: Selector::new(),
             last_opened: None,
+            kbd_view: None,
+            kbd_float: false,
+            kbd_prev: None,
             tab: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
@@ -445,7 +453,7 @@ impl Notch {
     /// Müzik çalarken dalganın yerindeki Işıl; ayarlardan kapalıysa `None` (dalga çizilir).
     fn dancer(&self) -> Option<crate::firefly::Pose> {
         use crate::firefly::{Mood, Pose};
-        if !self.cfg.mascot || !self.dancer_cfg {
+        if !self.dancer_cfg {
             return None;
         }
         let mood = if self.focus.on() {
@@ -539,6 +547,9 @@ impl Notch {
 
     fn rebuild(&mut self) {
         logging::info("notch", "views_rebuilt");
+        self.kbd_view = None;
+        self.kbd_float = false;
+        self.kbd_prev = None;
         if let Err(kind) = self.build_views() {
             logging::error("notch", kind);
         }
@@ -711,6 +722,10 @@ impl Notch {
             }
         }
         if let Some((to, spring)) = animate {
+            // Panel kapanınca klavye önceki pencereye döner (V-08).
+            if to != Phase::Open && self.kbd_view == Some(i) {
+                self.kbd_release(true);
+            }
             if visible == Some(false) {
                 // Gizlenirken animasyon yok: kapalı şekle hemen yerleşir, sonra söner.
                 self.views[i].reset_motion();
@@ -946,7 +961,7 @@ impl Notch {
     fn update_dance(&mut self, i: usize, visible: bool) {
         let id = ViewTimer::Dance.id(i);
         let bit = 1u32 << i.min(31);
-        let on = visible && self.cfg.mascot && self.dancer_cfg && !self.look.custom.reduce_motion;
+        let on = visible && self.dancer_cfg && !self.look.custom.reduce_motion;
         if on {
             self.dancing |= bit;
             if self.dance_armed & bit == 0 {
@@ -1325,6 +1340,11 @@ impl Notch {
         let Some(hit) = self.panel_hit(i, x, y) else {
             return false;
         };
+        self.activate_hit(i, hit)
+    }
+
+    /// Panel öğesini etkinleştirir (fare tıklaması ya da Enter/Boşluk); öğeye denk geldiyse `true`.
+    fn activate_hit(&mut self, i: usize, hit: Hit) -> bool {
         if hit == Hit::Notice {
             self.restart_for_update();
             return true;
@@ -1627,7 +1647,10 @@ impl Notch {
                     self.views[i].pointer_in = false;
                     self.step(i, Input::PointerLeave);
                 }
+                (Src::Notch, WindowMsg::Key(k)) => self.kbd_key(i, k),
+                (Src::Notch, WindowMsg::Deactivated) => self.kbd_lost(),
                 (Src::Notch, WindowMsg::LButtonDown { x, y }) => {
+                    self.kbd_hide_ring(i);
                     // Kullanıcının etkileşimde olduğu öğe (8.1 #11; ADR 0008).
                     let sel = if self.views[i].machine.phase() == Phase::Open {
                         self.open_module()
@@ -1810,6 +1833,16 @@ impl Notch {
         }
         logging::info("notch", "hotkey_pressed");
         self.dismissed = false;
+        let prev = Self::kbd_foreground();
+        // Süzülen söz penceresi açıkken kısayol klavyeyi ona verir; ikinci basış geri alır.
+        if self.float.is_some() {
+            if self.kbd_float {
+                self.kbd_release(true);
+            } else {
+                self.float_kbd_acquire(prev);
+            }
+            return;
+        }
         let fg = shell::foreground().map(|f| f.rect);
         let i = fg
             .and_then(|r| {
@@ -1825,6 +1858,10 @@ impl Notch {
             self.reevaluate(i);
         }
         self.step(i, Input::Hotkey);
+        // V-08: kısayolla açılan panel klavyeyi alır (halka ilk tuşta belirir).
+        if self.views[i].machine.phase() == Phase::Open {
+            self.kbd_acquire(i, prev);
+        }
     }
 
     /// Kabuk olayları (ADR 0011).

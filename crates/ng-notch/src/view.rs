@@ -255,6 +255,7 @@ impl View {
         };
         let window = PopupWindow::new("NotchGlow.Notch", bounds, handler(Src::Notch))
             .map_err(|_| "notch_window_failed")?;
+        window.enable_keys();
         let pad = (EFFECT_PAD * scale).round() as i32;
         let fx_bounds = RectPx::new(
             bounds.left - pad,

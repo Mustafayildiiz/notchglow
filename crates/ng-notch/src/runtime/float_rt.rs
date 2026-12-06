@@ -14,7 +14,7 @@ use ng_core::state::{self, LyricsSpot};
 use ng_core::{ImageHandle, LyricsCommand, LyricsState, MediaCommand, TrackKey, logging};
 use ng_platform::geom::{RectPx, RegionShape};
 use ng_platform::monitor;
-use ng_platform::window::{PopupWindow, WindowMsg};
+use ng_platform::window::{MenuKey, PopupWindow, WindowMsg};
 use ng_render::backdrop::Backdrop;
 use ng_render::{Image, Radii, RectDip, ShapeDip, Surface};
 
@@ -45,6 +45,8 @@ pub(super) struct FloatView {
     dpi: u32,
     size_px: (u32, u32),
     hover: FHit,
+    /// Klavyeyle odaklanan öğe (V-08).
+    kbd: Option<FHit>,
     scroll: Scroll,
     lines: LineLayer,
 }
@@ -219,6 +221,7 @@ impl Notch {
                 return;
             }
         };
+        window.enable_keys();
         let size_px = (bounds.width() as u32, bounds.height() as u32);
         let surface = match Surface::new(&gpu, window.hwnd(), size_px, mon.dpi) {
             Ok(s) => s,
@@ -240,6 +243,7 @@ impl Notch {
             dpi: mon.dpi,
             size_px,
             hover: FHit::None,
+            kbd: None,
             scroll: Scroll::default(),
             lines: LineLayer::default(),
         });
@@ -258,6 +262,7 @@ impl Notch {
 
     /// Pencereyi kapatır; konum ve boyut saklanır.
     pub(super) fn close_float(&mut self) {
+        self.kbd_release(true);
         let Some(f) = self.float.take() else { return };
         if self.bar.as_ref().is_some_and(|b| b.owner == Owner::Float) {
             self.drop_volume();
@@ -349,6 +354,7 @@ impl Notch {
             cover: f.cover.as_ref().map(|(_, i)| i),
             texts: &self.texts,
             hover,
+            kbd: f.kbd,
             volume_open,
             volume: style.volume,
             scroll: f.scroll,
@@ -438,6 +444,7 @@ impl Notch {
                 let hit = f
                     .layout()
                     .hit(x as f32 / s, y as f32 / s, media, retry, unsynced);
+                self.float_kbd_clear();
                 self.float_click(hit);
             }
             WindowMsg::Wheel { delta } if f.hover == FHit::Volume => self.volume_wheel(delta),
@@ -499,6 +506,8 @@ impl Notch {
                     f.backdrop = b;
                 }
             }
+            WindowMsg::Key(k) => self.float_key(k),
+            WindowMsg::Deactivated => self.kbd_lost(),
             _ => {}
         }
     }
@@ -587,5 +596,154 @@ impl Notch {
             Err(e) => logging::warn("notch", e.kind),
         }
         self.redraw_float();
+    }
+}
+
+// ---- Klavyeyle gezinme (V-08, ADR 0028) ----
+
+/// Ok tuşlarıyla bu kadar yüzde ya da saniye ayarlanır.
+const SEEK_STEP: Duration = Duration::from_secs(5);
+
+impl Notch {
+    /// Süzülen pencerenin gezinme sırası.
+    fn float_order(&self) -> Vec<FHit> {
+        let media = self
+            .selector
+            .get(MEDIA)
+            .is_some_and(|p| p.view.media().is_some());
+        let progress = self.selector.get(MEDIA).and_then(|p| p.view.progress);
+        let lyrics = self.float_lyrics();
+        let retry = matches!(lyrics, Some(LyricsState::Failed { .. }));
+        let unsynced = self
+            .float
+            .as_ref()
+            .is_some_and(|f| float::unsynced(lyrics.as_ref(), f.scroll, progress, Instant::now()));
+        let mut o = vec![FHit::Back, FHit::Close];
+        if lyrics.is_some() && !retry {
+            o.push(FHit::Line(0));
+        }
+        if unsynced {
+            o.push(FHit::Sync);
+        }
+        if retry {
+            o.push(FHit::Retry);
+        }
+        if media {
+            o.extend([
+                FHit::Progress(0.0),
+                FHit::Prev,
+                FHit::Toggle,
+                FHit::Next,
+                FHit::Volume,
+            ]);
+        }
+        o
+    }
+
+    /// Süzülen pencere kısayolla klavyeyi alır; önceki pencere saklanır.
+    pub(super) fn float_kbd_acquire(&mut self, prev: Option<ng_platform::window::Hwnd>) {
+        let Some(f) = &self.float else { return };
+        if f.window.activate() {
+            self.kbd_float = true;
+            self.kbd_prev = prev;
+        } else {
+            logging::info("notch", "kbd_activate_refused");
+        }
+    }
+
+    /// Halkayı siler (gezinme bitti ya da fareyle tıklandı).
+    pub(super) fn float_kbd_clear(&mut self) {
+        if let Some(f) = self.float.as_mut()
+            && f.kbd.take().is_some()
+        {
+            self.redraw_float();
+        }
+    }
+
+    fn float_key(&mut self, k: MenuKey) {
+        if !self.kbd_float {
+            return;
+        }
+        let order = self.float_order();
+        let cur = self.float.as_ref().and_then(|f| f.kbd).and_then(|h| {
+            order
+                .iter()
+                .position(|o| std::mem::discriminant(o) == std::mem::discriminant(&h))
+        });
+        let adjustable = matches!(
+            cur.map(|c| order[c]),
+            Some(FHit::Progress(_) | FHit::Volume | FHit::Line(_))
+        );
+        let to = match super::kbd_rt::act(k, adjustable) {
+            super::kbd_rt::Act::Move(fwd) => super::kbd_rt::step(cur, order.len(), fwd),
+            super::kbd_rt::Act::First => 0,
+            super::kbd_rt::Act::Last => order.len() - 1,
+            super::kbd_rt::Act::Close => {
+                self.kbd_release(true);
+                return;
+            }
+            super::kbd_rt::Act::Activate => {
+                if let Some(c) = cur
+                    && !matches!(order[c], FHit::Progress(_))
+                {
+                    self.float_click(order[c]);
+                }
+                return;
+            }
+            super::kbd_rt::Act::Adjust(d) => {
+                if let Some(c) = cur {
+                    self.float_adjust(order[c], d);
+                }
+                return;
+            }
+        };
+        if let Some(f) = self.float.as_mut() {
+            f.kbd = Some(order[to]);
+        }
+        self.redraw_float();
+    }
+
+    fn float_adjust(&mut self, hit: FHit, dir: i32) {
+        match hit {
+            FHit::Progress(_) => self.kbd_seek(dir),
+            FHit::Volume => self.kbd_volume(dir),
+            FHit::Line(_) => {
+                let progress = self.selector.get(MEDIA).and_then(|p| p.view.progress);
+                let Some(lyrics) = self.float_lyrics() else {
+                    return;
+                };
+                let active = match &lyrics {
+                    LyricsState::Synced(l) => paint::active_line(progress, Instant::now(), l),
+                    _ => -1,
+                };
+                let Some(f) = self.float.as_mut() else { return };
+                let rows = f.layout().plain_rows();
+                let moved = f
+                    .scroll
+                    .wheel(120 * dir as i16, Some(&lyrics), active, rows);
+                self.timers.stop(super::FLOAT_BROWSE_TIMER);
+                if moved {
+                    self.redraw_float();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `dir` yönünde 5 sn sarar (yalnızca sarılabilen medyada).
+    pub(super) fn kbd_seek(&mut self, dir: i32) {
+        let view = self.selector.get(MEDIA).map(|p| p.view.clone());
+        let Some(view) = view else { return };
+        let can = view.media().is_some_and(|m| m.can_seek);
+        let (true, Some(p)) = (can, view.progress) else {
+            return;
+        };
+        let now = p.position_at(Instant::now());
+        let to = if dir > 0 {
+            (now + SEEK_STEP).min(p.duration)
+        } else {
+            now.saturating_sub(SEEK_STEP)
+        };
+        self.command(MediaCommand::Seek(to));
     }
 }

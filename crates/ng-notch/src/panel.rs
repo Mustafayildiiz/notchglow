@@ -181,7 +181,7 @@ pub fn track_active() -> RectDip {
     r(55.0, 139.0, 290.0, 6.0)
 }
 /// İlerleme isabet alanı: izin çevresindeki satır.
-fn progress_hit() -> RectDip {
+pub fn progress_hit() -> RectDip {
     r(45.0, 128.0, 306.0, 28.0)
 }
 /// Sürükleme düğmesi (24,8×16) ve zaman balonu (37×18, düğmenin üstünde).
