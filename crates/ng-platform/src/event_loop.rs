@@ -64,6 +64,8 @@ pub enum Signal {
     Shell(ShellEvents),
     /// Bildirim alanı simgesi (`tray::TrayIcon`).
     Tray(TrayEvent),
+    /// Yüksek Kontrast ya da animasyon ayarı değişti (`a11y`).
+    Accessibility,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,6 +287,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         // Gezgin yeniden başladı: simge yeniden eklenir.
         _ if tray::is_taskbar_created(msg) => {
             tray::request_refresh(hwnd);
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE if crate::a11y::is_change(wparam.0) => {
+            call_handler(Signal::Accessibility);
             LRESULT(0)
         }
         // SAFETY: Parametre WM_SETTINGCHANGE'indir.
