@@ -249,6 +249,8 @@ dependencies = [
  "ng-mod-update",
  "ng-notch",
  "ng-platform",
+ "ng-render",
+ "ng-settings",
 ]
 
 [[package]]

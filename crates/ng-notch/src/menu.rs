@@ -62,8 +62,10 @@ pub(crate) enum Page {
 pub(crate) enum Item {
     /// Notch'u gizle ya da göster.
     Toggle,
-    /// Görünüm sayfasını açar. Ayarlar penceresi gelince buradan oraya gidilebilir.
+    /// Görünüm sayfasını açar (hızlı geçiş; tüm ayarlar pencerededir).
     Appearance,
+    /// Ayarlar penceresini açar (S-01).
+    Settings,
     /// Odak modunu açar ya da kapatır (F-06).
     Focus,
     /// Güncelleme satırı: ne yaptığı duruma bağlı.
@@ -90,6 +92,7 @@ const MAIN: &[Part] = &[
     Part::Item(Item::Toggle),
     Part::Item(Item::Appearance),
     Part::Item(Item::Focus),
+    Part::Item(Item::Settings),
     Part::Divider,
     Part::Item(Item::Exit),
 ];
@@ -101,6 +104,7 @@ const MAIN_UPDATE: &[Part] = &[
     Part::Item(Item::Appearance),
     Part::Item(Item::Focus),
     Part::Item(Item::Update),
+    Part::Item(Item::Settings),
     Part::Divider,
     Part::Item(Item::Exit),
 ];
@@ -309,6 +313,7 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
         Item::Appearance => (Some(Icon::Palet), &c.texts.tray_appearance, 400),
         Item::Focus => (Some(Icon::Odak), &c.texts.focus.name, 400),
+        Item::Settings => (Some(Icon::Genel), &c.texts.tray_settings, 400),
         Item::Update => (
             Some(Icon::Yenile),
             row.as_ref().map_or(&c.texts.update.check, |r| &r.label),
@@ -414,8 +419,8 @@ mod tests {
     fn layout_follows_figma() {
         let ys = |page| items(page).map(|(_, r)| r.y).collect::<Vec<_>>();
         // Figma `286:31234` ve "Odak modu — taslak": başlık 7–55, satırlar 60, 96, 132, 171.
-        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 132.0, 171.0]);
-        assert_eq!(height(MAIN_PAGE), 212.0);
+        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 132.0, 168.0, 207.0]);
+        assert_eq!(height(MAIN_PAGE), 248.0);
         // Figma `291:31350`: geri 7, temalar 46..190, tonlar 229 ve 265, şekiller 304 ve 340.
         assert_eq!(
             ys(Page::Look),
@@ -431,11 +436,12 @@ mod tests {
         // Figma `293:31294`: güncelleme satırı odak satırının altında.
         let page = Page::Main { update: true };
         let ys: Vec<f32> = items(page).map(|(_, r)| r.y).collect();
-        assert_eq!(ys, [60.0, 96.0, 132.0, 168.0, 207.0]);
-        assert_eq!(height(page), 248.0);
+        assert_eq!(ys, [60.0, 96.0, 132.0, 168.0, 204.0, 243.0]);
+        assert_eq!(height(page), 284.0);
         assert_eq!(hit(page, 100.0, 150.0), Some(Item::Focus));
         assert_eq!(hit(page, 100.0, 185.0), Some(Item::Update));
-        assert_eq!(next(page, Some(Item::Update), true), Some(Item::Exit));
+        assert_eq!(next(page, Some(Item::Update), true), Some(Item::Settings));
+        assert_eq!(next(page, Some(Item::Settings), true), Some(Item::Exit));
     }
 
     #[test]
@@ -459,8 +465,9 @@ mod tests {
         assert_eq!(main(70.0), Some(Item::Toggle));
         assert_eq!(main(110.0), Some(Item::Appearance));
         assert_eq!(main(150.0), Some(Item::Focus));
-        assert_eq!(main(185.0), Some(Item::Exit));
-        for (x, y) in [(100.0, 30.0), (100.0, 168.0), (3.0, 70.0), (100.0, 210.0)] {
+        assert_eq!(main(185.0), Some(Item::Settings));
+        assert_eq!(main(225.0), Some(Item::Exit));
+        for (x, y) in [(100.0, 30.0), (100.0, 205.0), (3.0, 70.0), (100.0, 250.0)] {
             assert_eq!(hit(MAIN_PAGE, x, y), None);
         }
         assert_eq!(hit(Page::Look, 100.0, 20.0), Some(Item::Back));
