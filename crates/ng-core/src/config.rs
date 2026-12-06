@@ -285,7 +285,8 @@ impl<'de> Deserialize<'de> for Pomodoro {
 pub struct Media {
     /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
     pub glow: bool,
-    /// Müzik çalarken kapalı notch'ta ses dalgası yerine Işıl dans eder (X-03; Işıl açıkken).
+    /// Müzik çalarken kapalı notch'ta ses dalgası yerine Işıl dans eder (X-03). `[notch] mascot`tan
+    /// bağımsız: boşta Işıl kapalıyken de müzikte dans edebilir.
     pub dancer: bool,
     /// İlerleme çubuğunun biçimi (kullanıcı isteği 2026-11-29; ileride başka biçimler).
     pub progress_style: ProgressStyle,

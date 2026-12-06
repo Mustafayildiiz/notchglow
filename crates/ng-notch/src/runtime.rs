@@ -445,7 +445,7 @@ impl Notch {
     /// Müzik çalarken dalganın yerindeki Işıl; ayarlardan kapalıysa `None` (dalga çizilir).
     fn dancer(&self) -> Option<crate::firefly::Pose> {
         use crate::firefly::{Mood, Pose};
-        if !self.cfg.mascot || !self.dancer_cfg {
+        if !self.dancer_cfg {
             return None;
         }
         let mood = if self.focus.on() {
@@ -946,7 +946,7 @@ impl Notch {
     fn update_dance(&mut self, i: usize, visible: bool) {
         let id = ViewTimer::Dance.id(i);
         let bit = 1u32 << i.min(31);
-        let on = visible && self.cfg.mascot && self.dancer_cfg && !self.look.custom.reduce_motion;
+        let on = visible && self.dancer_cfg && !self.look.custom.reduce_motion;
         if on {
             self.dancing |= bit;
             if self.dance_armed & bit == 0 {
