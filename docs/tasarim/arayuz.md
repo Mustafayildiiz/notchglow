@@ -235,3 +235,8 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 
 ### İlk açılış (S-07, S-10; kullanıcı onayı 2026-12-06, Figma "10 İlk açılış")
 - 720×520, 5 adım, adım noktaları (etkin 20×6), Atla/Geri hayalet, İleri/Başla/Bitir birincil. Figma'dan çıkarılanlar (yazılmamış özellik): maskot (logo konur), taskbar biçimi ve önizleme şeridi, "sistemi takip et" tonu, bildirim/konum/takvim/agent satırları, olmayan kısayollar (Alt+Boşluk, Ctrl+1…9, Win+Alt+L). Odak kısayolu Win+Alt+O.
+
+### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
+
+- Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.
+- Dokunmatik yüzeyin küçük adımları birikir (bir adım 120); geçişten sonra 350 ms bekleme tek kaydırmada birden çok sayfa atlamayı önler. Sayfa değişimi sekme tıklamasıyla aynı yolu kullanır.

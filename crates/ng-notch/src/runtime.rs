@@ -218,6 +218,9 @@ pub struct Notch {
     lyrics_view: bool,
     /// Sözlerde tekerlekle gezilen yer.
     lyrics_scroll: Scroll,
+    /// Sayfalar arası tekerlek gezinmesi: biriken tekerlek adımı ve son geçiş anı.
+    page_acc: i32,
+    page_at: Option<Instant>,
     /// Söz modülüne son bildirilen "sözler ekranda" (ADR 0013: istek yalnızca o zaman).
     lyrics_want: bool,
     /// Notch'tan modüllere komutlar (ADR 0008).
@@ -308,6 +311,8 @@ impl Notch {
             lyrics: None,
             lyrics_view: dev.lyrics,
             lyrics_scroll: Scroll::default(),
+            page_acc: 0,
+            page_at: None,
             lyrics_want: false,
             events,
             look,
@@ -954,7 +959,7 @@ impl Notch {
         }
         let c = self.content_for(i);
         let Some(p) = self.pane(c.as_ref()) else {
-            return;
+            return self.page_wheel(i, delta);
         };
         let active = match p.state {
             Some(LyricsState::Synced(l)) => {
@@ -969,6 +974,57 @@ impl Notch {
         if moved {
             self.redraw(i);
         }
+    }
+
+    /// Açık notch'ta tekerlekle sayfalar (Medya, Pomodoro) arasında gezme: aşağı sonraki,
+    /// yukarı önceki sayfa. Dokunmatik yüzeyin küçük adımları birikir; geçiş sonrası kısa
+    /// bir bekleme tek kaydırmanın birden çok sayfa atlamasını önler.
+    fn page_wheel(&mut self, i: usize, delta: i16) {
+        const STEP: i32 = 120;
+        const COOLDOWN: Duration = Duration::from_millis(350);
+        if self.page_at.is_some_and(|t| t.elapsed() < COOLDOWN) {
+            return;
+        }
+        // Yön değişince birikim sıfırlanır.
+        if self.page_acc.signum() * i32::from(delta).signum() < 0 {
+            self.page_acc = 0;
+        }
+        self.page_acc += i32::from(delta);
+        if self.page_acc.abs() < STEP {
+            return;
+        }
+        let forward = self.page_acc < 0;
+        self.page_acc = 0;
+        let pages = [
+            Some(panel::TAB_MEDIA),
+            self.selector
+                .get(POMODORO)
+                .is_some()
+                .then_some(panel::TAB_POMODORO),
+        ];
+        let pages: Vec<usize> = pages.into_iter().flatten().collect();
+        let content = self.content_for(i);
+        let shown = if content.as_ref().and_then(|c| c.pomodoro()).is_some() {
+            panel::TAB_POMODORO
+        } else {
+            panel::TAB_MEDIA
+        };
+        let Some(at) = pages.iter().position(|&t| t == shown) else {
+            return;
+        };
+        let to = if forward {
+            at + 1
+        } else {
+            match at.checked_sub(1) {
+                Some(k) => k,
+                None => return,
+            }
+        };
+        let Some(&tab) = pages.get(to) else {
+            return;
+        };
+        self.page_at = Some(Instant::now());
+        self.select_tab(i, tab);
     }
 
     /// Tıklanan söz satırına sarar (yalnızca senkron sözler).
