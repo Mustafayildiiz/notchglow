@@ -118,6 +118,8 @@ pub(crate) struct Style {
     pub others: bool,
     /// Odak modu açık.
     pub focus_on: bool,
+    /// Kapalı notch'taki Işıl'ın duruşu; ayarlardan kapalıysa `None`.
+    pub mascot: Option<crate::firefly::Pose>,
 }
 
 impl Style {
@@ -490,6 +492,7 @@ impl View {
             volume: style.volume,
             others: style.others,
             focus_on: style.focus_on,
+            mascot: style.mascot,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
@@ -521,6 +524,7 @@ impl View {
             volume: style.volume,
             others: style.others,
             focus_on: style.focus_on,
+            mascot: style.mascot,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
@@ -723,6 +727,7 @@ impl View {
             volume: style.volume,
             others: style.others,
             focus_on: style.focus_on,
+            mascot: style.mascot,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde

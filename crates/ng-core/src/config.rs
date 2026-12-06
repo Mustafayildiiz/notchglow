@@ -499,10 +499,19 @@ pub struct Notch {
     /// `open_screen = "fixed"` iken açılacak modülün kimliği (ör. `"media"`).
     #[serde(deserialize_with = "lenient_module")]
     pub open_screen_module: String,
+    /// Kapalı notch'ta piksel maskot Işıl (X-03; "ayarlardan kapatılabilir"). Varsayılan açık.
+    #[serde(deserialize_with = "lenient_true")]
+    pub mascot: bool,
 }
 
 pub const DEFAULT_HOTKEY: &str = "Win+Alt+N";
 pub const DEFAULT_OPEN_MODULE: &str = "media";
+
+/// Varsayılanı `true` olan mantıksal alan; bozuk değer varsayılana (açık) düşer.
+fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    Ok(v.as_bool().unwrap_or(true))
+}
 
 fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let v = toml::Value::deserialize(d)?;
@@ -535,6 +544,7 @@ impl Default for Notch {
             priority: PriorityItem::DEFAULT_ORDER.to_vec(),
             open_screen: OpenScreen::default(),
             open_screen_module: DEFAULT_OPEN_MODULE.to_owned(),
+            mascot: true,
         }
     }
 }
@@ -965,6 +975,31 @@ mod tests {
                 Pomodoro
             ]
         );
+    }
+
+    #[test]
+    fn mascot_defaults_on_and_survives_bad_value() {
+        assert!(Notch::default().mascot, "X-03 varsayılan açık");
+        let d = temp_dir("mascot");
+        let p = d.join(FILE_NAME);
+        fs::write(
+            &p,
+            "[notch]
+mascot = \"belki\"
+",
+        )
+        .unwrap();
+        let (cfg, out) = load(&p);
+        assert_eq!(out, LoadOutcome::Loaded);
+        assert!(cfg.notch.mascot, "bozuk değer varsayılana düşer");
+        fs::write(
+            &p,
+            "[notch]
+mascot = false
+",
+        )
+        .unwrap();
+        assert!(!load(&p).0.notch.mascot);
     }
 
     #[test]

@@ -241,6 +241,8 @@ pub(crate) struct Ctx<'a> {
     pub others: bool,
     /// Odak modu açık (Pomodoro panelindeki düğme).
     pub focus_on: bool,
+    /// Boşta kapalı notch'taki Işıl; `None` ise çizilmez ve saat ortada kalır.
+    pub mascot: Option<crate::firefly::Pose>,
 }
 
 impl Ctx<'_> {
@@ -359,14 +361,26 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         }
         // Boşta: ortada saat (Figma 02 "Boşta — Saat").
         (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
+            // Işıl açıkken solda, saat sağda (Figma v2 "02 · Kapalı"); kapalıyken saat ortada.
+            let r = c.shape.rect;
+            let (rect, align) = match c.mascot {
+                Some(pose) => {
+                    crate::firefly::paint_mascot(p, c.look, c.at(panel::mascot(r.w, r.h)), pose);
+                    (
+                        RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
+                        Align::End,
+                    )
+                }
+                None => (r, Align::Center),
+            };
             p.text(
                 &clock_text(),
-                c.shape.rect,
+                rect,
                 style(
                     tokens::r#type::TYPE_13,
                     600,
                     c.c(tokens::color::TEXT_PRIMARY),
-                    Align::Center,
+                    align,
                 ),
             );
         }

@@ -119,6 +119,13 @@ fn pill_title(w: f32, h: f32) -> RectDip {
     r(w / 2.0 - half, 0.0, 2.0 * half, h)
 }
 
+/// Boşta kapalı notch'ta Işıl'ın yeri (Figma v2 `248:20172`): solda 16, dikeyde ortada, 24×22.
+pub fn mascot(_w: f32, h: f32) -> RectDip {
+    r(MASCOT_PAD, (h - 22.0) / 2.0, 24.0, 22.0)
+}
+/// Işıl'ın ve sağdaki saatin kenar boşluğu.
+pub const MASCOT_PAD: f32 = 16.0;
+
 pub fn closed_cover(w: f32, h: f32) -> RectDip {
     pill_cover(w, h)
 }

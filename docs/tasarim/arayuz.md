@@ -240,3 +240,9 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.
 - Dokunmatik yüzeyin küçük adımları birikir (bir adım 120); geçişten sonra 350 ms bekleme tek kaydırmada birden çok sayfa atlamayı önler. Sayfa değişimi sekme tıklamasıyla aynı yolu kullanır.
+
+### Işıl, piksel maskot (X-03, X-11; kullanıcı onayı 2026-12-06, Figma `141:9283`, `248:20172`)
+
+- Boşta kapalı notch'ta solda (16, dikeyde ortada, 24×22), saat sağda. Ayarlar › Notch › "Işıl" ile kapatılır; kapalıyken saat ortada. Medya çalarken görünmez.
+- Durumlar: Boşta (amber kuyruk), Odak (kısa kuyruk, bakış aşağıda), agent: çalışıyor amber, soru mavi, hata kırmızı kuyruk; geniş kuyruk, bakış yanda, yanında kıvılcım (agent renkleri kullanıcı isteği).
+- Göz kırpma 4–8 sn'de bir; hareketi azalt açıkken yalnızca statik kareler.

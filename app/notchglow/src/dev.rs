@@ -141,6 +141,16 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
             "--volume" => o.volume = true,
             "--focus" => o.focus = true,
             "--focus-toast" => o.focus_toast = true,
+            "--mood" => {
+                use ng_notch::Mood;
+                o.mood = match args.next().as_deref() {
+                    Some("odak") => Some(Mood::Focus),
+                    Some("calisiyor") => Some(Mood::Working),
+                    Some("soru") => Some(Mood::Asking),
+                    Some("hata") => Some(Mood::Failed),
+                    _ => None,
+                };
+            }
             "--tray-menu" => {
                 let mut n = || args.next().and_then(|v| v.parse().ok());
                 o.tray_menu = n().zip(n());
