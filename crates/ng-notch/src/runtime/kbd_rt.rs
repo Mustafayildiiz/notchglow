@@ -26,6 +26,36 @@ pub(crate) fn order(pomodoro_tab: bool, body: &[Hit]) -> Vec<Hit> {
     o
 }
 
+/// Bir tuşun gezinmedeki anlamı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// Sonraki (`true`) ya da önceki öğe.
+    Move(bool),
+    First,
+    Last,
+    Activate,
+    Close,
+    /// Odaktaki kaydırıcıyı ya da listeyi ayarla: +1 artır/ileri, -1 azalt/geri.
+    Adjust(i32),
+}
+
+/// Tab her zaman öğe değiştirir. Oklar öğe değiştirir; odaktaki öğe ayarlanabilirse
+/// (ilerleme, ses, söz satırları) onu ayarlar: sağ/yukarı artırır, sol/aşağı azaltır.
+pub(crate) fn act(k: MenuKey, adjustable: bool) -> Act {
+    match k {
+        MenuKey::Tab => Act::Move(true),
+        MenuKey::BackTab => Act::Move(false),
+        MenuKey::Home => Act::First,
+        MenuKey::End => Act::Last,
+        MenuKey::Activate => Act::Activate,
+        MenuKey::Escape => Act::Close,
+        MenuKey::Right | MenuKey::Up if adjustable => Act::Adjust(1),
+        MenuKey::Left | MenuKey::Down if adjustable => Act::Adjust(-1),
+        MenuKey::Down | MenuKey::Right => Act::Move(true),
+        MenuKey::Up | MenuKey::Left => Act::Move(false),
+    }
+}
+
 /// Bir sonraki ya da önceki öğe (kıyıda başa/sona sarar). `cur`: şimdiki sıra; `None`: henüz
 /// odak yok (ileri ilkine, geri sonuncuya gider).
 pub(crate) fn step(cur: Option<usize>, n: usize, forward: bool) -> usize {
@@ -70,6 +100,9 @@ impl Notch {
                 body.push(Hit::Chip);
                 body.extend((0..n).map(Hit::Row));
             } else {
+                if m.can_seek && content.as_ref().is_some_and(|c| c.progress.is_some()) {
+                    body.push(Hit::Progress(0.0));
+                }
                 for (on, h) in [
                     (m.can_prev, Hit::Prev),
                     (m.can_toggle, Hit::Toggle),
@@ -89,7 +122,7 @@ impl Notch {
 
     /// Panel kısayolla açıldı: klavye notch'a alınır, önceki pencere saklanır.
     pub(super) fn kbd_acquire(&mut self, i: usize, prev: Option<ng_platform::window::Hwnd>) {
-        if self.kbd_view.is_some() {
+        if self.kbd_view.is_some() || self.kbd_float {
             return;
         }
         if self.views[i].window.activate() {
@@ -105,12 +138,19 @@ impl Notch {
     /// önceki pencereye döner.
     pub(super) fn kbd_release(&mut self, restore: bool) {
         let prev = self.kbd_prev.take();
-        let Some(i) = self.kbd_view.take() else {
+        let view = self.kbd_view.take();
+        let float = std::mem::take(&mut self.kbd_float);
+        if view.is_none() && !float {
             return;
-        };
-        if self.views.get(i).is_some_and(|v| v.ui.kbd.is_some()) {
+        }
+        if let Some(i) = view
+            && self.views.get(i).is_some_and(|v| v.ui.kbd.is_some())
+        {
             self.views[i].ui.kbd = None;
             self.redraw(i);
+        }
+        if float {
+            self.float_kbd_clear();
         }
         if restore && let Some(h) = prev {
             let _ = shell::restore_foreground(h);
@@ -137,31 +177,41 @@ impl Notch {
         if self.kbd_view != Some(i) || self.views[i].machine.phase() != Phase::Open {
             return;
         }
-        if k == MenuKey::Escape {
-            self.kbd_release(true);
-            self.step(i, Input::Close);
-            return;
-        }
         let order = self.kbd_order(i);
         let cur = self.views[i]
             .ui
             .kbd
             .and_then(|h| order.iter().position(|o| o.same_target(h)));
-        let to = match k {
-            MenuKey::Down | MenuKey::Right => step(cur, order.len(), true),
-            MenuKey::Up | MenuKey::Left => step(cur, order.len(), false),
-            MenuKey::Home => 0,
-            MenuKey::End => order.len() - 1,
-            MenuKey::Activate => {
+        let adjustable = matches!(cur.map(|c| order[c]), Some(Hit::Progress(_) | Hit::Volume));
+        let to = match act(k, adjustable) {
+            Act::Move(fwd) => step(cur, order.len(), fwd),
+            Act::First => 0,
+            Act::Last => order.len() - 1,
+            Act::Close => {
+                self.kbd_release(true);
+                self.step(i, Input::Close);
+                return;
+            }
+            Act::Adjust(d) => {
+                match cur.map(|c| order[c]) {
+                    Some(Hit::Progress(_)) => self.kbd_seek(d),
+                    Some(Hit::Volume) => self.kbd_volume(d),
+                    _ => {}
+                }
+                return;
+            }
+            Act::Activate => {
                 if let Some(c) = cur {
                     // Kullanıcının etkileşimde olduğu öğe (fare tıklamasındaki gibi).
                     let sel = self.open_module();
                     self.selector.set_interaction(sel);
-                    self.activate_hit(i, order[c]);
+                    // İlerleme çubuğu yalnızca ok tuşlarıyla ayarlanır.
+                    if !matches!(order[c], Hit::Progress(_)) {
+                        self.activate_hit(i, order[c]);
+                    }
                 }
                 return;
             }
-            MenuKey::Escape => return,
         };
         self.views[i].ui.kbd = Some(order[to]);
         self.redraw(i);
@@ -179,6 +229,20 @@ mod tests {
             order(true, &[Hit::Prev]),
             [Hit::Tab(0), Hit::Tab(1), Hit::Prev]
         );
+    }
+
+    #[test]
+    fn tab_always_moves_and_arrows_adjust_sliders() {
+        assert_eq!(act(MenuKey::Tab, true), Act::Move(true));
+        assert_eq!(act(MenuKey::BackTab, false), Act::Move(false));
+        assert_eq!(act(MenuKey::Right, false), Act::Move(true));
+        assert_eq!(act(MenuKey::Left, false), Act::Move(false));
+        assert_eq!(act(MenuKey::Right, true), Act::Adjust(1));
+        assert_eq!(act(MenuKey::Up, true), Act::Adjust(1));
+        assert_eq!(act(MenuKey::Left, true), Act::Adjust(-1));
+        assert_eq!(act(MenuKey::Down, true), Act::Adjust(-1));
+        assert_eq!(act(MenuKey::Escape, true), Act::Close);
+        assert_eq!(act(MenuKey::Activate, true), Act::Activate);
     }
 
     #[test]

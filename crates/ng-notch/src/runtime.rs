@@ -268,6 +268,7 @@ pub struct Notch {
     last_opened: Option<ModuleId>,
     /// Klavye gezinmesi (V-08) hangi görünümde sürüyor ve önceki ön plan penceresi.
     kbd_view: Option<usize>,
+    kbd_float: bool,
     kbd_prev: Option<Hwnd>,
     /// Açık panelde sekmeden seçilen modül; panel kapanınca unutulur.
     tab: Option<ModuleId>,
@@ -366,6 +367,7 @@ impl Notch {
             selector: Selector::new(),
             last_opened: None,
             kbd_view: None,
+            kbd_float: false,
             kbd_prev: None,
             tab: None,
             fullscreen_hint: shell::fullscreen_hint(),
@@ -546,6 +548,7 @@ impl Notch {
     fn rebuild(&mut self) {
         logging::info("notch", "views_rebuilt");
         self.kbd_view = None;
+        self.kbd_float = false;
         self.kbd_prev = None;
         if let Err(kind) = self.build_views() {
             logging::error("notch", kind);
@@ -1831,6 +1834,15 @@ impl Notch {
         logging::info("notch", "hotkey_pressed");
         self.dismissed = false;
         let prev = Self::kbd_foreground();
+        // Süzülen söz penceresi açıkken kısayol klavyeyi ona verir; ikinci basış geri alır.
+        if self.float.is_some() {
+            if self.kbd_float {
+                self.kbd_release(true);
+            } else {
+                self.float_kbd_acquire(prev);
+            }
+            return;
+        }
         let fg = shell::foreground().map(|f| f.rect);
         let i = fg
             .and_then(|r| {

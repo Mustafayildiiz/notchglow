@@ -244,6 +244,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 ### Notch'ta klavyeyle gezinme (V-08; ADR 0028, Figma `128:1898`, `128:2248`)
 
 - Panel Win+Alt+N ile açılınca klavye notch'a geçer; fareyle açılan panel klavye almaz. Tab / Shift+Tab ve ok tuşları öğeler arasında dolaşır, Enter / Boşluk etkinleştirir, Esc kapatıp odağı önceki pencereye verir.
+- İlerleme ve ses çubuğunda oklar ayarlar (5 sn, 5 puan), Tab yine geçer. Süzülen söz penceresi açıkken Win+Alt+N klavyeyi ona verir: Geri, Kapat, sözler (oklar kaydırır), ilerleme, kontroller, ses.
 - Odak halkası: `color/focus-ring`, 2 px, öğeden 2 px dışta; ilk tuşta belirir, fareyle tıklayınca kaybolur.
 
 ### Işıl, piksel maskot (X-03, X-11; kullanıcı onayı 2026-12-06, Figma `141:9283`, `248:20172`)

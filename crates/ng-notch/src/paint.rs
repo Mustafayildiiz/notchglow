@@ -340,6 +340,7 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let dy = c.lyrics.and_then(|l| l.layout.controls_dy()).unwrap_or(0.0);
     let (rect, radius) = match hit {
         Hit::Tab(i) => (panel::tab(i), 8.0),
+        Hit::Progress(_) => (panel::down(panel::progress_hit(), dy), 10.0),
         Hit::Prev => (panel::down(panel::prev(), dy), 16.0),
         Hit::Toggle => (panel::down(panel::toggle(), dy), 22.0),
         Hit::Next => (panel::down(panel::next(), dy), 16.0),

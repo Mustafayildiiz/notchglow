@@ -15,14 +15,15 @@ editörün klavyesi bozulmaz. Bu yüzden notch'a klavye ancak kullanıcı isters
 - **Giriş:** Panel global kısayolla (Win+Alt+N) açılınca notch penceresi öne alınır
   (`PopupWindow::activate`) ve önceki pencere saklanır. Fareyle ya da otomatik açılan panel
   klavye almaz; oyun ve yazı akışı bozulmaz.
-- **Tuşlar:** Tab / Shift+Tab ve ok tuşları öğeler arasında dolaşır (kıyıda sarar), Home / End
+- **Tuşlar:** Tab / Shift+Tab ve ok tuşları öğeler arasında dolaşır (kıyıda sarar); odaktaki öğe ilerleme, ses ya da söz satırlarıysa oklar onu ayarlar (sağ/yukarı artırır, sol/aşağı azaltır: 5 sn sarma, 5 puan ses, söz kaydırma), Tab yine öğe değiştirir. Home / End
   ilk ve son öğeye gider, Enter / Boşluk etkinleştirir (fare tıklamasıyla aynı `activate_hit`
   yolu), Esc paneli kapatır ve odağı önceki pencereye geri verir. Başka pencere öne geçerse
   (Alt+Tab, tıklama) gezinme biter, odak geri verilmez.
 - **Sıra:** sekmeler (Medya, varsa Pomodoro), sonra panelin içeriği: medyada önceki, oynat /
-  duraklat, sonraki (yalnızca etkin olanlar), sözler, oynatıcı seçici (açıksa satırları), ses;
+  duraklat, sonraki (yalnızca etkin olanlar), sözler, oynatıcı seçici (açıksa satırları), ses (ilerleme çubuğu kontrollerden önce, sarılabiliyorsa);
   söz görünümünde başa "Pencereye al"; Pomodoro'da etkin düğmeler. Figma `128:2248` kontrol
   merkezi için çizilmiş; sıra ilkesi (Tab öğeler arası, ok modül içi, Esc kapatır) aynen alındı.
+- **Süzülen söz penceresi:** Açıkken kısayol klavyeyi ona verir (ikinci basış geri alır). Sıra: Geri, Kapat, söz satırları (oklar kaydırır, Enter ortadaki satıra sarar), Senkronize et / Tekrar dene, ilerleme, önceki, oynat, sonraki, ses. Esc pencereyi kapatmaz, odağı önceki pencereye verir.
 - **Halka:** `color/focus-ring`, 2 px çizgi, öğeden 2 px dışta (Figma `128:1898`). İlk tuşa
   basınca belirir; fareyle tıklayınca kaybolur (klavye yine çalışır). Yalnızca açık panelde.
 - **Platform:** `PopupWindow::enable_keys` notch penceresinde tuş ve etkinlik kaybı iletmeyi
@@ -32,7 +33,6 @@ editörün klavyesi bozulmaz. Bu yüzden notch'a klavye ancak kullanıcı isters
 
 ## Ertelenenler
 
-- İlerleme çubuğu klavyeyle ayarlanmıyor (Sol/Sağ ile sarma): Önceki/Sonraki var.
 - Ekran okuyucu (UIA) açık notch'u öğe öğe bildirmiyor: notch DirectComposition yüzeyi, UIA
   sağlayıcısı ayrı iş (Faz 5).
 - Çoklu monitörde odak en çok kesişen monitörün notch'unda (NF-07 çoklu monitör ayrı iş).

@@ -144,11 +144,16 @@ pub enum MenuKey {
     End,
     Activate,
     Escape,
+    /// Tab ve Shift+Tab (yalnızca [`PopupWindow::enable_keys`] pencerelerinde; menüde aşağı/yukarı).
+    Tab,
+    BackTab,
 }
 
-/// `shift`: Shift basılı (Shift+Tab geri gider).
-fn menu_key(vk: usize, shift: bool) -> Option<MenuKey> {
+/// `shift`: Shift basılı. `tabs`: Tab ayrı bir tuş olarak iletilir (menüde aşağı/yukarı).
+fn menu_key(vk: usize, shift: bool, tabs: bool) -> Option<MenuKey> {
     Some(match VIRTUAL_KEY(vk as u16) {
+        VK_TAB if tabs && shift => MenuKey::BackTab,
+        VK_TAB if tabs => MenuKey::Tab,
         VK_TAB if shift => MenuKey::Up,
         VK_UP => MenuKey::Up,
         VK_LEFT => MenuKey::Left,
@@ -671,7 +676,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 WM_KEYDOWN if slot.menu || slot.keys.get() => {
                     // SAFETY: Yalnızca tuş durumu okunur.
                     let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
-                    if let Some(k) = menu_key(wparam.0, shift) {
+                    if let Some(k) = menu_key(wparam.0, shift, !slot.menu) {
                         dispatch(slot, WindowMsg::Key(k));
                     }
                     return LRESULT(0);

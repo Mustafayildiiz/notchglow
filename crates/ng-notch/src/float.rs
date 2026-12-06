@@ -200,6 +200,22 @@ impl FloatLayout {
     fn volume_hit(&self) -> RectDip {
         r(self.w / 2.0 - 60.0, self.h - 20.0, 120.0, 20.0)
     }
+    /// Klavye halkasının sarması gereken dikdörtgen ve köşe yarıçapı.
+    pub fn ring(&self, hit: FHit) -> Option<(RectDip, f32)> {
+        Some(match hit {
+            FHit::Back => (self.back(), 16.0),
+            FHit::Close => (self.close(), 16.0),
+            FHit::Prev => (self.prev(), 16.0),
+            FHit::Toggle => (self.toggle(), 22.0),
+            FHit::Next => (self.next(), 16.0),
+            FHit::Progress(_) => (self.progress_hit(), 10.0),
+            FHit::Retry => (self.retry(), 14.0),
+            FHit::Volume => (self.volume_handle(), 7.0),
+            FHit::Sync => (self.sync_button(), 12.0),
+            FHit::Line(_) => (self.lines(), 10.0),
+            FHit::None => return None,
+        })
+    }
     pub fn grip(&self) -> RectDip {
         r(self.w - 20.0, self.h - 20.0, 12.0, 12.0)
     }
@@ -271,6 +287,8 @@ pub(crate) struct FloatCtx<'a> {
     pub cover: Option<&'a Image>,
     pub texts: &'a Texts,
     pub hover: FHit,
+    /// Klavyeyle odaklanan öğe (V-08): halkası çizilir.
+    pub kbd: Option<FHit>,
     /// Ses çubuğu bu pencerenin altında açık.
     pub volume_open: bool,
     pub volume: Option<ng_core::Volume>,
@@ -502,6 +520,16 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
         c.volume_open || c.hover == FHit::Volume,
     );
     grip(p, l, disabled);
+    if let Some(hit) = c.kbd
+        && let Some((b, radius)) = l.ring(hit)
+    {
+        // Figma `128:1898`: `color/focus-ring`, 2 px, öğeden 2 px dışta.
+        p.stroke_shape(
+            rounded(b.inflate(3.0), radius + 3.0),
+            c.c(tokens::color::FOCUS_RING),
+            2.0,
+        );
+    }
 }
 
 fn source(p: &mut Painter<'_>, l: FloatLayout, c: &FloatCtx<'_>, disabled: Color) {
