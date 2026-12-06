@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! Windows'un ortak iletişim kutuları (belgelenmiş `comdlg32`): renk seçici ve dosya aç /
 //! kaydet. Üçü de kipli kutudur; çağıran UI iş parçacığını döngüye girene kadar tutar,
-//! bu yüzden yalnızca kullanıcının tıklamasıyla çağrılır (V-06, V-07).
+//! bu yüzden arayüz iş parçacığından çağrılmaz (olay döngüsü bekleyen iletiyi sürekli yeniden
+//! kuyruğa koyar, işlemci tükenir): ayrı bir iş parçacığında çalıştırılır, sahip pencere
+//! başka iş parçacığında olabilir (V-06, V-07).
 
 use std::mem::size_of;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Controls::Dialogs::{
-    CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, GetOpenFileNameW, GetSaveFileNameW,
-    OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, CommDlgExtendedError, GetOpenFileNameW,
+    GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
+    OPENFILENAMEW,
 };
 use windows::core::PCWSTR;
 
@@ -17,6 +21,19 @@ use crate::window::Hwnd;
 
 fn hwnd(h: Hwnd) -> HWND {
     HWND(h.raw() as *mut core::ffi::c_void)
+}
+
+/// Kutuyu bu iş parçacığında tek daireli COM ile çalıştırır (kabuk bileşenleri ister).
+/// Kutular kiplidir: arayüz iş parçacığında değil, ayrı bir iş parçacığında çağrılmalıdır.
+fn with_sta<T>(f: impl FnOnce() -> T) -> T {
+    // SAFETY: Bu iş parçacığında başlatılır ve başarılıysa aşağıda eşlenir.
+    let ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    let r = f();
+    if ok {
+        // SAFETY: Yukarıdaki başarılı çağrıyla eşlenir.
+        unsafe { CoUninitialize() };
+    }
+    r
 }
 
 fn wide_z(s: &str) -> Vec<u16> {
@@ -37,7 +54,13 @@ pub fn pick_color(owner: Hwnd, initial: [u8; 3]) -> Option<[u8; 3]> {
     };
     // SAFETY: Yapı tam doldurulmuş ve çağrı boyunca yaşar; özel renk dizisi 16 öğeli, yerel
     // ve çağrı boyunca geçerli. Kipli kutu UI iş parçacığında çalışır.
-    let ok = unsafe { ChooseColorW(&mut cc) }.as_bool();
+    let ok = with_sta(|| unsafe { ChooseColorW(&mut cc) }).as_bool();
+    if !ok {
+        // SAFETY: Yalnızca bu iş parçacığının son iletişim kutusu hata kodunu okur.
+        if unsafe { CommDlgExtendedError() }.0 != 0 {
+            ng_core::logging::warn("dialog", "color_failed");
+        }
+    }
     ok.then(|| {
         let c = cc.rgbResult.0;
         [
@@ -88,13 +111,13 @@ fn run(
     // SAFETY: Yapının işaret ettiği tamponlar (filtre, başlık, uzantı, dosya adı) çağrı
     // boyunca yerelde yaşar; `nMaxFile` dosya tamponunun uzunluğudur. Kipli kutu UI iş
     // parçacığında çalışır.
-    let ok = unsafe {
+    let ok = with_sta(|| unsafe {
         if save {
             GetSaveFileNameW(&mut ofn)
         } else {
             GetOpenFileNameW(&mut ofn)
         }
-    }
+    })
     .as_bool();
     if !ok {
         return None;

@@ -350,7 +350,7 @@ fn main() {
     let tx = bus.sender();
     // Windows vurgu rengi değişince olay gelir (S-02); dinleyici uygulama boyunca yaşar.
     let accent_tx = bus.sender();
-    let _accent_watch = ng_render::backdrop::AccentWatch::new(move || {
+    let accent_watch = ng_render::backdrop::AccentWatch::new(move || {
         let _ = accent_tx.send(Event::AccentChanged);
     })
     .ok();
@@ -408,7 +408,7 @@ fn main() {
             match &ev {
                 Event::OpenSettings => open_settings = Some(None),
                 Event::AccentChanged => {
-                    win_accent = ng_render::backdrop::windows_accent();
+                    win_accent = accent_watch.as_ref().and_then(|w| w.accent());
                     accent_changed = true;
                 }
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win_accent)),

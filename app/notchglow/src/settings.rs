@@ -9,9 +9,7 @@ use ng_core::SettingChange;
 use ng_core::config::Config;
 use ng_core::i18n::I18n;
 use ng_core::saved_theme::{MAX_FILE, SavedTheme, clean_name};
-use ng_core::{
-    Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, Waker, logging,
-};
+use ng_core::{Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, logging};
 use ng_platform::autostart::Entry;
 use ng_platform::event_loop::HwndWaker;
 use ng_settings::{Request, SettingsWindow, State, Tab};
@@ -27,7 +25,8 @@ pub struct Settings {
     config_path: Option<PathBuf>,
     /// Geliştirme derlemesi ya da başka ayar dosyası: kayıt defterine dokunulmaz.
     autostart: bool,
-    waker: Option<HwndWaker>,
+    /// Açık bir iletişim kutusu varken ikincisi açılmaz.
+    dialog_open: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Settings {
@@ -37,7 +36,7 @@ impl Settings {
             update: has_update.then_some(UpdateStatus::Idle),
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
-            waker: None,
+            dialog_open: std::sync::Arc::default(),
         }
     }
 
@@ -98,7 +97,6 @@ impl Settings {
 
     /// Pencereyi açar; açıksa öne getirir (`tab`: istenen sayfa).
     pub fn open(&mut self, cfg: &Config, waker: HwndWaker, tab: Option<Tab>) {
-        self.waker = Some(waker);
         if let Some(w) = self.win.as_mut() {
             w.show(tab);
             return;
@@ -127,13 +125,35 @@ impl Settings {
         }
     }
 
+    /// Kipli iletişim kutusunu ayrı iş parçacığında çalıştırır; sonuç olay olarak döner.
+    fn dialog(
+        flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        tx: &EventSender,
+        run: impl FnOnce(EventSender) + Send + 'static,
+    ) {
+        use std::sync::atomic::Ordering;
+        if flag.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (open, tx) = (std::sync::Arc::clone(flag), tx.clone());
+        let spawned = std::thread::Builder::new()
+            .name("dialog".into())
+            .spawn(move || {
+                run(tx);
+                open.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            flag.store(false, Ordering::Release);
+            logging::warn("settings", "dialog_thread_failed");
+        }
+    }
+
     /// Pencerenin bekleyen girdisini işler; uygulamaya düşen işleri yapar.
     pub fn pump(&mut self, cfg: &Config, host: &std::cell::RefCell<ModuleHost>, tx: &EventSender) {
         let Some(win) = self.win.as_mut() else { return };
         let requests = win.pump();
         let mut close = false;
         let mut refresh = false;
-        let mut modal = false;
         for r in requests {
             match r {
                 Request::Close => close = true,
@@ -155,25 +175,25 @@ impl Settings {
                     let _ = tx.send(Event::RestartForUpdate);
                 }
                 Request::PickColor => {
-                    let from = cfg.custom.accent.unwrap_or([0x7A, 0xB4, 0xFF]);
-                    if let Some(c) = ng_platform::dialog::pick_color(win.hwnd(), from) {
-                        let _ = tx.send(Event::Setting(SettingChange::Accent(Some(c))));
-                    }
-                    modal = true;
+                    let (owner, from) =
+                        (win.hwnd(), cfg.custom.accent.unwrap_or([0x7A, 0xB4, 0xFF]));
+                    Self::dialog(&self.dialog_open, tx, move |tx| {
+                        if let Some(c) = ng_platform::dialog::pick_color(owner, from) {
+                            let _ = tx.send(Event::Setting(SettingChange::Accent(Some(c))));
+                        }
+                    });
                 }
                 Request::ImportTheme => {
-                    import_theme(win.hwnd(), cfg, tx);
-                    modal = true;
+                    let (owner, cfg) = (win.hwnd(), cfg.clone());
+                    Self::dialog(&self.dialog_open, tx, move |tx| {
+                        import_theme(owner, &cfg, &tx)
+                    });
                 }
                 Request::ExportTheme => {
-                    export_theme(win.hwnd(), cfg);
-                    modal = true;
+                    let (owner, cfg) = (win.hwnd(), cfg.clone());
+                    Self::dialog(&self.dialog_open, tx, move |_| export_theme(owner, &cfg));
                 }
             }
-        }
-        if modal && let Some(w) = self.waker {
-            // Kipli kutu açıkken gelen sinyaller düşmüş olabilir: döngüyü bir kez uyandır.
-            w.wake();
         }
         if close {
             // Pencere, D2D yüzeyi ve erişilebilirlik ağacı birlikte bırakılır (S-04).

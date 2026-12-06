@@ -454,24 +454,41 @@ pub fn windows_accent() -> Option<[u8; 3]> {
 }
 
 /// Vurgu rengi değişimini dinler (olay güdümlü, polling yok). Geri çağırma arka plan iş
-/// parçacığından gelebilir. Bırakılınca abonelik kaldırılır.
+/// parçacığından gelebilir; yalnızca renk gerçekten değişince çağrılır. Bırakılınca abonelik
+/// kaldırılır.
 pub struct AccentWatch {
     settings: UISettings,
     token: i64,
 }
 
+fn accent_of(s: &UISettings) -> Option<[u8; 3]> {
+    let c = s.GetColorValue(UIColorType::Accent).ok()?;
+    Some([c.R, c.G, c.B])
+}
+
 impl AccentWatch {
     pub fn new(notify: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let settings = UISettings::new().map_err(e("ui_settings"))?;
+        let last = std::sync::Mutex::new(accent_of(&settings));
         let token = settings
             .ColorValuesChanged(&TypedEventHandler::<UISettings, IInspectable>::new(
-                move |_, _| {
-                    notify();
+                move |sender, _| {
+                    let now = sender.as_ref().and_then(accent_of);
+                    let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
+                    if now.is_some() && *last != now {
+                        *last = now;
+                        notify();
+                    }
                     Ok(())
                 },
             ))
             .map_err(e("ui_settings_event"))?;
         Ok(Self { settings, token })
+    }
+
+    /// Şimdiki vurgu rengi (dinlemek için kurulan aynı nesneden okunur).
+    pub fn accent(&self) -> Option<[u8; 3]> {
+        accent_of(&self.settings)
     }
 }
 
