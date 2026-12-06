@@ -134,6 +134,8 @@ pub struct Texts {
     pub months: [String; 12],
     pub offline_title: String,
     pub offline_body: String,
+    pub nosource_title: String,
+    pub nosource_body: String,
     pub empty_title: String,
     pub empty_body: String,
     pub stale: String,
@@ -158,6 +160,8 @@ impl Texts {
             months: std::array::from_fn(|k| t(&format!("calendar-mo-{}", k + 1))),
             offline_title: t("calendar-offline-title"),
             offline_body: t("calendar-offline-body"),
+            nosource_title: t("calendar-nosource-title"),
+            nosource_body: t("calendar-nosource-body"),
             empty_title: t("calendar-empty-title"),
             empty_body: t("calendar-empty-body"),
             stale: t("calendar-stale"),
@@ -413,6 +417,7 @@ fn empty(p: &mut Painter<'_>, c: &Ctx<'_>, d: &CalendarDetail) {
     let t = &c.texts.calendar;
     let (title, body) = match d.status {
         CalendarStatus::Offline => (&t.offline_title, &t.offline_body),
+        CalendarStatus::NoSource => (&t.nosource_title, &t.nosource_body),
         _ => (&t.empty_title, &t.empty_body),
     };
     p.text(

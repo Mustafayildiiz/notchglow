@@ -332,3 +332,5 @@ calendar-mo-9 = September
 calendar-mo-10 = October
 calendar-mo-11 = November
 calendar-mo-12 = December
+calendar-nosource-title = No calendar connected
+calendar-nosource-body = Add one in config.toml: [calendar] sources

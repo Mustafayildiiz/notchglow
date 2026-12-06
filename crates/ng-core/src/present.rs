@@ -215,6 +215,8 @@ pub enum CalendarStatus {
     Empty,
     /// Hiç veri alınamadı (ağ yok ve önbellek yok).
     Offline,
+    /// Takvim adresi tanımlı değil.
+    NoSource,
     /// Veri var ama son yenileme başarısız (eski veri gösteriliyor).
     Stale,
 }

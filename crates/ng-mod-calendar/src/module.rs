@@ -231,8 +231,20 @@ impl Module for CalendarModule {
     }
 
     fn start(&mut self, ctx: &mut Ctx<'_>) -> Result<(), ModuleError> {
-        // Kaynak yoksa modül hiçbir şey sunmaz, ağ da açılmaz.
+        // Kaynak yoksa ağ açılmaz; yalnızca "bağlı değil" durumu sunulur.
         if self.settings.sources.iter().all(|s| s.trim().is_empty()) {
+            // Sekme yine de açılır ve ne yapılacağını söyler.
+            let mut p = plan(&[], 0, None, Timestamp::now(), &TimeZone::system());
+            p.detail.status = CalendarStatus::NoSource;
+            let _ = ctx.events.send(Event::Present {
+                module: ID,
+                class: p.class,
+                view: Box::new(ViewState {
+                    icon: ID,
+                    detail: Some(Box::new(Detail::Calendar(p.detail))),
+                    ..ViewState::default()
+                }),
+            });
             return Ok(());
         }
         let events = ctx.events.clone();

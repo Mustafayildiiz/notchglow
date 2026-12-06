@@ -332,3 +332,5 @@ calendar-mo-9 = Eylül
 calendar-mo-10 = Ekim
 calendar-mo-11 = Kasım
 calendar-mo-12 = Aralık
+calendar-nosource-title = Takvim bağlı değil
+calendar-nosource-body = Adresi config.toml'a ekleyin: [calendar] sources
