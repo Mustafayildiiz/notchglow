@@ -21,8 +21,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
+    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    VIRTUAL_KEY, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
+    VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GW_HWNDPREV,
@@ -145,8 +146,10 @@ pub enum MenuKey {
     Escape,
 }
 
-fn menu_key(vk: usize) -> Option<MenuKey> {
+/// `shift`: Shift basılı (Shift+Tab geri gider).
+fn menu_key(vk: usize, shift: bool) -> Option<MenuKey> {
     Some(match VIRTUAL_KEY(vk as u16) {
+        VK_TAB if shift => MenuKey::Up,
         VK_UP => MenuKey::Up,
         VK_LEFT => MenuKey::Left,
         VK_RIGHT => MenuKey::Right,
@@ -184,6 +187,9 @@ struct Slot {
     min_size: std::cell::Cell<(i32, i32)>,
     /// Menü: etkinleşir, klavye ve etkinlik kaybı iletilir.
     menu: bool,
+    /// Notch: klavye yalnızca pencere kullanıcı isteğiyle öne alınınca gelir
+    /// ([`PopupWindow::enable_keys`]); etkinlik kaybı da iletilir.
+    keys: std::cell::Cell<bool>,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -249,7 +255,13 @@ impl PopupWindow {
         )
     }
 
-    /// Pencereyi öne alır (menü). Sistem izin vermezse `false`.
+    /// Tuş ve etkinlik kaybı iletilmeye başlar (notch klavye gezinmesi, V-08). Pencere yine
+    /// fareyle etkinleşmez; klavye ancak [`Self::activate`] ile gelir.
+    pub fn enable_keys(&self) {
+        self._slot.keys.set(true);
+    }
+
+    /// Pencereyi öne alır (menü, notch klavye gezinmesi). Sistem izin vermezse `false`.
     pub fn activate(&self) -> bool {
         // SAFETY: Pencere bu nesneye aittir.
         unsafe { SetForegroundWindow(self.hwnd) }.as_bool()
@@ -445,6 +457,7 @@ impl PopupWindow {
             nchit,
             min_size: std::cell::Cell::new((0, 0)),
             menu,
+            keys: std::cell::Cell::new(false),
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -655,8 +668,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         let slot = unsafe { slot_of(hwnd) };
         if let Some(slot) = slot {
             match msg {
-                WM_KEYDOWN if slot.menu => {
-                    if let Some(k) = menu_key(wparam.0) {
+                WM_KEYDOWN if slot.menu || slot.keys.get() => {
+                    // SAFETY: Yalnızca tuş durumu okunur.
+                    let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                    if let Some(k) = menu_key(wparam.0, shift) {
                         dispatch(slot, WindowMsg::Key(k));
                     }
                     return LRESULT(0);
@@ -666,7 +681,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     dispatch(slot, WindowMsg::Deactivated);
                     return LRESULT(0);
                 }
-                WM_ACTIVATE if slot.menu && wparam.0 as u32 & 0xFFFF == WA_INACTIVE => {
+                WM_ACTIVATE
+                    if (slot.menu || slot.keys.get())
+                        && wparam.0 as u32 & 0xFFFF == WA_INACTIVE =>
+                {
                     dispatch(slot, WindowMsg::Deactivated);
                 }
                 WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),

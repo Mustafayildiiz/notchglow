@@ -202,7 +202,7 @@ fn header(p: &mut Painter<'_>, c: &Ctx<'_>, icon: Icon, color: Color, text: &str
     );
 }
 
-fn placed(p: &Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) -> Vec<Placed> {
+pub(crate) fn placed(p: &Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) -> Vec<Placed> {
     buttons(d, &c.texts.pomodoro, c.focus_on, &|s| {
         p.text_width(s, LABEL_SIZE, LABEL_WEIGHT)
     })

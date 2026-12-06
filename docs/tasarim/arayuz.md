@@ -241,6 +241,11 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.
 - Dokunmatik yüzeyin küçük adımları birikir (bir adım 120); geçişten sonra 350 ms bekleme tek kaydırmada birden çok sayfa atlamayı önler. Sayfa değişimi sekme tıklamasıyla aynı yolu kullanır.
 
+### Notch'ta klavyeyle gezinme (V-08; ADR 0028, Figma `128:1898`, `128:2248`)
+
+- Panel Win+Alt+N ile açılınca klavye notch'a geçer; fareyle açılan panel klavye almaz. Tab / Shift+Tab ve ok tuşları öğeler arasında dolaşır, Enter / Boşluk etkinleştirir, Esc kapatıp odağı önceki pencereye verir.
+- Odak halkası: `color/focus-ring`, 2 px, öğeden 2 px dışta; ilk tuşta belirir, fareyle tıklayınca kaybolur.
+
 ### Işıl, piksel maskot (X-03, X-11; kullanıcı onayı 2026-12-06, Figma `141:9283`, `248:20172`)
 
 - Boşta kapalı notch'ta solda (16, dikeyde ortada, 24×22), saat sağda. Ayarlar › Notch › "Boşta Işıl" ile kapatılır; kapalıyken saat ortada. Medya çalarken yalnızca "Müzikte Işıl" ile dalganın yerinde görünür; iki ayar birbirinden bağımsızdır.

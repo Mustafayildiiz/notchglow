@@ -37,7 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_STYLE, GetClassNameW,
     GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    KillTimer, OBJID_WINDOW, PostMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    KillTimer, OBJID_WINDOW, PostMessageW, SetForegroundWindow, SetTimer, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
 };
 
@@ -441,6 +441,13 @@ const SHELL_CLASSES: [&str; 4] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
 ];
+
+/// Pencereyi öne alır (notch klavye gezinmesi bitince odak önceki pencereye döner).
+/// Pencere kapanmış ya da sistem izin vermiyorsa `false`.
+pub fn restore_foreground(h: Hwnd) -> bool {
+    // SAFETY: Yalnızca tanıtıcı değeri kullanılır; geçersiz tanıtıcıda hata döner.
+    unsafe { SetForegroundWindow(HWND(h.raw() as *mut _)) }.as_bool()
+}
 
 pub fn foreground() -> Option<Foreground> {
     // SAFETY: Bütün çağrılar tanıtıcı ve yerel çıkış tamponları kullanır; geçersiz
