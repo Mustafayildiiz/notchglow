@@ -58,8 +58,8 @@ pub const PEEK_GRACE: Duration = Duration::from_millis(1500);
 pub const CLOCK_TICK: Duration = Duration::from_secs(1);
 /// Göz kırpmada gözün kapalı kaldığı süre.
 const BLINK_HOLD: Duration = Duration::from_millis(140);
-/// Işıl'ın dans karesi süresi (8 kare/sn).
-const DANCE_STEP: Duration = Duration::from_millis(125);
+/// Işıl'ın dans karesi süresi (yaklaşık 14 kare/sn).
+const DANCE_STEP: Duration = Duration::from_millis(70);
 /// Dakika zamanlayıcısı dakika başından biraz sonra çalsın (erken çalıp eski dakikayı
 /// çizmesin).
 const MINUTE_SLACK: Duration = Duration::from_millis(40);
@@ -236,8 +236,11 @@ pub struct Notch {
     blink: bool,
     /// Göz kırpma zamanlayıcısı kurulu görünümler (bit = görünüm sırası).
     blink_armed: u32,
-    /// Dans zamanlayıcısı kurulu görünümler (bit = görünüm sırası); dans karesi saatten çıkar.
+    /// Dans zamanlayıcısı kurulu görünümler (bit = görünüm sırası).
     dance_armed: u32,
+    /// Dans sürüyor (müzik çalıyor, hap görünüyor): kare saatten çıkar. `dance_armed`'dan ayrıdır,
+    /// çünkü zamanlayıcı tetiklenince o bit çizimden önce temizlenir.
+    dancing: u32,
     started: Instant,
     /// `[media] dancer`: müzikte Işıl dalganın yerinde.
     dancer_cfg: bool,
@@ -339,6 +342,7 @@ impl Notch {
             blink: false,
             blink_armed: 0,
             dance_armed: 0,
+            dancing: 0,
             started: Instant::now(),
             dancer_cfg: media.dancer,
             dev_mood: dev.mood,
@@ -449,7 +453,7 @@ impl Notch {
         } else {
             Mood::Idle
         };
-        Some(if self.dance_armed != 0 {
+        Some(if self.dancing != 0 {
             let step = self.started.elapsed().as_millis() / DANCE_STEP.as_millis();
             Pose::dancing(mood, (step % u128::from(Pose::DANCE_FRAMES)) as u32)
         } else {
@@ -938,19 +942,21 @@ impl Notch {
     }
 
     /// Işıl dalganın yerinde dans eder: yalnızca müzik çalarken, kapalı/hover hapta görünürken,
-    /// 8 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
+    /// 14 kare/sn; hareketi azalt açıkken dans yok, Işıl durur (X-03).
     fn update_dance(&mut self, i: usize, visible: bool) {
         let id = ViewTimer::Dance.id(i);
         let bit = 1u32 << i.min(31);
         let on = visible && self.cfg.mascot && self.dancer_cfg && !self.look.custom.reduce_motion;
         if on {
+            self.dancing |= bit;
             if self.dance_armed & bit == 0 {
                 self.dance_armed |= bit;
                 self.timers.start(id, DANCE_STEP);
             }
-        } else if self.dance_armed & bit != 0 {
+        } else if self.dancing & bit != 0 {
             self.timers.stop(id);
             self.dance_armed &= !bit;
+            self.dancing &= !bit;
             self.redraw(i);
         }
     }

@@ -146,20 +146,31 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// Dans karesi: sekiz karelik döngü; sağa, sonra sola iki hücre zıplar, kanatlar
-    /// yükselirken açılır.
-    pub const DANCE_FRAMES: u32 = 8;
+    /// Dans karesi: on altı karelik döngü; önce sağa sonra sola iki hücre zıplar, kanatlar
+    /// kare kare açılıp kapanır.
+    pub const DANCE_FRAMES: u32 = 16;
 
     pub fn dancing(mood: Mood, frame: u32) -> Pose {
-        let (flap, bob, sway) = match frame % Self::DANCE_FRAMES {
-            1 => (true, -1, 1),
-            2 => (true, -2, 2),
-            3 => (false, -1, 1),
-            5 => (true, -1, -1),
-            6 => (true, -2, -2),
-            7 => (false, -1, -1),
-            _ => (false, 0, 0),
-        };
+        // (kanat yukarıda, zıplama, sallanma)
+        const STEPS: [(bool, i8, i8); Pose::DANCE_FRAMES as usize] = [
+            (false, 0, 0),
+            (true, -1, 1),
+            (false, -1, 1),
+            (true, -2, 2),
+            (false, -2, 2),
+            (true, -1, 1),
+            (false, -1, 0),
+            (true, 0, 0),
+            (false, 0, 0),
+            (true, -1, -1),
+            (false, -1, -1),
+            (true, -2, -2),
+            (false, -2, -2),
+            (true, -1, -1),
+            (false, -1, 0),
+            (true, 0, 0),
+        ];
+        let (flap, bob, sway) = STEPS[(frame % Self::DANCE_FRAMES) as usize];
         Pose {
             mood,
             blink: false,
@@ -364,14 +375,15 @@ mod tests {
         let frames: Vec<_> = (0..n)
             .map(|f| parts(Pose::dancing(Mood::Idle, f)))
             .collect();
-        assert_eq!(frames[0], frames[4], "rest frames match");
-        for i in 0..frames.len() {
-            for j in i + 1..frames.len() {
-                if (i, j) != (0, 4) {
-                    assert_ne!(frames[i], frames[j], "{i}/{j}");
-                }
-            }
-        }
+        let mut distinct = frames.clone();
+        distinct.dedup();
+        distinct.sort_by_key(|f| format!("{f:?}"));
+        distinct.dedup();
+        assert!(
+            distinct.len() >= 10,
+            "{} distinct dance frames",
+            distinct.len()
+        );
         assert_eq!(parts(Pose::dancing(Mood::Idle, n)), frames[0]);
         for f in &frames {
             for &(x, y, _) in f {
