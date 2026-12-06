@@ -92,6 +92,7 @@ impl SettingsWindow {
         tab: Tab,
     ) -> Result<Self, &'static str> {
         state.screens = screens();
+        gpu.set_text_scale(look.font_scale());
         let mon = monitor_of_user().ok_or("settings_no_monitor")?;
         let scale = mon.scale();
         let fit = |avail: i32, want: f32| want.min(avail as f32 / scale - 2.0 * EDGE);
@@ -162,6 +163,7 @@ impl SettingsWindow {
                 .set_capture_hidden(self.state.config.general.hide_from_capture);
         }
         self.look = look;
+        self.gpu.set_text_scale(look.font_scale());
         if let Some(i) = i18n {
             self.i18n = i;
             self.win.set_title(&self.i18n.t("settings-window"));
@@ -221,6 +223,7 @@ impl SettingsWindow {
         let dpi = (self.scale * 96.0).round() as u32;
         if let Ok(s) = Surface::new(&gpu, self.win.hwnd(), px, dpi) {
             self.surface = s;
+            gpu.set_text_scale(self.look.font_scale());
             self.gpu = gpu;
             let (look, ui, scene, size) = (self.look, &self.ui, &self.scene, self.size);
             let _ = self

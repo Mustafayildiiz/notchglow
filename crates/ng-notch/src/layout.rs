@@ -60,8 +60,11 @@ pub fn custom_of(c: &ng_core::config::Custom) -> ng_theme::Custom {
     }
 }
 
+/// Hareketi azalt açıkken hız çarpanı.
+const REDUCED_SPEED: f64 = 8.0;
+
 /// Geçişin yay parametreleri (Figma Hareket koleksiyonu).
-pub fn spring(kind: SpringKind) -> SpringParams {
+pub fn spring(look: Look, kind: SpringKind) -> SpringParams {
     use tokens::spring::*;
     let (k, c) = match kind {
         SpringKind::Open => (STIFFNESS, DAMPING),
@@ -69,9 +72,16 @@ pub fn spring(kind: SpringKind) -> SpringParams {
         SpringKind::Short => (SHORT_STIFFNESS, SHORT_DAMPING),
         SpringKind::Reveal => (REVEAL_STIFFNESS, REVEAL_DAMPING),
     };
+    // Hız `s` katı: rijitlik s², sönüm s ile çarpılır; sönüm oranı ve aşım aynı kalır,
+    // yalnızca süre 1/s olur. Hareketi azalt: hemen hemen anlık (V-06, V-08).
+    let s = if look.custom.reduce_motion {
+        REDUCED_SPEED
+    } else {
+        f64::from(look.speed_scale())
+    };
     SpringParams {
-        stiffness: f64::from(k),
-        damping: f64::from(c),
+        stiffness: f64::from(k) * s * s,
+        damping: f64::from(c) * s,
         mass: f64::from(MASS),
     }
 }
@@ -101,6 +111,9 @@ impl Layout {
     /// Notch'u `mon` monitörünün üst ortasına yerleştirir.
     pub fn new(look: Look, mon: &MonitorInfo) -> Self {
         let sh = |v: ByShape<f32>| v.at(look);
+        // Köşe yuvarlaklığı çarpanı; yarıçap şeklin yarı yüksekliğini aşmaz.
+        let cs = look.corner_scale();
+        let rad = |v: ByShape<f32>, h: f32| (sh(v) * cs).min(h / 2.0);
         let top = sh(tokens::shape::MARGIN_TOP);
         let (open_w, open_h) = (
             sh(tokens::shape::OPEN_WIDTH),
@@ -108,7 +121,7 @@ impl Layout {
         );
         let win_w = open_w + 2.0 * OPEN_MARGIN;
         let win_h = top + open_h.max(crate::panel::OPEN_MAX_H) + OPEN_MARGIN;
-        let scale = mon.scale();
+        let scale = mon.scale() * look.size_scale();
         let w_px = (win_w * scale).round() as i32;
         let h_px = (win_h * scale).round() as i32;
         let x = mon.rect.left + (mon.rect.width() - w_px) / 2;
@@ -128,23 +141,36 @@ impl Layout {
             closed: centered(
                 sh(CLOSED_WIDTH),
                 sh(CLOSED_HEIGHT),
-                sh(CLOSED_RADIUS_TOP),
-                sh(CLOSED_RADIUS_BOTTOM),
+                rad(CLOSED_RADIUS_TOP, sh(CLOSED_HEIGHT)),
+                rad(CLOSED_RADIUS_BOTTOM, sh(CLOSED_HEIGHT)),
             ),
             hover: centered(
                 sh(HOVER_WIDTH),
                 sh(HOVER_HEIGHT),
-                sh(HOVER_RADIUS_TOP),
-                sh(HOVER_RADIUS_BOTTOM),
+                rad(HOVER_RADIUS_TOP, sh(HOVER_HEIGHT)),
+                rad(HOVER_RADIUS_BOTTOM, sh(HOVER_HEIGHT)),
             ),
-            open: centered(open_w, open_h, sh(OPEN_RADIUS_TOP), sh(OPEN_RADIUS_BOTTOM)),
+            open: centered(
+                open_w,
+                open_h,
+                rad(OPEN_RADIUS_TOP, open_h),
+                rad(OPEN_RADIUS_BOTTOM, open_h),
+            ),
             short_h: sh(SHORT_HEIGHT),
             short_min_w,
-            short_radii: Radii::new(sh(SHORT_RADIUS_TOP), sh(SHORT_RADIUS_BOTTOM)),
+            short_radii: Radii::new(
+                rad(SHORT_RADIUS_TOP, sh(SHORT_HEIGHT)),
+                rad(SHORT_RADIUS_BOTTOM, sh(SHORT_HEIGHT)),
+            ),
             top,
             short_w: short_min_w,
             open_min_h: open_h,
         }
+    }
+
+    /// Etkin DPI (96 = %100); notch boyut çarpanı dahil.
+    pub fn dpi(&self) -> u32 {
+        (self.scale * 96.0).round() as u32
     }
 
     /// Kısa genişlemenin içerik genişliği (DIP, yatay iç boşluk dahil).
@@ -301,15 +327,54 @@ mod tests {
 
     #[test]
     fn springs_follow_figma() {
-        assert_eq!(spring(SpringKind::Open), SpringParams::DEFAULT);
-        let c = spring(SpringKind::Close);
+        assert_eq!(
+            spring(Look::default(), SpringKind::Open),
+            SpringParams::DEFAULT
+        );
+        let c = spring(Look::default(), SpringKind::Close);
         assert_eq!((c.stiffness, c.damping), (340.0, 34.0));
-        let s = spring(SpringKind::Short);
+        let s = spring(Look::default(), SpringKind::Short);
         assert_eq!((s.stiffness, s.damping), (380.0, 34.0));
-        let r = spring(SpringKind::Reveal);
+        let r = spring(Look::default(), SpringKind::Reveal);
         assert_eq!((r.stiffness, r.damping), (200.0, 24.0));
         // İniş açılıştan yavaş ama aşımsız (sönüm oranı ≥ 0,8).
         assert!(r.stiffness < SpringParams::DEFAULT.stiffness);
         assert!(r.damping / (2.0 * (r.stiffness * r.mass).sqrt()) >= 0.8);
+    }
+
+    #[test]
+    fn custom_size_corner_and_speed_apply() {
+        let base = Look::default();
+        let big = Look {
+            custom: ng_theme::Custom {
+                size: Some(120),
+                corner: Some(50),
+                speed: Some(200),
+                ..Default::default()
+            },
+            ..base
+        };
+        let (a, b) = (
+            Layout::new(base, &mon(0, 96)),
+            Layout::new(big, &mon(0, 96)),
+        );
+        assert!((b.scale - a.scale * 1.2).abs() < 1e-4);
+        assert!(b.closed.radii.bottom < a.closed.radii.bottom || a.closed.radii.bottom == 0.0);
+        let (fast, slow) = (
+            spring(big, SpringKind::Open),
+            spring(base, SpringKind::Open),
+        );
+        assert!(fast.stiffness > slow.stiffness && fast.damping > slow.damping);
+        // Sönüm oranı hızdan bağımsız.
+        let z = |p: SpringParams| p.damping / (2.0 * (p.stiffness * p.mass).sqrt());
+        assert!((z(fast) - z(slow)).abs() < 1e-9);
+        let calm = Look {
+            custom: ng_theme::Custom {
+                reduce_motion: true,
+                ..Default::default()
+            },
+            ..base
+        };
+        assert!(spring(calm, SpringKind::Open).stiffness > fast.stiffness);
     }
 }

@@ -75,7 +75,7 @@ fn pill(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, d: PomodoroDetail) {
     let line = |x: f32, width: f32| c.at(RectDip::new(x, (h - 18.0) / 2.0, width, 18.0));
     if c.others {
         // Başka bir öğe de var (N-09): ikon ve süre solda, nokta göstergesi sağda.
-        let color = tone(c, phase, paused, c.c(tokens::color::ACCENT));
+        let color = tone(c, phase, paused, c.look.accent());
         p.icon(icon, icon_box, color);
         p.text(
             &time,
@@ -234,8 +234,8 @@ fn button(
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let ink = match kind {
         Kind::Primary => {
-            p.fill_shape(b, alpha(c.c(tokens::color::ACCENT), k));
-            c.c(tokens::color::ON_ACCENT)
+            p.fill_shape(b, alpha(c.look.accent(), k));
+            c.look.on_accent()
         }
         Kind::Secondary => {
             p.fill_shape(b, alpha(c.c(tokens::color::SURFACE_RAISED), k));
@@ -322,7 +322,7 @@ fn setup(p: &mut Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) {
             PomodoroField::Focus => (
                 &t.focus_length,
                 minutes(focus_min),
-                focus_min.map_or(secondary, |_| c.c(tokens::color::ACCENT)),
+                focus_min.map_or(secondary, |_| c.look.accent()),
             ),
             PomodoroField::Break => (
                 &t.break_length,
@@ -350,7 +350,7 @@ fn setup(p: &mut Painter<'_>, c: &Ctx<'_>, d: PomodoroDetail) {
                 let s = rounded(c.at(b.rect), b.rect.h / 2.0);
                 let selected = focus_min == Some(m) && PRESETS.iter().any(|(v, ..)| *v == m);
                 let (back, ink) = if selected {
-                    (c.c(tokens::color::ACCENT), c.c(tokens::color::ON_ACCENT))
+                    (c.look.accent(), c.look.on_accent())
                 } else {
                     (c.c(tokens::color::SURFACE_PRESSED), secondary)
                 };
@@ -426,7 +426,7 @@ fn session(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, d: PomodoroDetail) {
     );
     // Seans noktaları, sağa dayalı: biten dolu, süren yarı dolu, bekleyen iz renginde.
     let base = match phase {
-        PomodoroPhase::Focus => c.c(tokens::color::ACCENT),
+        PomodoroPhase::Focus => c.look.accent(),
         PomodoroPhase::Break => c.c(tokens::color::SUCCESS),
     };
     let finished = match phase {

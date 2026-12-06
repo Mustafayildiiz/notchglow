@@ -4,7 +4,7 @@
 
 use ng_core::config::{ShapeChoice, ThemeChoice};
 use ng_render::{Align, Icon, Painter, Radii, RectDip, ShapeDip, TextStyle};
-use ng_theme::{Color, Look, Shape, Theme, tokens};
+use ng_theme::{Color, Custom, Look, Shape, Theme, tokens};
 
 use crate::pages::Ui;
 use crate::scene::{Font, ID_CLOSE, Kind, Layer, Scene, Widget};
@@ -70,8 +70,8 @@ impl Palette {
             text: tokens::color::TEXT_PRIMARY.at(look),
             secondary: tokens::color::TEXT_SECONDARY.at(look),
             disabled: tokens::color::TEXT_DISABLED.at(look),
-            accent: tokens::color::ACCENT.at(look),
-            on_accent: tokens::color::ON_ACCENT.at(look),
+            accent: look.accent(),
+            on_accent: look.on_accent(),
         }
     }
 
@@ -257,6 +257,7 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
             p.fill_gradient(rounded(preview, CONTROL_R), &WALLPAPER);
             let its = Look {
                 theme: theme_of(*theme),
+                custom: Custom::default(),
                 ..c.look
             };
             // Önizleme seçili şekli izler: notch üst kenara yapışık, yüzen ada boşluklu.
@@ -306,6 +307,7 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
                     ShapeChoice::Notch => Shape::Notch,
                     ShapeChoice::YuzenAda => Shape::YuzenAda,
                 },
+                custom: Custom::default(),
                 ..c.look
             };
             let pill = ShapeDip {

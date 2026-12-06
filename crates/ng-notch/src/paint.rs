@@ -894,8 +894,8 @@ fn sync_alpha(theme: ng_theme::Theme) -> f32 {
 /// "Senkronize et" düğmesi (M-06; Figma `295:31911`): yarı saydam vurgu dolgusu
 /// ([`sync_alpha`]). Notch ve süzülen pencere ortak.
 pub(crate) fn sync_button(p: &mut Painter<'_>, look: Look, b: RectDip, text: &str, hover: bool) {
-    let on = tokens::color::ON_ACCENT.at(look);
-    let accent = tokens::color::ACCENT.at(look);
+    let on = look.on_accent();
+    let accent = look.accent();
     let alpha = sync_alpha(look.theme);
     let b = rounded(b, SYNC_RADIUS);
     p.fill_shape(
@@ -928,8 +928,8 @@ fn notice(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState) {
     );
     // Birincil düğme: vurgu dolgusu.
     let b = rounded(c.at(n.button), update::BUTTON_RADIUS);
-    let on = c.c(tokens::color::ON_ACCENT);
-    p.fill_shape(b, c.c(tokens::color::ACCENT));
+    let on = c.look.on_accent();
+    p.fill_shape(b, c.look.accent());
     if c.ui.hover == Hit::Notice {
         p.fill_shape(b, hover_layer(on));
     }
@@ -1447,7 +1447,7 @@ pub(crate) fn decor(c: &Ctx<'_>) -> (Option<WaveSpec>, Option<(ProgressSpec, Pro
 /// Renk yoksa `color/text-secondary`; Yüksek Kontrast'ta `color/accent`.
 pub(crate) fn wave_color(look: Look, v: &ViewState) -> Color {
     if look.theme == ng_theme::Theme::YuksekKontrast {
-        return tokens::color::ACCENT.at(look);
+        return look.accent();
     }
     match v.accent {
         // Sakin ton (kullanıcı 2026-11-29: "çok cırtlak olmasın"): doygunluk sınırlı,
@@ -1545,7 +1545,7 @@ pub(crate) fn album_tint(look: Look, v: Option<&ViewState>, enabled: bool) -> Op
     let (r, g, b) = rgb(h, s.min(TINT_MAX_SATURATION), l);
     // Albüm tonu temanın yüzey rengine karışır (`fx/album-tint-strength`): temalar müzik
     // çalarken de birbirinden ayrışır (kullanıcı kararı 2026-11-30).
-    let k = (tokens::fx::ALBUM_TINT_STRENGTH.at(look) / 100.0).clamp(0.0, 1.0);
+    let k = (look.tint() / 100.0).clamp(0.0, 1.0);
     let base = tokens::color::SURFACE.at(look);
     let mix = |surface: f32, album: f32| surface * (1.0 - k) + album * k;
     Some(Color::rgba(
@@ -1599,10 +1599,7 @@ mod tests {
                 tone,
                 ..Look::default()
             };
-            let ratio = contrast(
-                tokens::color::ACCENT.at(look),
-                tokens::color::ON_ACCENT.at(look),
-            );
+            let ratio = contrast(look.accent(), look.on_accent());
             assert!(ratio >= 4.5, "{tone:?}: {ratio}");
         }
     }
@@ -1664,7 +1661,7 @@ mod tests {
             theme: ng_theme::Theme::YuksekKontrast,
             ..look
         };
-        assert_eq!(wave_color(hc, &v), tokens::color::ACCENT.at(hc));
+        assert_eq!(wave_color(hc, &v), hc.accent());
         // Gidiş-dönüş.
         for (r, g, b) in [(0.2, 0.6, 0.9), (0.9, 0.3, 0.1), (0.5, 0.5, 0.5)] {
             let (h, s, l) = hsl(r, g, b);
