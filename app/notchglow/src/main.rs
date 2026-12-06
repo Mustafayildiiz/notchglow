@@ -159,6 +159,17 @@ fn rebuilds_notch(old: &config::Config, new: &config::Config) -> bool {
         || old.notch != new.notch
         || old.media != new.media
         || old.lyrics != new.lyrics
+        || old.custom != new.custom
+}
+
+/// Ekranda kullanılacak yapılandırma: "Windows vurgusunu izle" açıksa vurgu rengi Windows'un
+/// rengidir (S-02). Dosyaya yazılan yapılandırma değişmez.
+fn shown(cfg: &config::Config, win_accent: Option<[u8; 3]>) -> config::Config {
+    let mut c = cfg.clone();
+    if c.custom.follow_windows {
+        c.custom.accent = win_accent;
+    }
+    c
 }
 
 /// Notch çağrılarını paniğe karşı yalıtır (ADR 0008: notch bir modül değildir). Panik
@@ -268,10 +279,11 @@ fn main() {
     }
     host.borrow_mut().start_all();
 
+    let mut win_accent = ng_render::backdrop::windows_accent();
     // Notch hatası notch'u durdurur, uygulamayı değil (NF-06).
     let mut notch = match catch_unwind(AssertUnwindSafe(|| {
         Notch::new(
-            &cfg,
+            &shown(&cfg, win_accent),
             Texts::from_i18n(&i18n),
             bus.sender(),
             &event_loop,
@@ -336,6 +348,12 @@ fn main() {
         .as_ref()
         .and_then(|f| watch_config(f, bus.sender()));
     let tx = bus.sender();
+    // Windows vurgu rengi değişince olay gelir (S-02); dinleyici uygulama boyunca yaşar.
+    let accent_tx = bus.sender();
+    let accent_watch = ng_render::backdrop::AccentWatch::new(move || {
+        let _ = accent_tx.send(Event::AccentChanged);
+    })
+    .ok();
     let loop_host = Rc::clone(&host);
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);
@@ -358,7 +376,7 @@ fn main() {
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
             Signal::Events => {
                 with_notch(&mut notch, Notch::pump);
-                settings.pump(&cfg, &loop_host, &tx);
+                settings.pump(&shown(&cfg, win_accent), &loop_host, &tx);
             }
             Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
             Signal::Tray(TrayEvent::Exit) => return Control::Quit,
@@ -373,6 +391,7 @@ fn main() {
         // Boşaltma sırasında toplanır, sonra bir kez uygulanır.
         let mut next = None;
         let mut open_settings = None;
+        let mut accent_changed = false;
         bus.drain(|ev| {
             quit |= matches!(ev, Event::Shutdown | Event::RestartForUpdate);
             if ev == Event::RestartForUpdate {
@@ -388,7 +407,11 @@ fn main() {
             }
             match &ev {
                 Event::OpenSettings => open_settings = Some(None),
-                Event::Update(status) => settings.on_update(status, &cfg),
+                Event::AccentChanged => {
+                    win_accent = accent_watch.as_ref().and_then(|w| w.accent());
+                    accent_changed = true;
+                }
+                Event::Update(status) => settings.on_update(status, &shown(&cfg, win_accent)),
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
                     next = Some(apply_setting(cfg_file.as_mut(), &base, change));
@@ -403,7 +426,9 @@ fn main() {
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
         });
+        let mut applied = false;
         if let Some(new) = next.filter(|c| *c != cfg) {
+            applied = true;
             let old = std::mem::replace(&mut cfg, new);
             logging::info("config", "applied");
             if old.general.language != cfg.general.language {
@@ -427,7 +452,10 @@ fn main() {
                     command: Command::Update(UpdateCommand::SetBeta(cfg.update.beta)),
                 });
             }
-            settings.push(&cfg, old.general.language != cfg.general.language);
+            settings.push(
+                &shown(&cfg, win_accent),
+                old.general.language != cfg.general.language,
+            );
             if old.pomodoro.sound != cfg.pomodoro.sound {
                 loop_host.borrow_mut().dispatch(&Event::Command {
                     module: ng_mod_pomodoro::ID,
@@ -439,12 +467,32 @@ fn main() {
             }
             if rebuilds_notch(&old, &cfg) {
                 with_notch(&mut notch, |n| {
-                    n.apply_config(&cfg.notch, &cfg.media, &cfg.lyrics, Texts::from_i18n(&i18n));
+                    n.apply_config(
+                        &cfg.notch,
+                        &cfg.media,
+                        &cfg.lyrics,
+                        &shown(&cfg, win_accent).custom,
+                        Texts::from_i18n(&i18n),
+                    );
                 });
             }
         }
+        // Yapılandırma aynı kaldı ama Windows vurgusu değişti (S-02).
+        if accent_changed && !applied && cfg.custom.follow_windows {
+            let c = shown(&cfg, win_accent);
+            with_notch(&mut notch, |n| {
+                n.apply_config(
+                    &c.notch,
+                    &c.media,
+                    &c.lyrics,
+                    &c.custom,
+                    Texts::from_i18n(&i18n),
+                );
+            });
+            settings.push(&c, false);
+        }
         if let Some(tab) = open_settings {
-            settings.open(&cfg, waker, tab);
+            settings.open(&shown(&cfg, win_accent), waker, tab);
         }
         if ng_platform::window::take_hide_from_capture_failure() {
             logging::warn("capture", "hide_failed");

@@ -262,6 +262,7 @@ impl Surface {
             grain: &self.grain.bmp,
             svg: &self.svg,
             err: None,
+            text_scale: self.gpu.text_scale(),
         };
         // SAFETY: BeginDraw/EndDraw eşlenir; Present aynı iş parçacığında.
         unsafe {
@@ -503,6 +504,7 @@ impl Surface {
                     grain: &self.grain.bmp,
                     svg: &self.svg,
                     err: None,
+                    text_scale: self.gpu.text_scale(),
                 };
                 f(&mut p);
                 let painted = p.err.take();

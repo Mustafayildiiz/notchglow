@@ -10,6 +10,7 @@
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
 //! - [`crypto`]: CNG; SHA-256, ECDSA P-256, parola ile saklama (S-09, ADR 0018)
+//! - [`dialog`]: renk seçici, dosya aç / kaydet iletişim kutuları (V-06, V-07)
 //! - [`desktop`]: pencere sorguları; odak hedefi ve z sırası (F-01, F-03)
 //! - [`dpi`]: Per-Monitor V2 DPI farkındalığı (N-06, NF-07)
 //! - [`event_loop`]: `GetMessageW` döngüsü ve birleştirilmiş uyandırma (NF-04)
@@ -38,6 +39,7 @@ pub mod com;
 pub mod console;
 pub mod crypto;
 pub mod desktop;
+pub mod dialog;
 pub mod dpi;
 pub mod event_loop;
 pub mod geom;

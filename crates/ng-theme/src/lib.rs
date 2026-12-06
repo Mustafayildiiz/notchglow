@@ -7,7 +7,7 @@
 //!
 //! ```
 //! use ng_theme::{Look, Theme, Tone, Shape, tokens};
-//! let look = Look { theme: Theme::LiquidGlass, tone: Tone::Koyu, shape: Shape::YuzenAda };
+//! let look = Look { theme: Theme::LiquidGlass, tone: Tone::Koyu, shape: Shape::YuzenAda, ..Look::default() };
 //! let surface = tokens::color::SURFACE.at(look);
 //! let width = tokens::shape::CLOSED_WIDTH.at(look);
 //! assert_eq!(width, 220.0);
@@ -103,6 +103,8 @@ pub struct Look {
     pub theme: Theme,
     pub tone: Tone,
     pub shape: Shape,
+    /// Kullanıcı özelleştirmesi (V-06); varsayılanda token'lar değişmez.
+    pub custom: Custom,
 }
 
 /// Doğrusal olmayan (sRGB) RGBA renk; bileşenler 0–1 aralığında, Figma ile aynı.
@@ -180,6 +182,9 @@ impl<T: Copy> ByShape<T> {
 #[rustfmt::skip]
 #[path = "generated.rs"]
 pub mod tokens;
+
+mod custom;
+pub use custom::{Custom, contrast, luminance, range};
 
 #[cfg(test)]
 mod tests;

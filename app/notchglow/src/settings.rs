@@ -5,8 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
+use ng_core::SettingChange;
 use ng_core::config::Config;
 use ng_core::i18n::I18n;
+use ng_core::saved_theme::{MAX_FILE, SavedTheme, clean_name};
 use ng_core::{Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, logging};
 use ng_platform::autostart::Entry;
 use ng_platform::event_loop::HwndWaker;
@@ -23,6 +25,8 @@ pub struct Settings {
     config_path: Option<PathBuf>,
     /// Geliştirme derlemesi ya da başka ayar dosyası: kayıt defterine dokunulmaz.
     autostart: bool,
+    /// Açık bir iletişim kutusu varken ikincisi açılmaz.
+    dialog_open: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Settings {
@@ -32,6 +36,7 @@ impl Settings {
             update: has_update.then_some(UpdateStatus::Idle),
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
+            dialog_open: std::sync::Arc::default(),
         }
     }
 
@@ -79,7 +84,7 @@ impl Settings {
     /// `language`: dil değişti, metinler yeniden kurulur.
     pub fn push(&mut self, cfg: &Config, language: bool) {
         let state = self.state(cfg);
-        let look = ng_notch::layout::look_of(&cfg.notch);
+        let look = ng_notch::layout::look_of(&cfg.notch, &cfg.custom);
         if let Some(w) = self.win.as_mut() {
             let i18n = language.then(|| I18n::new(cfg.general.language));
             w.set(look, i18n, |s| {
@@ -103,7 +108,7 @@ impl Settings {
                 return;
             }
         };
-        let look = ng_notch::layout::look_of(&cfg.notch);
+        let look = ng_notch::layout::look_of(&cfg.notch, &cfg.custom);
         match SettingsWindow::open(
             self.state(cfg),
             look,
@@ -117,6 +122,29 @@ impl Settings {
                 self.win = Some(w);
             }
             Err(kind) => logging::error("settings", kind),
+        }
+    }
+
+    /// Kipli iletişim kutusunu ayrı iş parçacığında çalıştırır; sonuç olay olarak döner.
+    fn dialog(
+        flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        tx: &EventSender,
+        run: impl FnOnce(EventSender) + Send + 'static,
+    ) {
+        use std::sync::atomic::Ordering;
+        if flag.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (open, tx) = (std::sync::Arc::clone(flag), tx.clone());
+        let spawned = std::thread::Builder::new()
+            .name("dialog".into())
+            .spawn(move || {
+                run(tx);
+                open.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            flag.store(false, Ordering::Release);
+            logging::warn("settings", "dialog_thread_failed");
         }
     }
 
@@ -146,6 +174,25 @@ impl Settings {
                 Request::Restart => {
                     let _ = tx.send(Event::RestartForUpdate);
                 }
+                Request::PickColor => {
+                    let (owner, from) =
+                        (win.hwnd(), cfg.custom.accent.unwrap_or([0x7A, 0xB4, 0xFF]));
+                    Self::dialog(&self.dialog_open, tx, move |tx| {
+                        if let Some(c) = ng_platform::dialog::pick_color(owner, from) {
+                            let _ = tx.send(Event::Setting(SettingChange::Accent(Some(c))));
+                        }
+                    });
+                }
+                Request::ImportTheme => {
+                    let (owner, cfg) = (win.hwnd(), cfg.clone());
+                    Self::dialog(&self.dialog_open, tx, move |tx| {
+                        import_theme(owner, &cfg, &tx)
+                    });
+                }
+                Request::ExportTheme => {
+                    let (owner, cfg) = (win.hwnd(), cfg.clone());
+                    Self::dialog(&self.dialog_open, tx, move |_| export_theme(owner, &cfg));
+                }
             }
         }
         if close {
@@ -163,4 +210,67 @@ fn command(host: &std::cell::RefCell<ModuleHost>, cmd: UpdateCommand) {
         module: ng_mod_update::ID,
         command: Command::Update(cmd),
     });
+}
+
+/// Dosya iletişim kutularının metinleri seçili dildedir.
+fn texts(cfg: &Config) -> I18n {
+    I18n::new(cfg.general.language)
+}
+
+/// `.notchtheme` seçtirir, doğrular ve içe aktarır. Bozuk ya da büyük dosya sessizce
+/// atlanır (NF-09); dosyanın içeriği kayıt dışına yazılmaz.
+fn import_theme(owner: ng_platform::window::Hwnd, cfg: &Config, tx: &EventSender) {
+    let t = texts(cfg);
+    let Some(path) = ng_platform::dialog::open_file(
+        owner,
+        &t.t("settings-mytheme-import"),
+        &t.t("settings-mytheme-filter"),
+        "notchtheme",
+    ) else {
+        return;
+    };
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE as u64);
+    let theme = small
+        .then(|| std::fs::read_to_string(&path).ok())
+        .flatten()
+        .and_then(|text| SavedTheme::parse_file(&text));
+    match theme {
+        Some(theme) => {
+            let _ = tx.send(Event::Setting(SettingChange::ImportTheme(Box::new(theme))));
+            logging::info("theme", "imported");
+        }
+        None => logging::warn("theme", "import_invalid"),
+    }
+}
+
+/// Şimdiki görünümü `.notchtheme` olarak kaydeder; tema adı dosya adıdır.
+fn export_theme(owner: ng_platform::window::Hwnd, cfg: &Config) {
+    let t = texts(cfg);
+    let Some(path) = ng_platform::dialog::save_file(
+        owner,
+        &t.t("settings-mytheme-export"),
+        &t.t("settings-mytheme-filter"),
+        "notchtheme",
+        "NotchGlow.notchtheme",
+    ) else {
+        return;
+    };
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(clean_name)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "NotchGlow".to_owned());
+    let theme = SavedTheme {
+        name,
+        theme: cfg.notch.theme,
+        tone: cfg.notch.tone,
+        shape: cfg.notch.shape,
+        custom: cfg.custom,
+    };
+    if std::fs::write(&path, theme.to_file()).is_ok() {
+        logging::info("theme", "exported");
+    } else {
+        logging::warn("theme", "export_failed");
+    }
 }

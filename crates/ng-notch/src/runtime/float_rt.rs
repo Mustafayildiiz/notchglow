@@ -25,7 +25,6 @@ use crate::paint;
 use crate::scroll::{self, BROWSE_BACK, LineLayer, Scroll};
 use crate::state::{Input, Phase};
 use crate::view::Src;
-use ng_theme::tokens;
 
 /// Pencerenin gelen kutusundaki kimliği (görünüm kimlikleriyle çakışmaz).
 pub(super) const FLOAT_ID: u32 = u32::MAX;
@@ -102,7 +101,7 @@ impl Notch {
         size_px: (u32, u32),
         scale: f32,
     ) -> Option<Backdrop> {
-        if tokens::effect::BLUR.at(self.look) <= 0.0 {
+        if self.look.blur() <= 0.0 {
             return None;
         }
         let size = (GLASS_SIDE, GLASS_SIDE);

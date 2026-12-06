@@ -125,9 +125,12 @@ impl Style {
     /// albüm renginin tonu (X-01), yoksa temanın yüzey rengi. Cam temada efektler kapalıysa
     /// tam opaktır, Windows'un saydamlık kapalı görünümü gibi (ADR 0006).
     pub fn body(&self, content: Option<&ViewState>) -> Body {
-        let c = paint::album_tint(self.look, content, self.glow)
-            .unwrap_or_else(|| tokens::color::SURFACE.at(self.look));
-        let glass = tokens::effect::BLUR.at(self.look) > 0.0;
+        let mut c =
+            paint::album_tint(self.look, content, self.glow).unwrap_or_else(|| self.look.surface());
+        if let Some(p) = self.look.custom.surface {
+            c.a = f32::from(p.min(100)) / 100.0;
+        }
+        let glass = self.look.blur() > 0.0;
         Body {
             fill: Color {
                 a: if glass && !self.glass_on { 1.0 } else { c.a },
@@ -140,8 +143,8 @@ impl Style {
 
     /// Gren: temanın `fx/grain`'i; cam teması ton yedeğindeyse de gren (ADR 0006).
     fn grain(&self, has_backdrop: bool) -> f32 {
-        if tokens::fx::GRAIN.at(self.look) {
-            tokens::fx::GRAIN_OPACITY.at(self.look) / 100.0
+        if self.look.grain() > 0.0 {
+            self.look.grain() / 100.0
         } else if has_backdrop && !self.glass_on {
             0.5
         } else {
@@ -272,7 +275,7 @@ impl View {
         let size = (bounds.width() as u32, bounds.height() as u32);
         // WinRT katmanı her temada kurulur (kenar çizgisi ve kenar ışığı şekli izlesin);
         // bulanık cam yalnızca `effect/blur > 0` temalarda (ADR 0006).
-        let glass_theme = tokens::effect::BLUR.at(look) > 0.0;
+        let glass_theme = look.blur() > 0.0;
         let b =
             Backdrop::new(winrt, window.hwnd(), size, scale, glass_theme).map_err(|e| e.kind)?;
         let backdrop = Some(b);
@@ -281,7 +284,7 @@ impl View {
             monitor,
             layout,
             machine: Machine::new(triggers),
-            motion: ShapeMotion::new(spring(SpringKind::Open), closed, Instant::now()),
+            motion: ShapeMotion::new(spring(look, SpringKind::Open), closed, Instant::now()),
             animating: false,
             pointer_in: false,
             peeking: false,
@@ -327,7 +330,7 @@ impl View {
         self.fx_applied = None;
         self.fx_shown = None;
         let b = self.layout.bounds;
-        let dpi = self.monitor.dpi;
+        let dpi = self.layout.dpi();
         let surface = Surface::new(
             gpu,
             self.window.hwnd(),
@@ -400,7 +403,7 @@ impl View {
         to: f32,
         kind: SpringKind,
     ) -> ng_render::Result<std::time::Duration> {
-        let params = spring(kind);
+        let params = spring(self.layout.look, kind);
         let Some(g) = &self.gfx else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
@@ -465,7 +468,7 @@ impl View {
             self.region = target;
         }
         self.motion
-            .retarget_with(spring(kind), target, Instant::now());
+            .retarget_with(spring(self.layout.look, kind), target, Instant::now());
         let settle = self.motion.settle_after();
         let look = style.look;
         self.ensure_fill(style, content)?;
@@ -539,14 +542,14 @@ impl View {
                 ui: new.ui,
             },
             start: paint::in_flight(&on_screen, &new_scene, 0.0),
-            params: spring(kind),
+            params: spring(self.layout.look, kind),
             at: now,
         };
         let Some(g) = self.gfx.as_mut() else {
             return Err(ng_render::RenderError::new("gpu_unavailable", 0));
         };
         g.surface.begin_transition(
-            spring(kind),
+            spring(self.layout.look, kind),
             &elements,
             |p| {
                 if let Some(o) = &old {
@@ -774,9 +777,7 @@ impl View {
         let look = self.layout.look;
         if let Some(b) = &self.backdrop {
             b.set_visible(glass_on)?;
-            let rim = tokens::fx::RIM
-                .at(look)
-                .then_some((&RIM_STOPS[..], RIM_WIDTH));
+            let rim = look.rim().then_some((&RIM_STOPS[..], RIM_WIDTH));
             b.set_edges(tokens::color::STROKE.at(look), HAIRLINE, rim)?;
             b.set_shape(self.layout.shape(self.machine.phase()))?;
         }
@@ -786,7 +787,11 @@ impl View {
     /// Cihaz kaybından sonra şekil yerleşmiş haliyle yeniden başlar.
     pub fn reset_motion(&mut self) {
         let shape = self.layout.shape(self.machine.phase());
-        self.motion = ShapeMotion::new(spring(SpringKind::Open), shape, Instant::now());
+        self.motion = ShapeMotion::new(
+            spring(self.layout.look, SpringKind::Open),
+            shape,
+            Instant::now(),
+        );
         self.animating = false;
     }
 }
@@ -811,7 +816,7 @@ fn paint_effects(
     ears: Option<Color>,
     ear_line: Option<Color>,
 ) -> ng_render::Result<()> {
-    let on = tokens::fx::SHADOW.at(look);
+    let on = look.shadow();
     let color = tokens::color::SHADOW.at(look);
     effects.draw(|p| {
         if let Some(c) = ears {

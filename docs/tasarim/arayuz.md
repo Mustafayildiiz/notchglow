@@ -167,6 +167,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Pencere:** sabit 900×640 (çalışma alanına sığdırılır), taşınır, küçültülür, görev çubuğunda ve Alt+Tab'te; büyütme yok. Özel çerçeve: 40'lık başlık şeridi (sürükleme alanı) ve sağda küçült / kapat düğmeleri (46 geniş). Sol gezinme 260 geniş.
 - **Renk (V-03):** pencere ve kartlar seçili temanın yüzeyidir (örnekler: 12A Liquid Glass, 13 Material You, 14 Yüksek kontrast); Mica yok. Diğer tema ve tonlar türetildi.
 - **Sayfalar:** Genel, Görünüm, Notch, Medya, Odak ve Pomodoro, Gizlilik, Hakkında. Her `config.toml` alanının bir denetimi var. İzgara: satır 80 aralıklı, anahtar 20, açılır liste 180×32.
+- **Tema kartı önizlemesi** seçili şekli izler (2026-12-06, kullanıcı isteği): notch üst kenara yapışık, yüzen ada üstten boşluklu; iki yandan 16 pay, köşelere dayanmaz.
 - **Açılır liste** pencerenin üstünde açılan katmandır; iletişim kutuları (Sıfırla 400×168, uygulama seçici 400×372, 5 satır) arkayı kilitler. Güvenli düğme odakta açılır.
 - **Uygulama seçimi (F-03):** metin kutusu yok; yalnızca açık penceresi olan uygulamalar listelenir.
 - **Öncelik (N-09):** yukarı / aşağı düğmeleri ve klavye; yalnızca Etkileşim, Pomodoro, Medya. Figma'daki sürükleme tutamağı çizilmedi.
@@ -174,6 +175,11 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Hakkında:** sürüm, güncelleme kartı (duruma göre Denetle / İndir / Yeniden başlat), "Neler yeni" (sürüm sayfası), lisanslar (exe'ye gömülü metin), "GitHub'da aç".
 - **Klavye:** Tab / Shift+Tab, oklar, Enter / Boşluk, Esc (liste ya da kutuyu kapatır, pencereyi kapatmaz); odak halkası yalnızca klavyede görünür. UI Automation: her denetim ad ve desenle (Invoke, Toggle, ExpandCollapse, SelectionItem) görünür.
 - Eski taslaktaki `win/*` açıklamaları geçersizdir; sahne kodu ve Figma taslağı esas alınır.
+
+### Özelleştirme sayfası (V-06, V-07, S-02; kullanıcı onayı 2026-12-06, Figma `326:669`)
+- Gezinmede Görünüm'ün altında "Özelleştirme". Bölümler: Renk (vurgu paleti 8 renk + "+" ile Windows renk seçici, Windows vurgusunu izle, yüzey opaklığı), Cam ve efekt (cam efekti anahtarı, gölge, kenar ışığı, gren, albüm tonu), Boyut (notch boyutu, köşe yuvarlaklığı), Yazı ve hareket (yazı ölçeği %90/100/110/125, animasyon hızı, hareketi azalt, görünümü sıfırla), Temalarım.
+- Boş alan temanın kendi değerini gösterir. Kaydırıcı: iz + tutamak + sağda yüzde; sürüklerken yalnızca pencere güncellenir, bırakınca yazılır. Ok tuşları 5'er adım.
+- Temalarım kartı: önizleme kayıtlı şekli izler; sağ üstte sil; "Kaydet" kesik çizgili kutu otomatik ad verir ("Tema N"). "İçe aktar" / "Dışa aktar" `.notchtheme` dosyasıyla çalışır (dışa aktarılan, şimdiki görünümdür).
 
 ## 4. Kısa genişleme (anlık olay)
 

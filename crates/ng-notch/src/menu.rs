@@ -337,11 +337,7 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
     let ix = b.x + ROW_PAD;
     let ready = row.as_ref().is_some_and(|r| r.ready);
     if let Some(icon) = icon {
-        let color = if ready {
-            tokens::color::ACCENT.at(c.look)
-        } else {
-            primary
-        };
+        let color = if ready { c.look.accent() } else { primary };
         p.icon(icon, icon_at(ix), color);
     }
     let tx = ix + ICON + ROW_PAD;
@@ -379,7 +375,7 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
                 rect: dot,
                 radii: Radii::new(DOT / 2.0, DOT / 2.0),
             },
-            tokens::color::ACCENT.at(c.look),
+            c.look.accent(),
         );
         end -= ROW_PAD;
     }

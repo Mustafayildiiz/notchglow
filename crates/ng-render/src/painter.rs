@@ -89,6 +89,8 @@ pub struct Painter<'a> {
     pub(crate) grain: &'a ID2D1Bitmap1,
     pub(crate) svg: &'a crate::icon::SvgCache,
     pub(crate) err: Option<RenderError>,
+    /// Yazı ölçeği (V-06).
+    pub(crate) text_scale: f32,
 }
 
 /// Gren dokusunun kenarı (piksel). Döşenerek kullanılır.
@@ -679,7 +681,13 @@ impl Painter<'_> {
 
     /// Tek satır metnin genişliği (DIP); [`crate::Gpu::text_width`] ile aynı ölçü.
     pub fn text_width(&self, text: &str, size: f32, weight: u16) -> f32 {
-        crate::gpu::measure(self.dwrite, self.fonts, text, size, weight)
+        crate::gpu::measure(
+            self.dwrite,
+            self.fonts,
+            text,
+            size * self.text_scale,
+            weight,
+        )
     }
 
     /// Tek satır metin; sığmazsa üç noktayla kısaltılır, dikeyde ortalanır.
@@ -735,7 +743,12 @@ impl Painter<'_> {
         // SAFETY: Biçim ve kısaltma işareti bu çağrıda oluşturulur; metin tamponu çağrı
         // boyunca yaşar; BeginDraw/EndDraw arasında.
         unsafe {
-            let fmt = text_format(self.dwrite, self.fonts, style.size, style.weight)?;
+            let fmt = text_format(
+                self.dwrite,
+                self.fonts,
+                style.size * self.text_scale,
+                style.weight,
+            )?;
             fmt.SetTextAlignment(align).map_err(e("dwrite_format"))?;
             fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)
                 .map_err(e("dwrite_format"))?;

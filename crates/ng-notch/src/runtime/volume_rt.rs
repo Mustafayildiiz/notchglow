@@ -16,7 +16,6 @@ use ng_platform::geom::RectPx;
 use ng_platform::window::{PopupWindow, WindowMsg};
 use ng_render::backdrop::Backdrop;
 use ng_render::{ShapeMotion, Surface};
-use ng_theme::tokens;
 
 use super::{MEDIA, Notch};
 use crate::layout::spring;
@@ -137,7 +136,7 @@ impl Notch {
                     r.right + b.left,
                     r.bottom + b.top,
                 );
-                Some((r, v.layout.scale, v.monitor.dpi))
+                Some((r, v.layout.scale, v.layout.dpi()))
             }
             Owner::Float => self.float.as_ref().map(|f| f.frame()),
         }
@@ -188,9 +187,13 @@ impl Notch {
         };
         let now = Instant::now();
         let target = volume::shape(w, true);
-        let mut motion = ShapeMotion::new(spring(SpringKind::Open), volume::shape(w, false), now);
+        let mut motion = ShapeMotion::new(
+            spring(self.look, SpringKind::Open),
+            volume::shape(w, false),
+            now,
+        );
         motion.retarget(target, now);
-        let backdrop = (tokens::effect::BLUR.at(self.look) > 0.0)
+        let backdrop = (self.look.blur() > 0.0)
             .then(|| Backdrop::new(&self.winrt, window.hwnd(), size, scale, true))
             .and_then(|r| r.map_err(|e| logging::warn("notch", e.kind)).ok());
         window.set_region(target.region(MARGIN, scale));
@@ -253,7 +256,7 @@ impl Notch {
         }
         let to = volume::shape(b.layout.w, false);
         b.motion
-            .retarget_with(spring(SpringKind::Close), to, Instant::now());
+            .retarget_with(spring(self.look, SpringKind::Close), to, Instant::now());
         let r = b
             .surface
             .animate_clip(&b.motion)

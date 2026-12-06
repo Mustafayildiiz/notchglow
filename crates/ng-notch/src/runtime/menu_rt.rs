@@ -110,7 +110,7 @@ impl Notch {
             Ok(s) => s,
             Err(e) => return self.report(Err(e)),
         };
-        let backdrop = (tokens::effect::BLUR.at(self.look) > 0.0)
+        let backdrop = (self.look.blur() > 0.0)
             .then(|| {
                 let b = Backdrop::new(&self.winrt, window.hwnd(), size, scale, true)?;
                 b.set_shape(shape)?;
@@ -120,8 +120,9 @@ impl Notch {
             .and_then(|r: ng_render::Result<_>| r.map_err(|e| logging::warn("notch", e.kind)).ok());
         window.set_region(shape.region(0.0, scale));
         // Gölge süstür: kurulamazsa menü gölgesiz açılır.
-        let (shadow_window, shadow) = tokens::fx::SHADOW
-            .at(self.look)
+        let (shadow_window, shadow) = self
+            .look
+            .shadow()
             .then(|| self.menu_shadow(&gpu, bounds, mon.dpi, shape, fade))
             .flatten()
             .unzip();

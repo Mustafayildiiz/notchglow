@@ -26,7 +26,7 @@ use ng_platform::shell::{self, AppBar, FullscreenHint, ShellEvents, ShellHooks};
 use ng_platform::window::WindowMsg;
 use ng_render::backdrop::{EffectsWatch, WinrtCompositor, effects_available};
 use ng_render::{Gpu, RenderError};
-use ng_theme::{Look, tokens};
+use ng_theme::Look;
 
 use crate::layout::look_of;
 use crate::paint::{self, LyricsPane, Texts, Ui};
@@ -258,6 +258,8 @@ pub struct Notch {
     focus: FocusMode,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
+    /// Özelleştirme (V-06); `look` bununla birlikte kurulur.
+    custom: config::Custom,
     _appbar: Option<AppBar>,
     /// Yalnızca bulanıklığı olan temada tutulur.
     effects_watch: Option<EffectsWatch>,
@@ -275,10 +277,10 @@ impl Notch {
         let (cfg, media, lyrics) = (&config.notch, &config.media, &config.lyrics);
         // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
         let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
-        let look = look_of(cfg);
+        let look = look_of(cfg, &config.custom);
         let waker = lp.waker();
         let effects_changed = Arc::new(AtomicBool::new(false));
-        let has_glass = tokens::effect::BLUR.at(look) > 0.0;
+        let has_glass = look.blur() > 0.0;
         let watch = has_glass
             .then(|| watch_effects(&effects_changed, waker))
             .flatten();
@@ -287,8 +289,10 @@ impl Notch {
         let hotkeys = lp.hotkeys();
         register_hotkey(hotkeys, cfg);
         let gpu = Gpu::new().map_err(|e| e.kind)?;
+        gpu.set_text_scale(look.font_scale());
         let mut n = Self {
             cfg: cfg.clone(),
+            custom: config.custom,
             glow_on: media.glow,
             wave_progress: media.progress_style == config::ProgressStyle::Wave,
             texts,
@@ -477,8 +481,10 @@ impl Notch {
         cfg: &config::Notch,
         media: &config::Media,
         lyrics: &config::Lyrics,
+        custom: &config::Custom,
         texts: Texts,
     ) {
+        self.custom = *custom;
         if self.cfg.hotkey != cfg.hotkey || self.cfg.triggers.hotkey != cfg.triggers.hotkey {
             self.hotkeys.unregister(HOTKEY_ID);
             register_hotkey(self.hotkeys, cfg);
@@ -495,8 +501,11 @@ impl Notch {
 
     /// `cfg` ve metinlerle bütün pencereleri yeniden kurar.
     fn refresh_look(&mut self) {
-        self.look = look_of(&self.cfg);
-        let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
+        self.look = look_of(&self.cfg, &self.custom);
+        if let Some(g) = &self.gpu {
+            g.set_text_scale(self.look.font_scale());
+        }
+        let has_glass = self.look.blur() > 0.0;
         if !has_glass {
             self.effects_watch = None;
         } else if self.effects_watch.is_none() {
@@ -1359,9 +1368,7 @@ impl Notch {
     /// Pencere kuyruğunu ve cam değişimini işler (olay döngüsünden, pencere yordamının
     /// dışında).
     pub fn pump(&mut self) {
-        if self.effects_changed.swap(false, Ordering::AcqRel)
-            && tokens::effect::BLUR.at(self.look) > 0.0
-        {
+        if self.effects_changed.swap(false, Ordering::AcqRel) && self.look.blur() > 0.0 {
             // Saydamlık veya güç tasarrufu değişti: cam ↔ ton yedeği (ADR 0006).
             let on = effects_available();
             if on != self.glass_on {
@@ -1813,6 +1820,7 @@ impl Notch {
         self.drop_volume();
         self.gpu = None;
         let gpu = Gpu::new()?;
+        gpu.set_text_scale(self.look.font_scale());
         for (i, v) in self.views.iter_mut().enumerate() {
             v.build_gfx(&gpu)?;
             v.reset_motion();

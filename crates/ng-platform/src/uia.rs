@@ -18,7 +18,8 @@ use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{
     ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
     IExpandCollapseProvider, IExpandCollapseProvider_Impl, IInvokeProvider, IInvokeProvider_Impl,
-    IRawElementProviderFragment, IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
+    IRangeValueProvider, IRangeValueProvider_Impl, IRawElementProviderFragment,
+    IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
     IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
     IRawElementProviderSimple_Impl, ISelectionItemProvider, ISelectionItemProvider_Impl,
     IToggleProvider, IToggleProvider_Impl, IValueProvider, IValueProvider_Impl, NavigateDirection,
@@ -30,7 +31,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_HasKeyboardFocusPropertyId,
     UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsKeyboardFocusablePropertyId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
-    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItemPatternId, UIA_TextControlTypeId,
+    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RangeValuePatternId, UIA_RangeValueValuePropertyId,
+    UIA_SelectionItemPatternId, UIA_SliderControlTypeId, UIA_TextControlTypeId,
     UIA_TogglePatternId, UIA_ToggleToggleStatePropertyId, UIA_ValuePatternId,
     UIA_ValueValuePropertyId, UiaAppendRuntimeId, UiaClientsAreListening, UiaDisconnectProvider,
     UiaHostProviderFromHwnd, UiaRaiseAutomationEvent, UiaRaiseAutomationPropertyChangedEvent,
@@ -49,6 +51,8 @@ pub enum Role {
     Switch,
     /// Açılır liste; değeri [`Node::value`].
     Combo,
+    /// Kaydırıcı; aralık ve değer [`Node::range`] (RangeValue deseni).
+    Slider,
     /// Seçilebilir öğe: sekme, liste seçeneği, kart.
     Item,
     Text,
@@ -71,6 +75,8 @@ pub struct Node {
     /// [`Role::Combo`]: liste açık mı.
     pub expanded: bool,
     pub value: String,
+    /// [`Role::Slider`]: en küçük, en büyük ve şimdiki değer.
+    pub range: (i32, i32, i32),
     pub enabled: bool,
     pub focusable: bool,
 }
@@ -87,6 +93,7 @@ impl Node {
             selected: false,
             expanded: false,
             value: String::new(),
+            range: (0, 0, 0),
             enabled: true,
             focusable: role != Role::Text,
         }
@@ -116,6 +123,8 @@ pub enum Action {
     Expand(u32),
     Collapse(u32),
     Focus(u32),
+    /// Kaydırıcıya değer ver.
+    SetValue(u32, i32),
 }
 
 #[derive(Default)]
@@ -237,6 +246,11 @@ impl Host {
                         VARIANT::from(toggle_state(!n.on).0),
                         VARIANT::from(toggle_state(n.on).0),
                     ),
+                    Role::Slider => (
+                        UIA_RangeValueValuePropertyId,
+                        VARIANT::default(),
+                        VARIANT::from(f64::from(n.range.2)),
+                    ),
                     _ => (
                         UIA_ValueValuePropertyId,
                         VARIANT::default(),
@@ -281,7 +295,8 @@ fn toggle_state(on: bool) -> ToggleState {
     IToggleProvider,
     ISelectionItemProvider,
     IExpandCollapseProvider,
-    IValueProvider
+    IValueProvider,
+    IRangeValueProvider
 )]
 struct Element {
     shared: Shared,
@@ -345,6 +360,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
             Role::Button => pattern == UIA_InvokePatternId,
             Role::Switch => pattern == UIA_TogglePatternId,
             Role::Combo => pattern == UIA_ExpandCollapsePatternId || pattern == UIA_ValuePatternId,
+            Role::Slider => pattern == UIA_RangeValuePatternId,
             Role::Item => pattern == UIA_SelectionItemPatternId,
             Role::Text => false,
         };
@@ -379,6 +395,7 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
                 match n.role {
                     Role::Button | Role::Switch => UIA_ButtonControlTypeId,
                     Role::Combo => UIA_ComboBoxControlTypeId,
+                    Role::Slider => UIA_SliderControlTypeId,
                     Role::Item => UIA_ListItemControlTypeId,
                     Role::Text => UIA_TextControlTypeId,
                 }
@@ -573,6 +590,42 @@ impl IExpandCollapseProvider_Impl for Element_Impl {
         } else {
             ExpandCollapseState_Collapsed
         })
+    }
+}
+
+impl IRangeValueProvider_Impl for Element_Impl {
+    fn SetValue(&self, value: f64) -> Result<()> {
+        if !value.is_finite() {
+            return Err(Error::from(windows::Win32::Foundation::E_INVALIDARG));
+        }
+        let v = value
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+        self.push(|id| Action::SetValue(id, v))
+    }
+
+    fn Value(&self) -> Result<f64> {
+        Ok(self.node().map_or(0.0, |n| f64::from(n.range.2)))
+    }
+
+    fn IsReadOnly(&self) -> Result<BOOL> {
+        Ok(false.into())
+    }
+
+    fn Maximum(&self) -> Result<f64> {
+        Ok(self.node().map_or(0.0, |n| f64::from(n.range.1)))
+    }
+
+    fn Minimum(&self) -> Result<f64> {
+        Ok(self.node().map_or(0.0, |n| f64::from(n.range.0)))
+    }
+
+    fn LargeChange(&self) -> Result<f64> {
+        Ok(10.0)
+    }
+
+    fn SmallChange(&self) -> Result<f64> {
+        Ok(1.0)
     }
 }
 

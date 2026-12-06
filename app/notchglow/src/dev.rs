@@ -21,7 +21,7 @@
 //! - `--focus`: odak modu açık başlasın (görsel karşılaştırma, ölçüm)
 //! - `--focus-toast`: odak modunun kısayol bildirimi ekranda kalsın
 //! - `--tray-menu X Y`: tepsi menüsü bu ekran noktasının üstünde açık başlasın
-//! - `--settings [genel|gorunum|notch|medya|odak|gizlilik|hakkinda]`: ayarlar penceresi açık
+//! - `--settings [genel|gorunum|ozellestirme|notch|medya|odak|gizlilik|hakkinda]`: ayarlar penceresi açık
 //!   başlasın (görsel karşılaştırma, ölçüm)
 //! - `--volume`: ses çubuğu açık başlasın (`--fake-media` ile ses düzeyi de sahtedir)
 //! - `--update-key <hex> --update-feed <taban adres> --update-dir <yol>`: güncellemeyi sınama
@@ -126,6 +126,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
                     Some(match v.as_str() {
                         "genel" => Tab::General,
                         "gorunum" => Tab::Look,
+                        "ozellestirme" => Tab::Custom,
                         "notch" => Tab::Notch,
                         "medya" => Tab::Media,
                         "odak" => Tab::Focus,

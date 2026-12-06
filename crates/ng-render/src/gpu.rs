@@ -55,6 +55,8 @@ pub struct Gpu {
     backend: Backend,
     adapter: String,
     simulate_lost: Cell<bool>,
+    /// Yazı ölçeği (V-06); metin boyutu ve ölçümü bununla çarpılır.
+    text_scale: Cell<f32>,
 }
 
 fn create_d3d(adapter: Option<&IDXGIAdapter>, driver: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
@@ -155,6 +157,7 @@ impl Gpu {
                 backend,
                 adapter: adapter_name,
                 simulate_lost: Cell::new(false),
+                text_scale: Cell::new(1.0),
             }))
         }
     }
@@ -162,7 +165,22 @@ impl Gpu {
     /// Tek satır metnin genişliği (DIP); yerleşimi yazıya göre kurmak için.
     pub fn text_width(&self, text: &str, size: f32, weight: u16) -> f32 {
         let fonts = self.fonts.as_ref().map(|f| &f.collection);
-        measure(&self.dwrite, fonts, text, size, weight)
+        measure(
+            &self.dwrite,
+            fonts,
+            text,
+            size * self.text_scale.get(),
+            weight,
+        )
+    }
+
+    /// Yazı ölçeğini ayarlar (1.0: token boyutu). Sonraki çizim ve ölçümler kullanır.
+    pub fn set_text_scale(&self, scale: f32) {
+        self.text_scale.set(scale.clamp(0.5, 2.0));
+    }
+
+    pub(crate) fn text_scale(&self) -> f32 {
+        self.text_scale.get()
     }
 
     pub fn backend(&self) -> Backend {

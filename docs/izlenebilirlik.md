@@ -31,7 +31,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | P-03 | O | 2 | yapıldı (ses kulakla denenmedi) | duvar saati alarmı (`ng_platform::alarm`, uykuda geçen süre sayılır), kısa genişleme, sistem bildirim sesi (`ng_platform::sound`), `[pomodoro] sound`; açılma `triggers.auto_open` ayarına uyar |
 | P-04 | Ol | 2 | yapıldı (kullanıcı denedi 2026-12-05) | `pomodoro.toml` yalnızca geçişlerde yazılır; düzgün kapanış ve `WM_ENDSESSION` kalan süreyi, çökme bitiş anını bırakır; açılışta "devam / iptal" sorusu; `store::tests`, `tests::running_session_is_offered_again_after_restart` |
 | S-01 | Z | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0019, ADR 0022; `ng-settings` (kendi D2D çizimimiz, 7 sayfa: Genel, Görünüm, Notch, Medya, Odak ve Pomodoro, Gizlilik, Hakkında), `ng-core::setting::SettingChange`; tepsi menüsünde "Ayarlar"; tek yazma yolu `ConfigFile::update`. Kalan: Özelleştirme (V-06, S-02) ve Kısayollar (S-08) sonraki dilimlerde |
-| S-02 | O | 2 | planlandı |  |
+| S-02 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0023; `ng-render::backdrop::AccentWatch` (`ColorValuesChanged`, polling yok), `shown()` ile etkin renk |
 | S-03 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ng-core i18n (TR/EN); dil `config.toml` ya da ayar penceresinden değişince canlı uygulanır (ADR 0019, ADR 0022) |
 | S-04 | O | 2 | yapıldı (ölçüldü) | pencere, D2D yüzeyi ve UI Automation ağacı yalnızca açıkken vardır (ADR 0022); boşta işlemci %0,00, kapanınca private bayt 66 → 42 MB, iş parçacığı 45 → 28 (dev yapısı, 2026-12-06) |
 | S-05 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | "Windows ile başlat": `ng-platform::autostart` (HKCU Run; kaynak kayıt defteri, `config.toml`'da yok), Genel sayfasında anahtar |
@@ -102,7 +102,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-12 | O | 5 | planlandı |  |
 | T-13 | O | 5 | planlandı |  |
 | T-14 | Z | 5 | yapılıyor | spike 04 (geri yükleme) |
-| V-06 | O | 2 | planlandı |  |
+| V-06 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0023; `ng-theme::Custom`, `[custom]`, Özelleştirme sayfası. Görev çubuğu yüksekliği, simge boyutu ve ada alt boşluğu Faz 5'te |
 | T-15 | Z | 5 | planlandı |  |
 | T-16 | Z | 5 | planlandı |  |
 | T-17 | O | 5 | planlandı |  |
@@ -116,8 +116,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-23 | O | 5 | planlandı |  |
 | X-10 | O | 4 | planlandı |  |
 | E-13 | O | 3 | planlandı |  |
-| V-07 | D | 6 | planlandı |  |
-| V-08 | Z | 2 | planlandı |  |
+| V-07 | D | 6 | yapıldı (erkenden, Faz 2) | ADR 0023; `[[themes]]`, `.notchtheme` (TOML) içe/dışa aktarma, `ng-platform::dialog` |
+| V-08 | Z | 2 | kısmen | "Hareketi azalt" ayarı (ADR 0023). Yüksek Kontrast otomatik ve klavyeyle notch/menü sonraki dilimde |
 | S-08 | O | 2 | planlandı |  |
 | S-09 | O | 1 | yapıldı | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
 | T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. "Odak modu" satırı (F-06) ve güncelleme satırı var; Ayarlar ve taskbar maddeleri özellikleriyle eklenecek |

@@ -94,7 +94,7 @@ pub fn paint_logo(p: &mut Painter<'_>, look: Look, at: RectDip) {
                 b'B' => tokens::brand::BODY.at(look),
                 b'W' => tokens::brand::WING.at(look),
                 b'E' => tokens::brand::EYE.at(look),
-                b'T' => tokens::color::ACCENT.at(look),
+                b'T' => look.accent(),
                 b'G' => tokens::brand::GLOW.at(look),
                 _ => continue,
             };

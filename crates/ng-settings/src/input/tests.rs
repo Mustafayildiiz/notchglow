@@ -465,3 +465,78 @@ fn small_screens_shrink_the_window_and_scroll() {
     assert!(scene.max_scroll() > 0.0);
     assert!(scene.get(crate::scene::ID_THUMB).is_some(), "çubuk çizilir");
 }
+
+#[test]
+fn custom_slider_commits_on_release_and_by_keyboard() {
+    let mut r = Rig::new(Tab::Custom);
+    // Satır pencerenin altında: önce görünür kılınır.
+    r.ui.scroll += r.scene.reveal(pages::SIZE).max(0.0);
+    r.rebuild();
+    let w = r.scene.get(pages::SIZE).expect("kaydırıcı").clone();
+    let mid = w.rect.x + w.rect.w / 2.0;
+    let y = w.rect.y + w.rect.h / 2.0;
+    let mut drag = None;
+    pointer_down(&mut r.ui, &r.scene, &mut drag, mid, y);
+    assert!(r.ui.slide.is_some(), "sürüklerken değer bekler");
+    r.rebuild();
+    let shown = r.scene.get(pages::SIZE).expect("öğe");
+    let Kind::Slider { value, .. } = shown.kind else {
+        panic!("kaydırıcı");
+    };
+    assert!((100..=110).contains(&value), "iz ortası: {value}");
+    let e = pointer_up(&mut r.ui, &r.scene, &mut drag, mid, y);
+    assert_eq!(e, [Effect::Change(SettingChange::Size(value as u8))]);
+    // Klavye: odaktaki kaydırıcı bir adım oynar; en küçükte sabit kalır.
+    let mut r = Rig::new(Tab::Custom);
+    r.ui.focus = Some(pages::SIZE);
+    assert_eq!(
+        r.key(AppKey::Right),
+        [Effect::Change(SettingChange::Size(105))]
+    );
+    let mut r = Rig::new(Tab::Custom);
+    r.ui.focus = Some(pages::SIZE);
+    for _ in 0..5 {
+        r.key(AppKey::Left);
+    }
+    assert_eq!(r.ui.slide, Some((pages::SIZE, 80)), "alt sınırda durur");
+}
+
+#[test]
+fn custom_page_palette_blur_and_my_themes() {
+    use ng_core::config::ThemeChoice;
+    let mut r = Rig::new(Tab::Custom);
+    let first = r.scene.get(crate::scene::ID_SWATCH).expect("renk");
+    assert_eq!((first.rect.w, first.rect.h), (24.0, 24.0));
+    assert_eq!(
+        first.act,
+        Some(Act::Change(SettingChange::Accent(Some(pages::PALETTE[0]))))
+    );
+    let plus = r
+        .scene
+        .get(crate::scene::ID_SWATCH + pages::PALETTE.len() as u32)
+        .expect("özel renk");
+    assert_eq!(plus.act, Some(Act::PickColor));
+    // Cam efekti yalnızca cam temalarda açılabilir.
+    assert!(r.scene.get(pages::BLUR).expect("cam").enabled);
+    r.st.config.notch.theme = ThemeChoice::Duz;
+    r.rebuild();
+    assert!(!r.scene.get(pages::BLUR).expect("cam").enabled);
+    // Kaydet kutusu otomatik ad verir; sınırda kapanır.
+    let save = r.scene.get(crate::scene::ID_MYTHEME + 100).expect("kaydet");
+    assert_eq!(
+        save.act,
+        Some(Act::Change(SettingChange::SaveTheme("Tema 1".into())))
+    );
+    for i in 0..ng_core::saved_theme::MAX_THEMES {
+        SettingChange::SaveTheme(format!("T{i}")).apply(&mut r.st.config);
+    }
+    r.rebuild();
+    assert!(
+        !r.scene
+            .get(crate::scene::ID_MYTHEME + 100)
+            .expect("kaydet")
+            .enabled
+    );
+    assert!(r.scene.get(crate::scene::ID_MYTHEME + 11).is_some());
+    assert!(r.scene.get(crate::scene::ID_MYTHEME_DEL + 11).is_some());
+}

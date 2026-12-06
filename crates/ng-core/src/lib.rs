@@ -19,6 +19,7 @@ pub mod i18n;
 pub mod logging;
 pub mod module;
 pub mod present;
+pub mod saved_theme;
 pub mod setting;
 pub mod state;
 pub mod time;
