@@ -1,0 +1,15 @@
+[package]
+name = "ng-mod-calendar"
+description = "NotchGlow takvim modülü: ICS ayrıştırma, saat dilimleri, RRULE (C-01..C-05)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+
+[lints]
+workspace = true
