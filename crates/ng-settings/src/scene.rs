@@ -116,7 +116,21 @@ pub enum Act {
     /// Kısayol yakalamayı başlat (S-08).
     Capture(HotkeySlot),
     CancelCapture,
+    /// İlk açılış adımı (S-07).
+    Wizard(WizardAct),
 }
+
+/// İlk açılış düğmeleri.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WizardAct {
+    Back,
+    Next,
+    /// Atla ve Bitir: karşılama tamamlandı sayılır, pencere kapanır.
+    Done,
+}
+
+/// Karşılamanın adım sayısı.
+pub const WIZARD_STEPS: u8 = 5;
 
 /// Yakalamada kullanıcıya gösterilen uyarı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +279,28 @@ pub enum Kind {
     },
     /// Temalarım'daki "Kaydet" kutusu (kesik çizgili).
     SaveTile,
+    /// İlk açılış: küçük seçim düğmesi.
+    Chip {
+        selected: bool,
+    },
+    /// İlk açılış: ikonlu, açıklamalı seçim kartı (`text` başlık, `help` açıklama).
+    OptionCard {
+        icon: Icon,
+        selected: bool,
+    },
+    /// İlk açılış: yalnızca yazılı hayalet düğme (Atla, Geri).
+    Ghost,
+    /// İlk açılış: adım noktaları.
+    Dots {
+        step: u8,
+    },
+    /// Kısayol tuşu (`text`).
+    KeyCap,
+    /// Ortalanmış yazı.
+    Centered {
+        font: Font,
+        wrap: bool,
+    },
 }
 
 /// Öğenin katmanı; çizim listedeki sırayladır.

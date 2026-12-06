@@ -139,7 +139,8 @@ fn ring_radius(kind: &Kind) -> f32 {
         Kind::Swatch { .. } | Kind::SwatchPlus => 14.0,
         Kind::Slider { .. } => 12.0,
         Kind::MyTheme { .. } | Kind::SaveTile => PREVIEW_R,
-        Kind::ThemeCard { .. } | Kind::ShapeCard { .. } => PREVIEW_R,
+        Kind::ThemeCard { .. } | Kind::ShapeCard { .. } | Kind::OptionCard { .. } => PREVIEW_R,
+        Kind::Chip { .. } => 12.0,
         _ => CONTROL_R,
     }
 }
@@ -513,6 +514,81 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
                 RectDip::new(r.x + 44.0, r.y + 22.0, r.w - 56.0, 16.0),
                 style(12.0, 400, c.secondary, Align::Start),
             );
+        }
+        Kind::Chip { selected } => {
+            let pill = rounded(r, r.h / 2.0);
+            if *selected {
+                p.fill_shape(pill, c.accent);
+            } else {
+                p.fill_shape(pill, c.raised);
+                p.stroke_shape(pill, c.control_stroke, tokens::stroke::HAIRLINE);
+            }
+            if hover {
+                p.fill_shape(pill, c.hover());
+            }
+            let color = if *selected { c.on_accent } else { ink };
+            p.text(&w.text, r, style(12.0, 400, color, Align::Center));
+        }
+        Kind::OptionCard { icon, selected } => {
+            boxed(p, r, PREVIEW_R, c.raised, c.card_stroke);
+            if *selected {
+                p.stroke_shape(rounded(r, PREVIEW_R), c.accent, RING);
+            }
+            if hover {
+                p.fill_shape(rounded(r, PREVIEW_R), c.hover());
+            }
+            p.icon(
+                *icon,
+                RectDip::new(r.x + 14.0, r.y + 14.0, 20.0, 20.0),
+                c.text,
+            );
+            p.text(
+                &w.text,
+                RectDip::new(r.x + 14.0, r.y + 44.0, r.w - 28.0, 20.0),
+                style(15.0, 600, c.text, Align::Start),
+            );
+            p.text_wrapped(
+                &w.help,
+                RectDip::new(r.x + 14.0, r.y + 70.0, r.w - 28.0, 44.0),
+                style(12.0, 400, c.secondary, Align::Start),
+            );
+        }
+        Kind::Ghost => {
+            if hover {
+                p.fill_shape(rounded(r, CONTROL_R), c.hover());
+            }
+            p.text(&w.text, r, style(13.0, 600, ink, Align::Center));
+        }
+        Kind::Dots { step } => {
+            let mut x = r.x;
+            for i in 0..crate::scene::WIZARD_STEPS {
+                let (width, color) = if i == *step {
+                    (20.0, c.accent)
+                } else {
+                    (
+                        6.0,
+                        Color {
+                            a: 0.4,
+                            ..c.secondary
+                        },
+                    )
+                };
+                p.fill_shape(rounded(RectDip::new(x, r.y, width, r.h), r.h / 2.0), color);
+                x += width + 6.0;
+            }
+        }
+        Kind::KeyCap => {
+            boxed(p, r, CONTROL_R, c.raised, c.control_stroke);
+            p.text(&w.text, r, style(12.0, 400, c.text, Align::Center));
+        }
+        Kind::Centered { font: f, wrap } => {
+            let (size, weight, color) = font(c, *f);
+            let s = style(size, weight, color, Align::Center);
+            if *wrap {
+                p.text_wrapped(&w.text, r, s);
+            } else {
+                p.text(&w.text, r, s);
+            }
         }
         Kind::Thumb => {
             let a = if hover || ui.pressed == Some(w.id) {

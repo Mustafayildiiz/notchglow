@@ -103,6 +103,30 @@ impl Settings {
         }
     }
 
+    /// İlk açılış karşılamasını açar (S-07).
+    pub fn open_wizard(&mut self, cfg: &Config, waker: HwndWaker) {
+        if self.win.is_some() {
+            return;
+        }
+        let Ok(gpu) = ng_render::Gpu::new() else {
+            return;
+        };
+        let look = ng_notch::layout::look_of(&cfg.notch, &cfg.custom);
+        match SettingsWindow::open_wizard(
+            self.state(cfg),
+            look,
+            I18n::new(cfg.general.language),
+            gpu,
+            waker,
+        ) {
+            Ok(w) => {
+                logging::info("settings", "wizard_opened");
+                self.win = Some(w);
+            }
+            Err(kind) => logging::error("settings", kind),
+        }
+    }
+
     /// Pencereyi açar; açıksa öne getirir (`tab`: istenen sayfa).
     pub fn open(&mut self, cfg: &Config, waker: HwndWaker, tab: Option<Tab>) {
         if let Some(w) = self.win.as_mut() {

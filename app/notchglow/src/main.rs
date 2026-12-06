@@ -312,6 +312,8 @@ fn main() {
     settings.refresh_autostart();
     if let Some(tab) = dev_settings() {
         settings.open(&cfg, waker, tab);
+    } else if !cfg.general.first_run_done {
+        settings.open_wizard(&shown(&cfg, win_accent), waker);
     }
     if notch.is_none() {
         tray.set_fallback_exit(&exit_label);

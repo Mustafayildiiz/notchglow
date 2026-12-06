@@ -514,6 +514,102 @@ fn shortcuts_show_a_conflict_with_another_app() {
     assert_eq!(r.ui.capture, None);
 }
 
+fn wizard_rig() -> Rig {
+    let mut r = Rig::new(Tab::General);
+    r.ui.wizard = Some(0);
+    r.rebuild();
+    r
+}
+
+#[test]
+fn wizard_steps_build_with_unique_ids_and_stay_inside_the_window() {
+    for step in 0..crate::scene::WIZARD_STEPS {
+        let mut st = state();
+        st.autostart = Some(true);
+        let ui = Ui {
+            wizard: Some(step),
+            ..Ui::default()
+        };
+        let i18n = I18n::new(Language::Tr);
+        let measure = |t: &str, size: f32, _w: u16| t.chars().count() as f32 * size * 0.55;
+        let env = Env {
+            i18n: &i18n,
+            size: (crate::wizard::WIDTH, crate::wizard::HEIGHT),
+            measure: &measure,
+        };
+        let scene = pages::build(&env, &st, &ui);
+        let mut ids: Vec<u32> = scene
+            .widgets
+            .iter()
+            .filter(|w| w.id != 0)
+            .map(|w| w.id)
+            .collect();
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "adım {step}: kimlikler tekil");
+        for w in &scene.widgets {
+            assert!(
+                w.rect.x >= 0.0
+                    && w.rect.right() <= crate::wizard::WIDTH
+                    && w.rect.bottom() <= crate::wizard::HEIGHT,
+                "adım {step}: {:?} pencerenin içinde",
+                w.kind
+            );
+        }
+        assert!(scene.get(crate::wizard::ID_NEXT).is_some(), "ana düğme");
+    }
+}
+
+#[test]
+fn wizard_navigates_applies_choices_and_finishes() {
+    use crate::wizard::{ID_BACK, ID_LANG, ID_NEXT, ID_SKIP, ID_THEME};
+    let mut r = wizard_rig();
+    assert!(r.scene.get(ID_SKIP).is_some() && r.scene.get(ID_BACK).is_none());
+    // Dil seçimi ayar olarak gider.
+    assert_eq!(
+        r.press(ID_LANG + 1),
+        [Effect::Change(SettingChange::Language(Language::En))]
+    );
+    assert!(r.press(ID_NEXT).is_empty());
+    assert_eq!(r.ui.wizard, Some(1));
+    // Tema kartı ayar gönderir (canlı önizleme: pencere ve notch ayardan temalanır).
+    assert_eq!(
+        r.press(ID_THEME + 2),
+        [Effect::Change(SettingChange::Theme(
+            ng_core::config::ThemeChoice::BuzluCam
+        ))]
+    );
+    assert!(r.press(ID_BACK).is_empty());
+    assert_eq!(r.ui.wizard, Some(0));
+    // Bitiş: önce tamamlandı işareti, sonra pencere kapanır.
+    for _ in 0..4 {
+        r.press(ID_NEXT);
+    }
+    assert_eq!(r.ui.wizard, Some(4));
+    assert_eq!(
+        r.press(ID_NEXT),
+        [Effect::Change(SettingChange::FirstRunDone), Effect::Close]
+    );
+    // Atla da aynıdır.
+    let mut r = wizard_rig();
+    assert_eq!(
+        r.press(ID_SKIP),
+        [Effect::Change(SettingChange::FirstRunDone), Effect::Close]
+    );
+}
+
+#[test]
+fn wizard_disables_autostart_when_unavailable() {
+    let mut r = wizard_rig();
+    r.st.autostart = None;
+    r.ui.wizard = Some(3);
+    r.rebuild();
+    let sw = r.scene.get(crate::wizard::ID_AUTOSTART).expect("anahtar");
+    assert!(!sw.enabled);
+    assert!(r.press(crate::wizard::ID_AUTOSTART).is_empty());
+}
+
 #[test]
 fn hotkeys_read_as_words() {
     assert_eq!(pages::hotkey_text("Win+Alt+N", "Kapalı"), "Win + Alt + N");

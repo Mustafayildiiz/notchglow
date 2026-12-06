@@ -92,19 +92,56 @@ fn screens() -> Vec<Screen> {
 impl SettingsWindow {
     /// Pencereyi kurar ve gösterir. `state.apps` ve `state.screens` burada doldurulur.
     pub fn open(
-        mut state: State,
+        state: State,
         look: Look,
         i18n: I18n,
         gpu: Rc<Gpu>,
         waker: HwndWaker,
         tab: Tab,
     ) -> Result<Self, &'static str> {
+        let ui = Ui {
+            tab,
+            ..Ui::default()
+        };
+        Self::create(state, look, i18n, gpu, waker, ui, (WIDTH, HEIGHT))
+    }
+
+    /// İlk açılış karşılaması (S-07): 720×520, sistem düğmesiz; kapatmak atlamaktır.
+    pub fn open_wizard(
+        state: State,
+        look: Look,
+        i18n: I18n,
+        gpu: Rc<Gpu>,
+        waker: HwndWaker,
+    ) -> Result<Self, &'static str> {
+        let ui = Ui {
+            wizard: Some(0),
+            focus: Some(crate::wizard::ID_NEXT),
+            ..Ui::default()
+        };
+        let want = (crate::wizard::WIDTH, crate::wizard::HEIGHT);
+        Self::create(state, look, i18n, gpu, waker, ui, want)
+    }
+
+    fn create(
+        mut state: State,
+        look: Look,
+        i18n: I18n,
+        gpu: Rc<Gpu>,
+        waker: HwndWaker,
+        ui: Ui,
+        want: (f32, f32),
+    ) -> Result<Self, &'static str> {
+        let wizard = ui.wizard.is_some();
         state.screens = screens();
         gpu.set_text_scale(look.font_scale());
         let mon = monitor_of_user().ok_or("settings_no_monitor")?;
         let scale = mon.scale();
         let fit = |avail: i32, want: f32| want.min(avail as f32 / scale - 2.0 * EDGE);
-        let size = (fit(mon.work.width(), WIDTH), fit(mon.work.height(), HEIGHT));
+        let size = (
+            fit(mon.work.width(), want.0),
+            fit(mon.work.height(), want.1),
+        );
         let px = |d: f32| (d * scale).round() as i32;
         let (w, h) = (px(size.0), px(size.1));
         let left = mon.work.left + (mon.work.width() - w) / 2;
@@ -119,12 +156,20 @@ impl SettingsWindow {
         let queue = Rc::clone(&inbox);
         let win = AppWindow::new(
             CLASS,
-            &i18n.t("settings-window"),
+            &i18n.t(if wizard {
+                "wizard-window"
+            } else {
+                "settings-window"
+            }),
             bounds,
             Box::new(move |x, y| {
                 let (scale, width) = hit.get();
                 let bar = (crate::scene::TITLE_H * scale) as i32;
-                let buttons = (2.0 * crate::scene::SYSTEM_W * scale) as i32;
+                let buttons = if wizard {
+                    0
+                } else {
+                    (2.0 * crate::scene::SYSTEM_W * scale) as i32
+                };
                 y < bar && x < width - buttons
             }),
             Arc_clone(&access),
@@ -142,10 +187,7 @@ impl SettingsWindow {
             gpu,
             inbox,
             access,
-            ui: Ui {
-                tab,
-                ..Ui::default()
-            },
+            ui,
             state,
             i18n,
             scene: Scene::default(),
@@ -176,13 +218,18 @@ impl SettingsWindow {
         self.gpu.set_text_scale(look.font_scale());
         if let Some(i) = i18n {
             self.i18n = i;
-            self.win.set_title(&self.i18n.t("settings-window"));
+            let key = if self.ui.wizard.is_some() {
+                "wizard-window"
+            } else {
+                "settings-window"
+            };
+            self.win.set_title(&self.i18n.t(key));
         }
         self.redraw();
     }
 
     pub fn show(&mut self, tab: Option<Tab>) {
-        if let Some(t) = tab {
+        if let Some(t) = tab.filter(|_| self.ui.wizard.is_none()) {
             input::show(&mut self.ui, t);
             self.redraw();
         }
@@ -319,6 +366,8 @@ impl SettingsWindow {
                     n.value = w.text.clone();
                 }
                 Kind::Nav { selected, .. }
+                | Kind::Chip { selected }
+                | Kind::OptionCard { selected, .. }
                 | Kind::ThemeCard { selected, .. }
                 | Kind::ShapeCard { selected, .. }
                 | Kind::Choice { selected } => n.selected = selected,
@@ -439,7 +488,13 @@ impl SettingsWindow {
                 self.ui.pressed = None;
             }
             AppMsg::Activated(true) | AppMsg::DisplayChanged | AppMsg::SettingChanged => {}
-            AppMsg::CloseRequested => return vec![Effect::Close],
+            AppMsg::CloseRequested => {
+                // Karşılamayı kapatmak atlamaktır (S-07).
+                if self.ui.wizard.is_some() {
+                    return vec![Effect::Change(SettingChange::FirstRunDone), Effect::Close];
+                }
+                return vec![Effect::Close];
+            }
             AppMsg::DpiChanged { dpi, suggested } => self.dpi_changed(dpi, suggested),
         }
         Vec::new()

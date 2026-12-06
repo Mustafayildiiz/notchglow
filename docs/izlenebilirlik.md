@@ -107,7 +107,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-16 | Z | 5 | planlandı |  |
 | T-17 | O | 5 | planlandı |  |
 | N-12 | O | 3 | planlandı |  |
-| S-07 | O | 2 | planlandı |  |
+| S-07 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0025; `ng-settings::wizard` (5 adım, 720×520), `SettingsWindow::open_wizard`, `[general] first_run_done`, `SettingChange::FirstRunDone`. Yazılmamış özellikler (taskbar, bildirim/konum/takvim/agent izinleri, maskot, olmayan kısayollar) gösterilmez |
 | T-18 | O | 5 | planlandı |  |
 | T-19 | O | 6 | planlandı |  |
 | T-20 | O | 5 | planlandı |  |
@@ -123,7 +123,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. "Odak modu" satırı (F-06) ve güncelleme satırı var; Ayarlar ve taskbar maddeleri özellikleriyle eklenecek |
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | planlandı |  |
-| S-10 | O | 2 | planlandı |  |
+| S-10 | O | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0025; seçimler anında ayar olarak yazılır: gerçek notch ve pencerenin kendisi temalanır. Işıl ve taskbar önizlemesi o modüller gelince |
 | NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50) |
 | NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0; elle kare denetimi v1 kapısında (Faz 2) |
