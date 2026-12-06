@@ -1864,6 +1864,12 @@ impl Notch {
         }
     }
 
+    /// Uykudan dönüş (NF-05): monitörler ve GPU değişmiş olabilir; görünümler yeniden kurulur.
+    pub fn on_resume(&mut self) {
+        logging::info("notch", "resumed");
+        self.rebuild();
+    }
+
     /// Kabuk olayları (ADR 0011).
     pub fn on_shell(&mut self, ev: ShellEvents) {
         // F-04: karartma aktif pencereyi izler.

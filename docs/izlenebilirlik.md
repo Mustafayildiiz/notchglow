@@ -128,12 +128,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0; elle kare denetimi v1 kapısında (Faz 2) |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs; ayar klasörü değişim bildirimiyle izlenir (ng-platform/src/watch.rs) |
-| NF-05 | — | 2 | planlandı |  |
+| NF-05 | — | 2 | kısmen (çoklu monitör denenmedi) | Ekran/çözünürlük/DPI değişimi: `WM_DISPLAYCHANGE`/`WM_DPICHANGED` görünümleri yeniden kurar. Uykudan dönüş: `WM_POWERBROADCAST` (`PBT_APMRESUMEAUTOMATIC`) → `Signal::Resume` → `Notch::on_resume` yeniden kurar; sahte mesajla denendi, gerçek uyku denenmedi. Gezgin yeniden başlayınca tepsi simgesi yenilenir (`TaskbarCreated`); notch Gezgin'e bağlı değil. Görev çubuğunu gizleme Faz 5 |
 | NF-06 | — | 0 | yapılıyor | crates/ng-core/src/module.rs; ng-platform/src/guard.rs; app: notch `catch_unwind` ile yalıtılır (ADR 0008) |
 | NF-07 | — | 1 | ertelendi | Çoklu ekran ve karışık DPI: kullanıcı kararı 2026-12-05, zamanını kullanıcı bildirecek (Faz 1'in bilinen istisnası) |
 | NF-08 | — | tümü | yapılıyor | Ağ yalnızca: LRCLIB (sözler ekrandayken, ADR 0013); `api.github.com`, `github.com`, `release-assets.githubusercontent.com` (güncelleme, `[update] check = false` ile kendiliğinden denetim kapanır, ADR 0018). Telemetri yok |
 | NF-09 | — | 0 | yapılıyor | crates/ng-core/src/config.rs; `[notch]` alanları hoşgörülü okunur (bozuk değer yalnızca o alanı sıfırlar); çalışırken bozuk ayar dosyası taşınmaz, eski ayar sürer (ADR 0019) |
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
 | NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
-| NF-12 | — | 2 | planlandı |  |
+| NF-12 | — | 2 | yapıldı | Tek taşınabilir exe, kurulum yok; ayar ve durum kullanıcı klasöründe (ADR 0007, ADR 0016). Bildirim kimlik paketi isteğe bağlı kalır |
 | NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu) |
