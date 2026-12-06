@@ -176,6 +176,11 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Klavye:** Tab / Shift+Tab, oklar, Enter / Boşluk, Esc (liste ya da kutuyu kapatır, pencereyi kapatmaz); odak halkası yalnızca klavyede görünür. UI Automation: her denetim ad ve desenle (Invoke, Toggle, ExpandCollapse, SelectionItem) görünür.
 - Eski taslaktaki `win/*` açıklamaları geçersizdir; sahne kodu ve Figma taslağı esas alınır.
 
+### Özelleştirme sayfası (V-06, V-07, S-02; kullanıcı onayı 2026-12-06, Figma `326:669`)
+- Gezinmede Görünüm'ün altında "Özelleştirme". Bölümler: Renk (vurgu paleti 8 renk + "+" ile Windows renk seçici, Windows vurgusunu izle, yüzey opaklığı), Cam ve efekt (cam efekti anahtarı, gölge, kenar ışığı, gren, albüm tonu), Boyut (notch boyutu, köşe yuvarlaklığı), Yazı ve hareket (yazı ölçeği %90/100/110/125, animasyon hızı, hareketi azalt, görünümü sıfırla), Temalarım.
+- Boş alan temanın kendi değerini gösterir. Kaydırıcı: iz + tutamak + sağda yüzde; sürüklerken yalnızca pencere güncellenir, bırakınca yazılır. Ok tuşları 5'er adım.
+- Temalarım kartı: önizleme kayıtlı şekli izler; sağ üstte sil; "Kaydet" kesik çizgili kutu otomatik ad verir ("Tema N"). "İçe aktar" / "Dışa aktar" `.notchtheme` dosyasıyla çalışır (dışa aktarılan, şimdiki görünümdür).
+
 ## 4. Kısa genişleme (anlık olay)
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
