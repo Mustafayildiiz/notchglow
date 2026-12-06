@@ -231,9 +231,8 @@ fn badge(p: &mut Painter<'_>, c: &Ctx<'_>, tag: &str, x: f32, y: f32) -> f32 {
 /// İçeriği çizer; sekmeleri çağıran çizer.
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, v: &ViewState, d: &CalendarDetail) {
     match c.phase {
-        Phase::Closed | Phase::Hover => pill(p, c, d),
+        Phase::Closed | Phase::Hover | Phase::Short => pill(p, c, d),
         Phase::Open => panel(p, c, v, d),
-        Phase::Short => {}
     }
 }
 

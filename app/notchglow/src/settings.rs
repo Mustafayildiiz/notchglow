@@ -23,6 +23,8 @@ pub struct Settings {
     win: Option<SettingsWindow>,
     /// Son bilinen güncelleme durumu; pencere açılınca gösterilir. `None`: özellik yok.
     update: Option<UpdateStatus>,
+    /// Takvim bağlantılarının son durumu.
+    calendar: Vec<ng_core::CalendarSourceStatus>,
     config_path: Option<PathBuf>,
     /// Geliştirme derlemesi ya da başka ayar dosyası: kayıt defterine dokunulmaz.
     autostart: bool,
@@ -37,6 +39,7 @@ impl Settings {
         Self {
             win: None,
             update: has_update.then_some(UpdateStatus::Idle),
+            calendar: Vec::new(),
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
             dialog_open: std::sync::Arc::default(),
@@ -57,6 +60,11 @@ impl Settings {
 
     pub fn on_update(&mut self, status: &UpdateStatus, cfg: &Config) {
         self.update = Some(status.clone());
+        self.push(cfg, false);
+    }
+
+    pub fn on_calendar(&mut self, status: &[ng_core::CalendarSourceStatus], cfg: &Config) {
+        self.calendar = status.to_vec();
         self.push(cfg, false);
     }
 
@@ -83,6 +91,8 @@ impl Settings {
             screens: Vec::new(),
             notch_blocked: hotkey::blocked(HotkeySlot::Notch),
             focus_blocked: hotkey::blocked(HotkeySlot::Focus),
+            calendar: self.calendar.clone(),
+            clip: None,
         }
     }
 
@@ -99,6 +109,7 @@ impl Settings {
                 s.update = state.update;
                 s.notch_blocked = state.notch_blocked;
                 s.focus_blocked = state.focus_blocked;
+                s.calendar = state.calendar;
             });
         }
     }

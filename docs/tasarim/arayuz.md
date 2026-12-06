@@ -241,6 +241,11 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Panel 400 geniş: sekmeler, "Bugün · Cuma 27 Kasım" (Semi Bold 13) ve sağda "Güncellendi 20:05" (Medium 11); ana kart 360×72 (r14, `surface-raised`): solda 28 punto geri sayım ve birim, ortada başlık (Semi Bold 15), rozet ve "20:30–22:00 · B-204"; altta en çok 3 satır (ikon, ad, rozet, sağda "Yarın 09:30–10:00"). Yükseklik 174 / 204 / 234 / 264.
 - Türetildi: süren etkinlikte yeşil kalan süre; boş ve çevrimdışı durum (`empty()` deseni); "Güncellenemedi".
 
+### Takvim ayarları (C-01, C-03, C-05; Figma `250:134143`)
+- Ayarlar › Takvim: "Takvim bağlantıları" başlığı, "Takvim bağlantısı ekle" satırı (Ekle düğmesi; 5 bağlantıda kapalı), her bağlantı için satır (ad, `host/…`, durum rozeti, Sil), "Seçenekler": yenileme sıklığı (15/30/60/120 dk) ve "Notch'u kendiliğinden aç".
+- Rozet: 22 yüksek hap, 12 Medium; yeşil (`color/success`) "Güncellendi 14:32", kırmızı (`color/danger`) "Güncellenemedi"; dolgu %20.
+- Türetildi (Figma'da yok): ekleme iletişim kutusu 400×224 (pano adresi `host/…` olarak, geçersizse uyarı, Ekle kapalı).
+
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
 
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.

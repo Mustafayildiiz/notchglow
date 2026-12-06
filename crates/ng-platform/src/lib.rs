@@ -35,6 +35,7 @@ pub mod app_icon;
 pub mod appwin;
 pub mod audio;
 pub mod autostart;
+pub mod clipboard;
 pub mod clock;
 pub mod com;
 pub mod console;
