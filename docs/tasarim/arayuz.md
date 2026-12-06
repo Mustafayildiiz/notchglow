@@ -108,7 +108,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Notch gizliyken (kullanıcı seçimi 2026-12-04, Figma `288:215061` A "Işığı sönük"):** kuyruk %25 opaklıkta, gövde ve kanatlar aynı. Yalnızca kullanıcının gizlemesinde; tam ekran gibi kendiliğinden saklanmada simge değişmez.
 - **Sol tık ve sağ tık:** menüyü açar (kullanıcı isteği 2026-12-04). Gizleme ve gösterme menüden yapılır.
 - **Menü:** 260 geniş, köşe `radius/card`, gövdesi temanın yüzeyi. Başlıkta logo, ad ve sürüm; satırlar 34.
-  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster", "Görünüm", "Odak modu", güncelleme satırı ve "Çıkış". Figma'daki diğer ikisi (Ayarlar, NotchGlow taskbar'ını aç) özellikleri yazılınca eklenir.
+  - Yalnızca çalışan maddeler gösterilir: "Notch'u gizle" / "Notch'u göster", "Görünüm", "Odak modu", güncelleme satırı ve "Çıkış". "Ayarlar" satırı (S-01) ayarlar penceresini açar; Figma'daki "NotchGlow taskbar'ını aç" özelliği yazılınca eklenir. Türetildi: "Ayarlar" satırı odak ve güncelleme satırlarının altında, ayırıcının üstünde (ikon `genel`); ana sayfa 260×248 (güncelleme satırıyla 284).
   - Türetildi (Figma'da çizili değil): üstüne gelme zemini (birincil renk %6) ve "Notch'u göster" ikonu (çizgisiz göz).
 - **Görünüm (kullanıcı onayı 2026-12-04, Figma `286:31126` ve `291:31209`):** gizle/göster satırının altında "Görünüm" satırı; sağda seçili temanın adı (11, ikincil renk) ve ileri oku (%60). Ana sayfa 260×212.
   - Görünüm sayfası 260×381: geri satırı ("Görünüm", yarı kalın), beş tema, ayırıcı, "Koyu" ve "Açık", ayırıcı, "Yüzen ada" ve "Notch". Seçili olanın solunda onay işareti; diğerlerinin yazısı aynı hizada.
@@ -154,13 +154,26 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 - **Hangi pencere:** iletişim kutusunda uygulamanın tamamı parlak. Başlat, arama, Alt+Tab, görev çubuğu ve bildirimlerde önceki pencere kalır. Masaüstü öne gelince ya da her şey küçültülünce karartma kalkar. Yönetici izinli aktif pencere (ör. Görev Yöneticisi) karartmadaki dikdörtgen delikten parlak görünür (ADR 0021).
 - **Kapsam:** varsayılan etkin monitör; `[focus] scope = "all"` bütün monitörler.
 - **Beyaz liste (F-03):** `config.toml` `[focus] allow` (ör. `["spotify", "code.exe"]`). Pencere taşınmaz; görünen kısmı karartılmaz.
-- **Açma / kapama (F-06):** panel düğmesi, tepsi menüsü, Win + Alt + F (`[focus] hotkey`, boş = kapalı). Açılışta kapalıdır.
+- **Açma / kapama (F-06):** panel düğmesi, tepsi menüsü, Win + Alt + O (`[focus] hotkey`, boş = kapalı). Açılışta kapalıdır.
 - **Pomodoro (F-05, `[focus] auto`, varsayılan açık):** odak evresi açar, mola kapatır, duraklatma değiştirmez; "Sıfırla" ve seans sonu yalnızca kendiliğinden açılanı kapatır; elle kapatılırsa sonraki odak evresi yine açar.
 - **Panel düğmesi:** ikon `odak` 16 + yazı 13 yarı kalın, yükseklik 28. Kapalıyken hayalet "Odak modu", açıkken ikincil "Odak açık". Seansta sağa dayalı (y 178), süre ayarında sol altta (x 20, y 244). Önceki seans sorusunda yoktur.
 - **Tepsi satırı:** "Görünüm"ün altında, ikon `odak`; sağda kapalıyken kısayol, açıkken "Açık" (11, ikincil).
 - **Kısayol bildirimi:** yalnızca kısayoldan açıp kapatınca kısa genişleme 240×40: ikon 20 (x 16), "Odak modu açık" / "Odak modu kapalı" 13 yarı kalın (x 46). `[notch] triggers.auto_open` kapalıysa çıkmaz.
 - Kapalı notch odak modunda değişmez.
 - Türetildi: diğer tema ve tonlar, düğmenin üstüne gelme katmanı, İngilizce metinler.
+
+### Ayarlar penceresi (S-01..S-05; kullanıcı onayı 2026-12-06, Figma taslak bölümü `319:35476`)
+
+- **Pencere:** sabit 900×640 (çalışma alanına sığdırılır), taşınır, küçültülür, görev çubuğunda ve Alt+Tab'te; büyütme yok. Özel çerçeve: 40'lık başlık şeridi (sürükleme alanı) ve sağda küçült / kapat düğmeleri (46 geniş). Sol gezinme 260 geniş.
+- **Renk (V-03):** pencere ve kartlar seçili temanın yüzeyidir (örnekler: 12A Liquid Glass, 13 Material You, 14 Yüksek kontrast); Mica yok. Diğer tema ve tonlar türetildi.
+- **Sayfalar:** Genel, Görünüm, Notch, Medya, Odak ve Pomodoro, Gizlilik, Hakkında. Her `config.toml` alanının bir denetimi var. İzgara: satır 80 aralıklı, anahtar 20, açılır liste 180×32.
+- **Açılır liste** pencerenin üstünde açılan katmandır; iletişim kutuları (Sıfırla 400×168, uygulama seçici 400×372, 5 satır) arkayı kilitler. Güvenli düğme odakta açılır.
+- **Uygulama seçimi (F-03):** metin kutusu yok; yalnızca açık penceresi olan uygulamalar listelenir.
+- **Öncelik (N-09):** yukarı / aşağı düğmeleri ve klavye; yalnızca Etkileşim, Pomodoro, Medya. Figma'daki sürükleme tutamağı çizilmedi.
+- **Kısayollar** salt okunur (düzenleme S-08). Beta kanalı satırı ön sürümde açık ve soluktur, açıklama gösterir.
+- **Hakkında:** sürüm, güncelleme kartı (duruma göre Denetle / İndir / Yeniden başlat), "Neler yeni" (sürüm sayfası), lisanslar (exe'ye gömülü metin), "GitHub'da aç".
+- **Klavye:** Tab / Shift+Tab, oklar, Enter / Boşluk, Esc (liste ya da kutuyu kapatır, pencereyi kapatmaz); odak halkası yalnızca klavyede görünür. UI Automation: her denetim ad ve desenle (Invoke, Toggle, ExpandCollapse, SelectionItem) görünür.
+- Eski taslaktaki `win/*` açıklamaları geçersizdir; sahne kodu ve Figma taslağı esas alınır.
 
 ## 4. Kısa genişleme (anlık olay)
 
