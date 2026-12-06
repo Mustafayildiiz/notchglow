@@ -259,9 +259,14 @@ fn widget(p: &mut Painter<'_>, c: &Palette, ui: &Ui, w: &Widget, r: RectDip) {
                 theme: theme_of(*theme),
                 ..c.look
             };
+            // Önizleme seçili şekli izler: notch üst kenara yapışık, yüzen ada boşluklu.
+            let (top, gap) = match c.look.shape {
+                Shape::Notch => (0.0, 0.0),
+                Shape::YuzenAda => (10.0, 10.0),
+            };
             let pill = ShapeDip {
-                rect: RectDip::new(preview.x, preview.y + 11.0, preview.w, 22.0),
-                radii: Radii::new(0.0, 10.0),
+                rect: RectDip::new(preview.x + 16.0, preview.y + gap, preview.w - 32.0, 22.0),
+                radii: Radii::new(top, 10.0),
             };
             p.fill_shape(pill, tokens::color::SURFACE.at(its));
             p.stroke_shape(
