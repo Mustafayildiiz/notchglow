@@ -9,7 +9,7 @@ use ng_platform::appwin::AppKey;
 use crate::pages::{MOVE_DOWN, MOVE_UP, SHAPE, State, THEME, Ui, candidates, picker_rows};
 use crate::scene::{
     Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, KeyNote, Kind, Modal, SLIDER_STEP,
-    Scene, Slider, Tab, Widget,
+    Scene, Slider, Tab, WIZARD_STEPS, Widget, WizardAct,
 };
 
 /// Tekerleğin bir çentiğinde ve ok tuşunda kaydırma (DIP).
@@ -102,6 +102,17 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
             }
             Vec::new()
         }
+        Act::Wizard(a) => match a {
+            WizardAct::Back => {
+                ui.wizard = ui.wizard.map(|s| s.saturating_sub(1));
+                Vec::new()
+            }
+            WizardAct::Next => {
+                ui.wizard = ui.wizard.map(|s| (s + 1).min(WIZARD_STEPS - 1));
+                Vec::new()
+            }
+            WizardAct::Done => vec![Effect::Change(SettingChange::FirstRunDone), Effect::Close],
+        },
         Act::Capture(slot) => {
             ui.capture = Some(slot);
             ui.note = None;

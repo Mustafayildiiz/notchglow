@@ -169,6 +169,8 @@ pub struct Ui {
     /// Tuş bekleyen kısayol yuvası (S-08).
     pub capture: Option<HotkeySlot>,
     pub note: Option<KeyNote>,
+    /// İlk açılış karşılaması açıksa geçerli adım (0 tabanlı); ayar sayfaları gösterilmez.
+    pub wizard: Option<u8>,
 }
 
 pub struct Env<'a> {
@@ -202,7 +204,7 @@ struct Builder<'a> {
     spoken: u32,
 }
 
-fn widget(id: u32, rect: RectDip, kind: Kind, layer: Layer) -> Widget {
+pub(crate) fn widget(id: u32, rect: RectDip, kind: Kind, layer: Layer) -> Widget {
     Widget {
         id,
         rect,
@@ -216,7 +218,7 @@ fn widget(id: u32, rect: RectDip, kind: Kind, layer: Layer) -> Widget {
     }
 }
 
-fn label(rect: RectDip, text: impl Into<String>, font: Font, layer: Layer) -> Widget {
+pub(crate) fn label(rect: RectDip, text: impl Into<String>, font: Font, layer: Layer) -> Widget {
     Widget {
         text: text.into(),
         ..widget(
@@ -1689,6 +1691,9 @@ pub const fn picker_rows() -> usize {
 }
 
 pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
+    if let Some(step) = ui.wizard {
+        return crate::wizard::build(env, state, ui, step);
+    }
     let (w, h) = env.size;
     let mut b = Builder {
         env,

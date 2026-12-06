@@ -91,6 +91,8 @@ pub enum SettingChange {
     FocusHotkey(String),
     /// İki kısayolu da varsayılana döndürür.
     ResetHotkeys,
+    /// İlk açılış karşılaması bitti ya da atlandı (S-07).
+    FirstRunDone,
 }
 
 impl SettingChange {
@@ -131,7 +133,13 @@ impl SettingChange {
                 }
             }
             Self::AllowRemove(exe) => c.focus.allow.retain(|e| e != exe),
-            Self::Reset => *c = Config::default(),
+            Self::Reset => {
+                // Karşılama bir daha açılmaz.
+                let done = c.general.first_run_done;
+                *c = Config::default();
+                c.general.first_run_done = done;
+            }
+            Self::FirstRunDone => c.general.first_run_done = true,
             Self::Accent(v) => {
                 c.custom.accent = *v;
                 if v.is_some() {
@@ -452,5 +460,27 @@ mod tests {
             ),
             ("Win+Alt+N", true, "Win+Alt+O")
         );
+    }
+
+    #[test]
+    fn first_run_finishes_and_survives_reset() {
+        use SettingChange as S;
+        let mut c = Config::default();
+        assert!(!c.general.first_run_done, "yeni kurulum karşılamayı görür");
+        S::FirstRunDone.apply(&mut c);
+        assert!(c.general.first_run_done);
+        S::Reset.apply(&mut c);
+        assert!(
+            c.general.first_run_done,
+            "sıfırlama karşılamayı geri getirmez"
+        );
+        // Eski dosyada anahtar yoksa tamamlanmış sayılır.
+        let old: Config = toml::from_str(
+            "[general]
+language = \"en\"
+",
+        )
+        .expect("okunur");
+        assert!(old.general.first_run_done);
     }
 }

@@ -17,6 +17,7 @@ pub mod pages;
 mod paint;
 pub mod scene;
 mod window;
+mod wizard;
 
 pub use pages::{App, Screen, State};
 pub use scene::Tab;

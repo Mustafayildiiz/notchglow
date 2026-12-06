@@ -546,6 +546,14 @@ pub struct General {
     pub language: Language,
     /// Ekran görüntüsü ve kayıtta gizle (S-06, 8.1 #16). Varsayılan: kapalı.
     pub hide_from_capture: bool,
+    /// İlk açılış karşılaması bitti ya da atlandı (S-07). Dosyada yoksa (eski kurulum)
+    /// tamamlanmış sayılır; yeni kurulumda varsayılan `false`.
+    #[serde(default = "already_done")]
+    pub first_run_done: bool,
+}
+
+fn already_done() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -570,6 +578,7 @@ impl Default for General {
         Self {
             language: Language::Tr,
             hide_from_capture: false,
+            first_run_done: false,
         }
     }
 }

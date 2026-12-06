@@ -232,3 +232,6 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 ### Kısayollar sayfası (S-08; kullanıcı onayı 2026-12-06, Figma `331:822`)
 - Gezinmede Gizlilik ile Hakkında arasında "Kısayollar". Bölümler: Global kısayollar (Notch'u aç / kapat, Odak modu; her satırda "Değiştir"), Kurallar (bilgi satırı, "Varsayılan kısayollar" + "Sıfırla").
 - Tuş beklerken satır başlığına "(tuş bekleniyor)" eklenir, açıklama "Tuşlara bas · Esc: vazgeç · Delete: kapat" olur ve düğme "Vazgeç"e döner. Çakışma ve geçersiz tuş uyarısı açıklamada kırmızıdır ("Başka bir uygulama kullanıyor", "Bu kısayol öbür işlevde").
+
+### İlk açılış (S-07, S-10; kullanıcı onayı 2026-12-06, Figma "10 İlk açılış")
+- 720×520, 5 adım, adım noktaları (etkin 20×6), Atla/Geri hayalet, İleri/Başla/Bitir birincil. Figma'dan çıkarılanlar (yazılmamış özellik): maskot (logo konur), taskbar biçimi ve önizleme şeridi, "sistemi takip et" tonu, bildirim/konum/takvim/agent satırları, olmayan kısayollar (Alt+Boşluk, Ctrl+1…9, Win+Alt+L). Odak kısayolu Win+Alt+O.
