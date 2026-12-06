@@ -258,6 +258,8 @@ pub struct Notch {
     focus: FocusMode,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
+    /// Özelleştirme (V-06); `look` bununla birlikte kurulur.
+    custom: config::Custom,
     _appbar: Option<AppBar>,
     /// Yalnızca bulanıklığı olan temada tutulur.
     effects_watch: Option<EffectsWatch>,
@@ -275,7 +277,7 @@ impl Notch {
         let (cfg, media, lyrics) = (&config.notch, &config.media, &config.lyrics);
         // ADR 0006: dağıtıcı kuyruğu (STA) UI iş parçacığında her şeyden önce kurulur.
         let winrt = WinrtCompositor::new().map_err(|e| e.kind)?;
-        let look = look_of(cfg);
+        let look = look_of(cfg, &config.custom);
         let waker = lp.waker();
         let effects_changed = Arc::new(AtomicBool::new(false));
         let has_glass = tokens::effect::BLUR.at(look) > 0.0;
@@ -289,6 +291,7 @@ impl Notch {
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         let mut n = Self {
             cfg: cfg.clone(),
+            custom: config.custom,
             glow_on: media.glow,
             wave_progress: media.progress_style == config::ProgressStyle::Wave,
             texts,
@@ -477,8 +480,10 @@ impl Notch {
         cfg: &config::Notch,
         media: &config::Media,
         lyrics: &config::Lyrics,
+        custom: &config::Custom,
         texts: Texts,
     ) {
+        self.custom = *custom;
         if self.cfg.hotkey != cfg.hotkey || self.cfg.triggers.hotkey != cfg.triggers.hotkey {
             self.hotkeys.unregister(HOTKEY_ID);
             register_hotkey(self.hotkeys, cfg);
@@ -495,7 +500,7 @@ impl Notch {
 
     /// `cfg` ve metinlerle bütün pencereleri yeniden kurar.
     fn refresh_look(&mut self) {
-        self.look = look_of(&self.cfg);
+        self.look = look_of(&self.cfg, &self.custom);
         let has_glass = tokens::effect::BLUR.at(self.look) > 0.0;
         if !has_glass {
             self.effects_watch = None;

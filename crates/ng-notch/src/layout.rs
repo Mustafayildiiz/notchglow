@@ -20,7 +20,7 @@ pub const OPEN_MARGIN: f32 = 8.0;
 pub const CLOSED_MARGIN: f32 = 2.0;
 
 /// Ayarlardaki seçimden görünüm.
-pub fn look_of(n: &ng_core::config::Notch) -> Look {
+pub fn look_of(n: &ng_core::config::Notch, c: &ng_core::config::Custom) -> Look {
     use ng_core::config::{ShapeChoice, ThemeChoice, ToneChoice};
     Look {
         theme: match n.theme {
@@ -38,6 +38,25 @@ pub fn look_of(n: &ng_core::config::Notch) -> Look {
             ShapeChoice::Notch => Shape::Notch,
             ShapeChoice::YuzenAda => Shape::YuzenAda,
         },
+        custom: custom_of(c),
+    }
+}
+
+/// Ayardaki özelleştirmeden tema katmanının değerleri.
+pub fn custom_of(c: &ng_core::config::Custom) -> ng_theme::Custom {
+    ng_theme::Custom {
+        accent: c.accent,
+        surface: c.surface,
+        blur: c.blur,
+        shadow: c.shadow,
+        rim: c.rim,
+        grain: c.grain,
+        tint: c.tint,
+        size: c.size,
+        corner: c.corner,
+        font: c.font,
+        speed: c.speed,
+        reduce_motion: c.reduce_motion,
     }
 }
 
@@ -262,16 +281,20 @@ mod tests {
     #[test]
     fn config_maps_to_look() {
         let mut n = ng_core::config::Notch::default();
-        assert_eq!(look_of(&n), Look::default());
+        assert_eq!(
+            look_of(&n, &ng_core::config::Custom::default()),
+            Look::default()
+        );
         n.theme = ng_core::config::ThemeChoice::YuksekKontrast;
         n.tone = ng_core::config::ToneChoice::Acik;
         n.shape = ng_core::config::ShapeChoice::Notch;
         assert_eq!(
-            look_of(&n),
+            look_of(&n, &ng_core::config::Custom::default()),
             Look {
                 theme: Theme::YuksekKontrast,
                 tone: Tone::Acik,
-                shape: Shape::Notch
+                shape: Shape::Notch,
+                ..Look::default()
             }
         );
     }

@@ -6,8 +6,8 @@
 //! düzenlemeler korunur.
 
 use crate::config::{
-    Config, FocusScope, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
-    ThemeChoice, ToneChoice, Visibility,
+    Config, Custom, FocusScope, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
+    ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::i18n::Language;
 use crate::present::PriorityItem;
@@ -60,6 +60,22 @@ pub enum SettingChange {
     AllowRemove(String),
     /// Bütün ayarları varsayılana döndürür.
     Reset,
+    /// Özelleştirme (V-06): `None` temanın vurgusu.
+    Accent(Option<[u8; 3]>),
+    FollowWindows(bool),
+    Surface(u8),
+    Blur(bool),
+    Shadow(bool),
+    Rim(bool),
+    Grain(u8),
+    Tint(u8),
+    Size(u8),
+    Corner(u8),
+    FontScale(u8),
+    Speed(u8),
+    ReduceMotion(bool),
+    /// Yalnızca `[custom]` bölümünü varsayılana döndürür.
+    ResetCustom,
 }
 
 impl SettingChange {
@@ -101,8 +117,31 @@ impl SettingChange {
             }
             Self::AllowRemove(exe) => c.focus.allow.retain(|e| e != exe),
             Self::Reset => *c = Config::default(),
+            Self::Accent(v) => {
+                c.custom.accent = *v;
+                if v.is_some() {
+                    c.custom.follow_windows = false;
+                }
+            }
+            Self::FollowWindows(v) => c.custom.follow_windows = *v,
+            Self::Surface(v) => c.custom.surface = Some((*v).min(100)),
+            Self::Blur(v) => c.custom.blur = Some(*v),
+            Self::Shadow(v) => c.custom.shadow = Some(*v),
+            Self::Rim(v) => c.custom.rim = Some(*v),
+            Self::Grain(v) => c.custom.grain = Some((*v).min(100)),
+            Self::Tint(v) => c.custom.tint = Some((*v).min(100)),
+            Self::Size(v) => c.custom.size = Some(clamp(*v, ranges::SIZE)),
+            Self::Corner(v) => c.custom.corner = Some(clamp(*v, ranges::CORNER)),
+            Self::FontScale(v) => c.custom.font = Some(clamp(*v, ranges::FONT)),
+            Self::Speed(v) => c.custom.speed = Some(clamp(*v, ranges::SPEED)),
+            Self::ReduceMotion(v) => c.custom.reduce_motion = *v,
+            Self::ResetCustom => c.custom = Custom::default(),
         }
     }
+}
+
+fn clamp(v: u8, (lo, hi): (u8, u8)) -> u8 {
+    v.clamp(lo, hi)
 }
 
 /// Gösterilen öğeler kendi aralarında yer değiştirir; gösterilmeyenler yerinde kalır.
@@ -259,5 +298,27 @@ mod tests {
         c.focus.allow.push("code.exe".into());
         SettingChange::Reset.apply(&mut c);
         assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn custom_changes_stay_in_range_and_reset_only_custom() {
+        use SettingChange as S;
+        let c = applied(S::Size(250));
+        assert_eq!(c.custom.size, Some(130));
+        assert_eq!(applied(S::FontScale(1)).custom.font, Some(90));
+        assert_eq!(applied(S::Surface(200)).custom.surface, Some(100));
+        let mut c = Config::default();
+        S::Accent(Some([1, 2, 3])).apply(&mut c);
+        S::FollowWindows(true).apply(&mut c);
+        assert!(c.custom.follow_windows, "ikisi ayrı ayarlanabilir");
+        S::Accent(Some([4, 5, 6])).apply(&mut c);
+        assert!(
+            !c.custom.follow_windows,
+            "renk seçmek Windows izlemeyi kapatır"
+        );
+        S::Theme(ThemeChoice::Duz).apply(&mut c);
+        S::ResetCustom.apply(&mut c);
+        assert_eq!(c.custom, Custom::default());
+        assert_eq!(c.notch.theme, ThemeChoice::Duz);
     }
 }

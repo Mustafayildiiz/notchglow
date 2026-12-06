@@ -29,6 +29,98 @@ pub struct Config {
     pub update: Update,
     pub pomodoro: Pomodoro,
     pub focus: Focus,
+    pub custom: Custom,
+}
+
+/// Özelleştirme (V-06, S-02): temanın değerlerinin üzerine binen kullanıcı değerleri. Boş alan
+/// "temanın kendi değeri" demektir. Bozuk ya da aralık dışı değer yok sayılır (NF-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct Custom {
+    /// Vurgu rengi `#RRGGBB`.
+    #[serde(serialize_with = "ser_accent", skip_serializing_if = "Option::is_none")]
+    pub accent: Option<[u8; 3]>,
+    /// Vurgu için Windows'un vurgu rengi izlenir (S-02); açıkken `accent` kullanılmaz.
+    pub follow_windows: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blur: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rim: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grain: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tint: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corner: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    pub reduce_motion: bool,
+}
+
+#[allow(clippy::ref_option)]
+fn ser_accent<S: serde::Serializer>(v: &Option<[u8; 3]>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        Some([r, g, b]) => s.serialize_str(&format!("#{r:02X}{g:02X}{b:02X}")),
+        None => s.serialize_none(),
+    }
+}
+
+/// `#RRGGBB` (büyük küçük harf fark etmez).
+pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([c(0)?, c(2)?, c(4)?])
+}
+
+impl<'de> Deserialize<'de> for Custom {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use ranges as r;
+        let v = toml::Value::deserialize(d)?;
+        let int = |k: &str, (lo, hi): (u8, u8)| {
+            v.get(k)
+                .and_then(toml::Value::as_integer)
+                .filter(|n| (i64::from(lo)..=i64::from(hi)).contains(n))
+                .map(|n| n as u8)
+        };
+        let flag = |k: &str| v.get(k).and_then(toml::Value::as_bool);
+        Ok(Self {
+            accent: v
+                .get("accent")
+                .and_then(toml::Value::as_str)
+                .and_then(parse_hex),
+            follow_windows: flag("follow_windows").unwrap_or(false),
+            surface: int("surface", (0, 100)),
+            blur: flag("blur"),
+            shadow: flag("shadow"),
+            rim: flag("rim"),
+            grain: int("grain", (0, 100)),
+            tint: int("tint", (0, 100)),
+            size: int("size", r::SIZE),
+            corner: int("corner", r::CORNER),
+            font: int("font", r::FONT),
+            speed: int("speed", r::SPEED),
+            reduce_motion: flag("reduce_motion").unwrap_or(false),
+        })
+    }
+}
+
+/// Aralıklar `ng-theme::range` ile aynıdır (ng-core tema crate'ine bağlı değildir; test eşitliği
+/// denetler).
+pub mod ranges {
+    pub const SIZE: (u8, u8) = (80, 130);
+    pub const CORNER: (u8, u8) = (0, 150);
+    pub const FONT: (u8, u8) = (90, 125);
+    pub const SPEED: (u8, u8) = (50, 200);
 }
 
 /// Odak modunun karartacağı monitörler (F-02).
@@ -464,6 +556,7 @@ impl Default for Config {
             update: Update::default(),
             pomodoro: Pomodoro::default(),
             focus: Focus::default(),
+            custom: Custom::default(),
         }
     }
 }
@@ -914,5 +1007,37 @@ mod tests {
         let p = d.join(FILE_NAME);
         fs::write(&p, "schema_version = 99\n").unwrap();
         assert_eq!(load(&p).1, LoadOutcome::NewerSchema { found: 99 });
+    }
+
+    #[test]
+    fn custom_round_trips_and_ignores_bad_values() {
+        let mut cfg = Config::default();
+        cfg.custom.accent = Some([0x7A, 0xB4, 0xFF]);
+        cfg.custom.surface = Some(45);
+        cfg.custom.shadow = Some(false);
+        cfg.custom.reduce_motion = true;
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("accent = \"#7AB4FF\""), "{text}");
+        assert!(!text.contains("grain"), "boş alan yazılmaz");
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.custom, cfg.custom);
+        let bad: Config = toml::from_str(
+            "[custom]
+accent = \"mavi\"
+surface = 999
+size = \"x\"
+speed = 10
+blur = 3
+font = 110
+",
+        )
+        .unwrap();
+        assert_eq!(
+            bad.custom,
+            Custom {
+                font: Some(110),
+                ..Custom::default()
+            }
+        );
     }
 }

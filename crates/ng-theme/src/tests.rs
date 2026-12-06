@@ -83,6 +83,7 @@ fn alias_chains_resolve() {
         theme: Theme::LiquidGlass,
         tone,
         shape: Shape::YuzenAda,
+        ..Look::default()
     };
     // Tema → Ton ilkeli.
     assert_eq!(
@@ -130,4 +131,92 @@ fn measure_and_window_tokens() {
         tokens::win::BG.get(Tone::Koyu),
         Color::rgba(0.125, 0.125, 0.125, 1.0)
     );
+}
+
+fn every_look() -> Vec<Look> {
+    let mut v = Vec::new();
+    for theme in Theme::ALL {
+        for tone in Tone::ALL {
+            for shape in Shape::ALL {
+                v.push(Look {
+                    theme,
+                    tone,
+                    shape,
+                    ..Look::default()
+                });
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn default_custom_returns_the_tokens() {
+    for l in every_look() {
+        assert_eq!(l.accent(), tokens::color::ACCENT.at(l));
+        assert_eq!(l.on_accent(), tokens::color::ON_ACCENT.at(l));
+        assert_eq!(l.surface(), tokens::color::SURFACE.at(l));
+        assert_eq!(l.blur(), tokens::effect::BLUR.at(l));
+        assert_eq!(l.shadow(), tokens::fx::SHADOW.at(l));
+        assert_eq!(l.rim(), tokens::fx::RIM.at(l));
+        assert_eq!(l.tint(), tokens::fx::ALBUM_TINT_STRENGTH.at(l));
+        let grain = if tokens::fx::GRAIN.at(l) {
+            tokens::fx::GRAIN_OPACITY.at(l)
+        } else {
+            0.0
+        };
+        assert_eq!(l.grain(), grain);
+        for k in [
+            l.size_scale(),
+            l.corner_scale(),
+            l.font_scale(),
+            l.speed_scale(),
+        ] {
+            assert_eq!(k, 1.0);
+        }
+    }
+}
+
+#[test]
+fn custom_values_override_and_clamp() {
+    let l = Look {
+        custom: Custom {
+            accent: Some([255, 0, 0]),
+            surface: Some(45),
+            blur: Some(false),
+            shadow: Some(false),
+            grain: Some(30),
+            size: Some(200),
+            font: Some(10),
+            speed: Some(150),
+            ..Custom::default()
+        },
+        ..Look::default()
+    };
+    assert_eq!(l.accent(), Color::rgba(1.0, 0.0, 0.0, 1.0));
+    assert_eq!(l.surface().a, 0.45);
+    assert_eq!(l.blur(), 0.0);
+    assert!(!l.shadow());
+    assert_eq!(l.grain(), 30.0);
+    assert_eq!(l.size_scale(), 1.3);
+    assert_eq!(l.font_scale(), 0.9);
+    assert_eq!(l.speed_scale(), 1.5);
+}
+
+#[test]
+fn text_on_any_custom_accent_is_readable() {
+    for r in (0..=255u8).step_by(15) {
+        for g in (0..=255u8).step_by(15) {
+            for b in (0..=255u8).step_by(15) {
+                let l = Look {
+                    custom: Custom {
+                        accent: Some([r, g, b]),
+                        ..Custom::default()
+                    },
+                    ..Look::default()
+                };
+                assert!(contrast(l.accent(), l.on_accent()) >= 4.5, "{r},{g},{b}");
+            }
+        }
+    }
 }

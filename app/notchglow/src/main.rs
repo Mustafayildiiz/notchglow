@@ -159,6 +159,7 @@ fn rebuilds_notch(old: &config::Config, new: &config::Config) -> bool {
         || old.notch != new.notch
         || old.media != new.media
         || old.lyrics != new.lyrics
+        || old.custom != new.custom
 }
 
 /// Notch çağrılarını paniğe karşı yalıtır (ADR 0008: notch bir modül değildir). Panik
@@ -439,7 +440,13 @@ fn main() {
             }
             if rebuilds_notch(&old, &cfg) {
                 with_notch(&mut notch, |n| {
-                    n.apply_config(&cfg.notch, &cfg.media, &cfg.lyrics, Texts::from_i18n(&i18n));
+                    n.apply_config(
+                        &cfg.notch,
+                        &cfg.media,
+                        &cfg.lyrics,
+                        &cfg.custom,
+                        Texts::from_i18n(&i18n),
+                    );
                 });
             }
         }

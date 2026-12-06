@@ -79,7 +79,7 @@ impl Settings {
     /// `language`: dil değişti, metinler yeniden kurulur.
     pub fn push(&mut self, cfg: &Config, language: bool) {
         let state = self.state(cfg);
-        let look = ng_notch::layout::look_of(&cfg.notch);
+        let look = ng_notch::layout::look_of(&cfg.notch, &cfg.custom);
         if let Some(w) = self.win.as_mut() {
             let i18n = language.then(|| I18n::new(cfg.general.language));
             w.set(look, i18n, |s| {
@@ -103,7 +103,7 @@ impl Settings {
                 return;
             }
         };
-        let look = ng_notch::layout::look_of(&cfg.notch);
+        let look = ng_notch::layout::look_of(&cfg.notch, &cfg.custom);
         match SettingsWindow::open(
             self.state(cfg),
             look,
