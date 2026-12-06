@@ -155,7 +155,7 @@ fn default_custom_returns_the_tokens() {
     for l in every_look() {
         assert_eq!(l.accent(), tokens::color::ACCENT.at(l));
         assert_eq!(l.on_accent(), tokens::color::ON_ACCENT.at(l));
-        assert_eq!(l.surface(), tokens::color::SURFACE.at(l));
+        assert_eq!(l.surface(), l.softened(tokens::color::SURFACE.at(l)));
         assert_eq!(l.blur(), tokens::effect::BLUR.at(l));
         assert_eq!(l.shadow(), tokens::fx::SHADOW.at(l));
         assert_eq!(l.rim(), tokens::fx::RIM.at(l));

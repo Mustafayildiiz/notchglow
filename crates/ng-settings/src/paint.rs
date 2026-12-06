@@ -54,9 +54,9 @@ impl Palette {
             look,
             bg: Color {
                 a: 1.0,
-                ..tokens::color::SURFACE.at(look)
+                ..look.softened(tokens::color::SURFACE.at(look))
             },
-            raised: tokens::color::SURFACE_RAISED.at(look),
+            raised: look.softened(tokens::color::SURFACE_RAISED.at(look)),
             card_stroke: if contrast {
                 strong
             } else {

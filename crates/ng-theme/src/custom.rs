@@ -62,6 +62,9 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
+/// Açık tonda yüzey rengi çarpanı (saf beyaz 1,0 → %92).
+pub const LIGHT_SOFTEN: f32 = 0.92;
+
 impl Look {
     pub fn accent(self) -> Color {
         match self.custom.accent {
@@ -87,14 +90,30 @@ impl Look {
         }
     }
 
+    /// Yüzey rengi. Açık tonda saf beyaz göz alır: bileşenler [`LIGHT_SOFTEN`] ile kısılır
+    /// (yumuşak açık gri); koyu ton ve opaklık (alfa) değişmez.
     pub fn surface(self) -> Color {
-        let base = tokens::color::SURFACE.at(self);
+        let base = self.softened(tokens::color::SURFACE.at(self));
         match self.custom.surface {
             Some(p) => Color {
                 a: f32::from(p.min(100)) / 100.0,
                 ..base
             },
             None => base,
+        }
+    }
+
+    /// Açık tonda rengin RGB bileşenlerini kısar; koyu tonda aynen döner.
+    pub fn softened(self, c: Color) -> Color {
+        if self.tone == crate::Tone::Acik {
+            Color {
+                r: c.r * LIGHT_SOFTEN,
+                g: c.g * LIGHT_SOFTEN,
+                b: c.b * LIGHT_SOFTEN,
+                ..c
+            }
+        } else {
+            c
         }
     }
 

@@ -18,6 +18,8 @@ Tema değerleri derleme zamanı sabit tablolardır (`generated.rs`). Kullanıcı
 - **Kipli kutular:** renk seçici ve dosya aç/kaydet (`comdlg32`) **ayrı iş parçacığında** çalışır. Olay döngüsü yeniden girişte bekleyen iletiyi yeniden kuyruğa koyar; kutuyu döngü içinden açmak bekleyen iletiyle sonsuz döngüye ve %100 işlemciye (donma) yol açtı. Sonuç `Event::Setting` olarak döner; aynı anda tek kutu açılır.
 - **UIA:** yeni `Role::Slider`, `RangeValuePattern` (`SetValue` kuyruğa girer). Kaydırıcı sürüklenirken değer yalnızca pencerede gösterilir; fare bırakılınca (klavyede her adımda) tek yazım yapılır, notch her pikselde yeniden kurulmaz.
 
+- **Açık ton (kullanıcı 2026-12-06: "aşırı parlıyor"):** yüzey ve kart rengi açık tonda RGB'de %92'ye kısılır (`Look::softened`, `LIGHT_SOFTEN`); alfa ve koyu ton değişmez. Figma token'ları aynı kalır; Figma tarafı sonra hizalanacak.
+
 ## Sonuçlar
 - Yeni özelleştirme alanı: `Custom`, `config::Custom` (aralık), `SettingChange`, `Look` metodu, sayfa satırı, tr/en metni.
 - Kapsam dışı: görev çubuğu yüksekliği, simge boyutu, ada alt boşluğu (Faz 5).
