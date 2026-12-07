@@ -96,6 +96,9 @@ pub const CAL_REFRESH: u32 = 1501;
 pub const CAL_AUTO: u32 = 1502;
 pub const CAL_REMOVE: u32 = 1510;
 pub const ID_CAL_ADD_OK: u32 = 2200;
+pub const ID_CAL_FIELD: u32 = 2201;
+/// Alanda görünen en çok karakter.
+const FIELD_CHARS: usize = 44;
 const DIALOG_W: f32 = 400.0;
 const SWATCH: f32 = 24.0;
 const SWATCH_STEP: f32 = 32.0;
@@ -175,6 +178,8 @@ pub struct Ui {
     pub dialog: Option<Dialog>,
     /// Uygulama seçicide ilk görünen satır.
     pub picker_top: usize,
+    /// Takvim adresi elle yazılıyor: alan yazılanı gösterir (yapıştırılan gizlenir).
+    pub typed: bool,
     /// İletişim kutusu kapanınca odağın döneceği öğe.
     pub opener: Option<u32>,
     /// Sürüklenen ya da yazılmayı bekleyen kaydırıcı değeri (öğe kimliği, değer).
@@ -1758,12 +1763,23 @@ impl Builder<'_> {
                     Font::Caption,
                     true,
                 );
-                let url = self.state.clip.as_deref().and_then(calendar_url);
+                let draft = self.state.clip.as_deref().unwrap_or_default();
+                let url = calendar_url(draft);
                 let field = RectDip::new(p.x + 24.0, p.y + 100.0, 352.0, 36.0);
-                self.push(widget(0, field, Kind::Card, Layer::Over));
+                // Alan tıklanınca panodan yapıştırır; yazmak ve Ctrl+V de buraya gider.
+                let mut input = widget(ID_CAL_FIELD, field, Kind::Card, Layer::Over);
+                input.name = self.t("settings-calendar-field");
+                input.act = Some(Act::PasteCalendar);
+                self.push(input);
                 let (text, font) = match &url {
+                    _ if self.ui.typed => {
+                        let skip = draft.chars().count().saturating_sub(FIELD_CHARS);
+                        let tail: String = draft.chars().skip(skip).collect();
+                        let more = if skip > 0 { "…" } else { "" };
+                        (format!("{more}{tail}|"), Font::Body)
+                    }
                     Some(u) => (mask_url(u), Font::Body),
-                    None => (self.t("settings-calendar-clip-empty"), Font::Warning),
+                    None => (self.t("settings-calendar-field"), Font::Caption),
                 };
                 let id = self.spoken_id();
                 self.push(Widget {

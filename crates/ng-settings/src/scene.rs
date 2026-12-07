@@ -109,6 +109,7 @@ pub enum Act {
     Pick(String),
     /// Panodaki adresi takvim bağlantısı olarak ekle.
     PickCalendar(String),
+    PasteCalendar,
     Update(UpdateCommand),
     Restart,
     ReleaseNotes(String),

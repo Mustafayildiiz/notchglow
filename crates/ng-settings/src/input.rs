@@ -6,6 +6,7 @@
 use ng_core::{SettingChange, UpdateCommand};
 use ng_platform::appwin::AppKey;
 
+use crate::pages::{ID_CAL_ADD_OK, ID_CAL_FIELD};
 use crate::pages::{MOVE_DOWN, MOVE_UP, SHAPE, State, THEME, Ui, candidates, picker_rows};
 use crate::scene::{
     Act, Dialog, ID_CANCEL, ID_NAV, ID_PICK, ID_POPUP, ID_THUMB, KeyNote, Kind, Modal, SLIDER_STEP,
@@ -141,7 +142,8 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
                     vec![Effect::LoadApps]
                 }
                 Dialog::AddCalendar => {
-                    ui.focus = Some(ID_CANCEL);
+                    ui.focus = Some(ID_CAL_FIELD);
+                    ui.typed = false;
                     vec![Effect::LoadClipboard]
                 }
             }
@@ -165,6 +167,10 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
         Act::PickCalendar(url) => {
             close_dialog(ui);
             vec![Effect::Change(SettingChange::CalendarAdd(url))]
+        }
+        Act::PasteCalendar => {
+            ui.typed = false;
+            vec![Effect::LoadClipboard]
         }
         Act::Update(c) => vec![Effect::Update(c)],
         Act::Restart => vec![Effect::Restart],
@@ -411,6 +417,41 @@ fn scroll_picker(ui: &mut Ui, state: &State, by: isize) {
     ui.picker_top = ui.picker_top.saturating_add_signed(by).min(max);
 }
 
+/// Takvim adresi alanına yazılan karakter; iletişim kutusu kapalıysa yok sayılır.
+pub fn typed(ui: &mut Ui, state: &mut State, c: char) -> Vec<Effect> {
+    const MAX: usize = 2048;
+    if ui.dialog != Some(Dialog::AddCalendar) {
+        return Vec::new();
+    }
+    match c {
+        '\u{16}' => {
+            ui.typed = false;
+            return vec![Effect::LoadClipboard];
+        }
+        '\u{8}' => {
+            // Gizli duran yapıştırma bütün olarak silinir.
+            match &mut state.clip {
+                Some(s) if ui.typed => {
+                    s.pop();
+                }
+                clip => *clip = None,
+            }
+        }
+        c if !c.is_control() && !c.is_whitespace() => {
+            if !ui.typed {
+                state.clip = None;
+            }
+            let s = state.clip.get_or_insert_default();
+            if s.chars().count() < MAX {
+                s.push(c);
+            }
+        }
+        _ => return Vec::new(),
+    }
+    ui.typed = true;
+    Vec::new()
+}
+
 /// Listedeki komşu; uçta başa döner.
 fn neighbour(list: &[u32], from: Option<u32>, forward: bool) -> Option<u32> {
     let n = list.len();
@@ -502,6 +543,16 @@ fn horizontal(ui: &mut Ui, scene: &Scene, forward: bool) {
 
 pub fn key(ui: &mut Ui, scene: &Scene, state: &State, key: AppKey) -> Vec<Effect> {
     ui.ring = true;
+    // Adres iletişim kutusunda Enter, Vazgeç odakta değilse ekler.
+    if ui.dialog == Some(Dialog::AddCalendar) && key == AppKey::Enter && ui.focus != Some(ID_CANCEL)
+    {
+        let ready = scene.get(ID_CAL_ADD_OK).is_some_and(|w| w.enabled);
+        return if ready {
+            activate(ui, scene, ID_CAL_ADD_OK)
+        } else {
+            Vec::new()
+        };
+    }
     match key {
         AppKey::Escape => {
             if ui.dialog.is_some() {

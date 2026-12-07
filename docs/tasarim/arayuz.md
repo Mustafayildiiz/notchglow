@@ -244,7 +244,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 ### Takvim ayarları (C-01, C-03, C-05; Figma `250:134143`)
 - Ayarlar › Takvim: "Takvim bağlantıları" başlığı, "Takvim bağlantısı ekle" satırı (Ekle düğmesi; 5 bağlantıda kapalı), her bağlantı için satır (ad, `host/…`, durum rozeti, Sil), "Seçenekler": yenileme sıklığı (15/30/60/120 dk) ve "Notch'u kendiliğinden aç".
 - Rozet: 22 yüksek hap, 12 Medium; yeşil (`color/success`) "Güncellendi 14:32", kırmızı (`color/danger`) "Güncellenemedi"; dolgu %20.
-- Türetildi (Figma'da yok): ekleme iletişim kutusu 400×224 (pano adresi `host/…` olarak, geçersizse uyarı, Ekle kapalı).
+- Türetildi (Figma'da yok): ekleme iletişim kutusu 400×224. Adres alanına yazılır ya da Ctrl+V / tıklamayla yapıştırılır; yapıştırılan `host/…` görünür, yazılan açık görünür; geçersizken Ekle kapalı.
 
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
 

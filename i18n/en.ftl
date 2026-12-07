@@ -348,5 +348,5 @@ settings-calendar-every = { $n } min
 settings-calendar-auto = Open the notch automatically
 settings-calendar-auto-desc = 10 and 1 minute before an event
 settings-calendar-dialog-title = Add a calendar link
-settings-calendar-dialog-desc = Copy the link, then press Add. The address is read from the clipboard.
-settings-calendar-clip-empty = No valid calendar link on the clipboard
+settings-calendar-dialog-desc = Enter the calendar's ICS address (https:// or webcal://).
+settings-calendar-field = Type the address or press Ctrl+V

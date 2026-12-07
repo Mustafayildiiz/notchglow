@@ -793,3 +793,23 @@ fn calendar_page_lists_sources_and_removes_them() {
         [Effect::Change(SettingChange::CalendarRemove(0))]
     );
 }
+
+#[test]
+fn calendar_address_can_be_typed() {
+    let mut r = Rig::new(Tab::Calendar);
+    r.press(pages::CAL_ADD);
+    r.st.clip = Some("pano-parolasi".into());
+    r.rebuild();
+    assert!(r.scene.widgets.iter().all(|w| !w.text.contains("parola")));
+    for c in "https://a.co/xy\u{8}".chars() {
+        assert!(typed(&mut r.ui, &mut r.st, c).is_empty());
+    }
+    r.rebuild();
+    assert!(r.scene.widgets.iter().any(|w| w.text == "https://a.co/x|"));
+    assert_eq!(
+        r.key(AppKey::Enter),
+        [Effect::Change(SettingChange::CalendarAdd(
+            "https://a.co/x".into()
+        ))]
+    );
+}

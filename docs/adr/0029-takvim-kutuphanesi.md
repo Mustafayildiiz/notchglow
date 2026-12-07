@@ -60,10 +60,11 @@ Windows'ta sistem saat dilimi veritabanı yoktur.
 
 ## Ayarlar sayfası ve kendiliğinden açma (dilim 4)
 
-- **Ekleme panodan:** adres yazılmaz; kullanıcı bağlantıyı kopyalar, "Ekle" iletişim kutusu panoyu
-  (`CF_UNICODETEXT`, en çok 4096 birim) okur. Yalnızca `https://`, `webcal://`, `webcals://` kabul
-  edilir. Kutuda ve listede adresin yalnızca ana makinesi görünür (`host/…`); gizli yol hiçbir yerde
-  gösterilmez ya da günlüğe yazılmaz. Ad, ana makineden türetilir.
+- **Ekleme:** adres alanına yazılır ya da yapıştırılır (kutu açılınca pano, `CF_UNICODETEXT`, en çok
+  4096 birim, okunur; geçerliyse alana gelir). Yalnızca `https://`, `webcal://`, `webcals://` kabul
+  edilir. Yapıştırılan adreste ve listede yalnızca ana makine görünür (`host/…`); geçersiz pano
+  içeriği gösterilmez; adres günlüğe yazılmaz. Elle yazılan metin açık görünür. İmleç gezdirme yok
+  (sondan yazma ve silme). Ad, ana makineden türetilir.
 - **Canlı uygulama:** `[calendar]` değişince uygulama modüle `CalendarSetup` yollar; yalnızca adresler
   ya da aralık değiştiyse yayın yeniden kurulur. Modül her kaynağın durumunu (`ok`, son güncelleme)
   `CalendarStatus` ile ayarlara bildirir; rozet "Güncellendi 14:32" (yeşil) ya da "Güncellenemedi" (kırmızı).

@@ -348,5 +348,5 @@ settings-calendar-every = { $n } dk
 settings-calendar-auto = Notch'u kendiliğinden aç
 settings-calendar-auto-desc = Etkinliğe 10 ve 1 dakika kala
 settings-calendar-dialog-title = Takvim bağlantısı ekle
-settings-calendar-dialog-desc = Bağlantıyı kopyalayın, sonra Ekle'ye basın. Adres panodan okunur.
-settings-calendar-clip-empty = Panoda geçerli bir takvim bağlantısı yok
+settings-calendar-dialog-desc = Takvimin ICS adresini girin (https:// ya da webcal://).
+settings-calendar-field = Adresi yazın ya da Ctrl+V ile yapıştırın

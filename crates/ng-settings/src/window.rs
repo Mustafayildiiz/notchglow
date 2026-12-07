@@ -495,6 +495,7 @@ impl SettingsWindow {
                 }
                 return vec![Effect::Close];
             }
+            AppMsg::Char(c) => return input::typed(&mut self.ui, &mut self.state, c),
             AppMsg::DpiChanged { dpi, suggested } => self.dpi_changed(dpi, suggested),
         }
         Vec::new()
