@@ -64,7 +64,8 @@ Windows'ta sistem saat dilimi veritabanı yoktur.
   4096 birim, okunur; geçerliyse alana gelir). Yalnızca `https://`, `webcal://`, `webcals://` kabul
   edilir. Yapıştırılan adreste ve listede yalnızca ana makine görünür (`host/…`); geçersiz pano
   içeriği gösterilmez; adres günlüğe yazılmaz. Elle yazılan metin açık görünür. İmleç gezdirme yok
-  (sondan yazma ve silme). Ad, ana makineden türetilir.
+  (sondan yazma ve silme). Ad, ana makineden türetilir. Şemasız ve
+  `http://` adres `https://` yapılır; uygun olmayan yapıştırmada uyarı yazılır.
 - **Canlı uygulama:** `[calendar]` değişince uygulama modüle `CalendarSetup` yollar; yalnızca adresler
   ya da aralık değiştiyse yayın yeniden kurulur. Modül her kaynağın durumunu (`ok`, son güncelleme)
   `CalendarStatus` ile ayarlara bildirir; rozet "Güncellendi 14:32" (yeşil) ya da "Güncellenemedi" (kırmızı).

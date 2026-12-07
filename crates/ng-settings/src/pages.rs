@@ -1779,6 +1779,10 @@ impl Builder<'_> {
                         (format!("{more}{tail}|"), Font::Body)
                     }
                     Some(u) => (mask_url(u), Font::Body),
+                    // Uygun olmayan yapıştırma gösterilmez ama sessizce de yutulmaz.
+                    None if !draft.is_empty() => {
+                        (self.t("settings-calendar-invalid"), Font::Warning)
+                    }
                     None => (self.t("settings-calendar-field"), Font::Caption),
                 };
                 let id = self.spoken_id();
@@ -1868,16 +1872,30 @@ impl Builder<'_> {
     }
 }
 
-/// Panodaki metin geçerli bir takvim bağlantısıysa temizlenmiş hali.
+/// Metin bir takvim bağlantısıysa kullanılacak hali. Köşeli ayraç ve tırnak atılır; şemasız
+/// (`site.com/yol`) ve `http://` adres `https://` yapılır (indirme yalnızca HTTPS).
 pub fn calendar_url(text: &str) -> Option<String> {
-    let t = text.trim();
+    let t = text.trim().trim_matches(['<', '>', '"', '\'']).trim();
     let lower = t.to_ascii_lowercase();
-    let rest = ["https://", "webcal://", "webcals://"]
-        .into_iter()
-        .find_map(|p| lower.strip_prefix(p))?;
+    let url = if ["https://", "webcal://", "webcals://"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
+        t.to_owned()
+    } else if lower.starts_with("http://") {
+        format!("https://{}", &t["http://".len()..])
+    } else {
+        // Şemasız adreste yol şart: tek başına "ad.soyad" gibi metinler adres sayılmaz.
+        let (host, _) = t.split_once('/')?;
+        if !host.contains('.') || lower.contains("://") {
+            return None;
+        }
+        format!("https://{t}")
+    };
+    let rest = url.split_once("://").map_or("", |(_, r)| r);
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    (!host.is_empty() && !host.contains('@') && !t.chars().any(char::is_whitespace))
-        .then(|| t.to_owned())
+    (!host.is_empty() && !host.contains('@') && !url.chars().any(char::is_whitespace))
+        .then_some(url)
 }
 
 /// Adresin yalnızca ana makinesi; gizli anahtar içeren yol ekranda görünmez.

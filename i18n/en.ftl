@@ -350,3 +350,4 @@ settings-calendar-auto-desc = 10 and 1 minute before an event
 settings-calendar-dialog-title = Add a calendar link
 settings-calendar-dialog-desc = Enter the calendar's ICS address (https:// or webcal://).
 settings-calendar-field = Type the address or press Ctrl+V
+settings-calendar-invalid = The clipboard text is not a calendar address

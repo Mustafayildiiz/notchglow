@@ -750,6 +750,8 @@ fn calendar_add_reads_clipboard_and_hides_the_secret_path() {
     r.st.clip = Some("merhaba".into());
     r.rebuild();
     assert!(!r.scene.get(pages::ID_CAL_ADD_OK).expect("Ekle").enabled);
+    let invalid = I18n::new(Language::Tr).t("settings-calendar-invalid");
+    assert!(r.scene.widgets.iter().any(|w| w.text == invalid));
     r.st.clip = Some(" webcal://takvim.okul.edu.tr/gizli/anahtar.ics ".into());
     r.rebuild();
     let shown: Vec<_> = r.scene.widgets.iter().map(|w| w.text.as_str()).collect();
@@ -767,7 +769,12 @@ fn calendar_add_reads_clipboard_and_hides_the_secret_path() {
 fn calendar_url_accepts_only_calendar_schemes() {
     assert!(pages::calendar_url("https://a.com/x.ics").is_some());
     assert!(pages::calendar_url("WEBCALS://a.com/x").is_some());
-    assert!(pages::calendar_url("http://a.com/x.ics").is_none());
+    let https = Some("https://a.com/x.ics".to_owned());
+    assert_eq!(pages::calendar_url("http://a.com/x.ics"), https);
+    assert_eq!(pages::calendar_url("a.com/x.ics"), https);
+    assert_eq!(pages::calendar_url(" <https://a.com/x.ics> "), https);
+    assert!(pages::calendar_url("ftp://a.com/x.ics").is_none());
+    assert!(pages::calendar_url("ad.soyad").is_none());
     assert!(pages::calendar_url("https://u:p@a.com/x").is_none());
     assert!(pages::calendar_url("https://a.com/x y").is_none());
     assert!(pages::calendar_url("https://").is_none());
