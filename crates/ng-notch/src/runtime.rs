@@ -597,6 +597,7 @@ impl Notch {
         self.dancer_cfg = media.dancer;
         self.wave_progress = media.progress_style == config::ProgressStyle::Wave;
         self.lyrics_cfg = lyrics.clone();
+        self.float_config();
         self.texts = texts;
         self.refresh_look();
     }

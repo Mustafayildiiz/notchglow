@@ -2,8 +2,9 @@
 //! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
 
 use ng_core::config::{
-    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, LyricsPlace,
-    MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice, Visibility,
+    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, LyricsAlign,
+    LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice,
+    Visibility,
 };
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
@@ -38,6 +39,8 @@ pub const LYRICS: u32 = 400;
 pub const GLOW: u32 = 401;
 pub const PROGRESS: u32 = 402;
 pub const DANCER: u32 = 403;
+pub const FLOAT_COMPACT: u32 = 404;
+pub const LYRICS_ALIGN: u32 = 405;
 pub const SCOPE: u32 = 500;
 pub const FOCUS_AUTO: u32 = 501;
 pub const ALLOW_ADD: u32 = 502;
@@ -1098,6 +1101,25 @@ impl Builder<'_> {
             Icon::PencereyeAl,
             "settings-lyrics-place",
             places.into(),
+        );
+        let aligns = [
+            (LyricsAlign::Left, "settings-lyrics-align-left"),
+            (LyricsAlign::Center, "settings-lyrics-align-center"),
+            (LyricsAlign::Right, "settings-lyrics-align-right"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::LyricsAlign(v), l.align == v));
+        self.combo(
+            LYRICS_ALIGN,
+            Icon::Soz,
+            "settings-lyrics-align",
+            aligns.into(),
+        );
+        self.toggle(
+            FLOAT_COMPACT,
+            Icon::PencereyeAl,
+            "settings-float-compact",
+            l.float_compact,
+            SettingChange::FloatCompact,
         );
         self.toggle(
             GLOW,
