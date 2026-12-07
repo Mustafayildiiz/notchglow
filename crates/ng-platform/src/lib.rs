@@ -50,6 +50,7 @@ pub mod hotkey;
 pub mod http;
 pub mod monitor;
 pub mod open;
+pub mod pipe;
 pub mod process;
 pub mod shell;
 pub mod single_instance;

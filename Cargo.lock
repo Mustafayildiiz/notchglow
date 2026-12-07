@@ -176,6 +176,8 @@ dependencies = [
 name = "ng-mod-agent"
 version = "0.2.0-beta.1"
 dependencies = [
+ "ng-core",
+ "ng-platform",
  "serde",
  "serde_json",
 ]
@@ -309,6 +311,7 @@ name = "notchglow"
 version = "0.2.0-beta.1"
 dependencies = [
  "ng-core",
+ "ng-mod-agent",
  "ng-mod-calendar",
  "ng-mod-lyrics",
  "ng-mod-media",

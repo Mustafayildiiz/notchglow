@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: MIT
+//! Satır tabanlı, tek yönlü adlandırılmış kanal sunucusu (A-01, A-04; ADR 0031).
+//!
+//! Kanal yalnızca aynı Windows kullanıcısına açıktır, uzak istemci kabul etmez ve adı bir
+//! başkası daha önce aldıysa kurulmaz. İstemciler sırayla karşılanır; susan istemci süre
+//! dolunca bırakılır. İş parçacığı bağlantı beklerken uyur (polling yok, NF-04).
+
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree,
+    WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
+};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_INBOUND, ReadFile,
+};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+};
+use windows::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, SetEvent, WaitForMultipleObjects,
+};
+use windows::core::{PCWSTR, PWSTR};
+
+use crate::wide::wide;
+
+/// Bir bağlantının toplam süresi.
+const CLIENT_TIME: Duration = Duration::from_secs(2);
+/// Bir bağlantıdan okunan en çok bayt.
+const MAX_CLIENT_BYTES: usize = 64 * 1024;
+
+/// Geçerli kullanıcının SID metni (`S-1-5-21-…`). Kanal adı ve erişim listesi bunu kullanır.
+pub fn user_sid() -> Option<String> {
+    let mut token = HANDLE::default();
+    // SAFETY: Sözde süreç tanıtıcısı her zaman geçerlidir; `token` çıktı olarak yaşar.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    // TOKEN_USER ve ardındaki SID; u64 dizisi hizalamayı sağlar.
+    let mut buf = [0u64; 32];
+    let mut len = 0u32;
+    // SAFETY: Tampon bildirilen boyda ve yazılabilirdir; `token` açıktır.
+    let got = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            size_of_val(&buf) as u32,
+            &mut len,
+        )
+    };
+    // SAFETY: Tanıtıcı yukarıda açıldı ve bir daha kullanılmaz.
+    let _ = unsafe { CloseHandle(token) };
+    got.ok()?;
+    let mut text = PWSTR::null();
+    // SAFETY: Başarılı çağrı tamponun başına TOKEN_USER yazdı; SID tamponun içini gösterir.
+    unsafe {
+        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
+        ConvertSidToStringSidW(user.User.Sid, &mut text).ok()?;
+        let out = text.to_string().ok();
+        LocalFree(Some(HLOCAL(text.0.cast())));
+        out
+    }
+}
+
+/// Yalnızca `sid`'e tam yetki veren, kalıtıma kapalı erişim listesiyle kanal açar.
+fn create(name: &str, sid: &str) -> Option<HANDLE> {
+    let sddl = wide(&format!("D:P(A;;GA;;;{sid})"));
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: Metin sıfırla biter; `sd` çıktı olarak yaşar ve aşağıda bırakılır.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+    }
+    .ok()?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: false.into(),
+    };
+    let name = wide(name);
+    // SAFETY: Ad ve güvenlik tanımlayıcısı çağrı boyunca yaşar.
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            PCWSTR(name.as_ptr()),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            16 * 1024,
+            0,
+            Some(&attributes),
+        )
+    };
+    // SAFETY: Tanımlayıcı dönüştürme çağrısında ayrıldı; kanal kendi kopyasını tutar.
+    unsafe { LocalFree(Some(HLOCAL(sd.0))) };
+    (!pipe.is_invalid()).then_some(pipe)
+}
+
+/// Tanıtıcıyı iş parçacığına taşımak için değeri.
+#[derive(Clone, Copy)]
+struct Raw(isize);
+
+impl Raw {
+    fn of(h: HANDLE) -> Self {
+        Raw(h.0 as isize)
+    }
+
+    fn handle(self) -> HANDLE {
+        HANDLE(self.0 as *mut _)
+    }
+
+    fn close(self) {
+        // SAFETY: Tanıtıcıyı yalnızca sahibi, kullanan kalmayınca kapatır.
+        let _ = unsafe { CloseHandle(self.handle()) };
+    }
+}
+
+/// Parça parça gelen baytlardan satır kurar; sınırı aşan satır sonraki `\n`'e kadar atılır.
+struct Lines {
+    buf: Vec<u8>,
+    max: usize,
+    skipping: bool,
+}
+
+impl Lines {
+    fn new(max: usize) -> Self {
+        Self {
+            buf: Vec::new(),
+            max,
+            skipping: false,
+        }
+    }
+
+    fn push(&mut self, data: &[u8], out: &dyn Fn(&[u8])) {
+        for &b in data {
+            if b == b'\n' {
+                self.finish(out);
+            } else if !self.skipping {
+                if self.buf.len() >= self.max {
+                    self.buf.clear();
+                    self.skipping = true;
+                } else {
+                    self.buf.push(b);
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, out: &dyn Fn(&[u8])) {
+        if !self.skipping && !self.buf.is_empty() {
+            out(&self.buf);
+        }
+        self.buf.clear();
+        self.skipping = false;
+    }
+}
+
+/// Bekleyen bir işlemin sonucu.
+enum Io {
+    Done(usize),
+    /// Süre doldu ya da karşı taraf kapattı.
+    Over,
+    Stop,
+}
+
+struct Server {
+    pipe: Raw,
+    stop: Raw,
+    io: Raw,
+}
+
+impl Server {
+    /// Başlatılmış bir işlemi bekler; vazgeçilirse çekirdeğin tamponla işi bitene kadar durur.
+    fn wait(&self, ov: &OVERLAPPED, limit: u32) -> Io {
+        let handles = [self.stop.handle(), self.io.handle()];
+        // SAFETY: İki tanıtıcı da iş parçacığı bitene kadar açıktır.
+        let r = unsafe { WaitForMultipleObjects(&handles, false, limit) }.0;
+        let ready = r == WAIT_OBJECT_0.0 + 1;
+        if !ready {
+            // SAFETY: `ov` bu kanalda bekleyen işlemin yapısıdır.
+            let _ = unsafe { CancelIoEx(self.pipe.handle(), Some(ov)) };
+        }
+        let mut n = 0u32;
+        // SAFETY: `ov` yaşıyor; iptalde de dönmeden önce işlemin bitmesi beklenir.
+        let ok = unsafe { GetOverlappedResult(self.pipe.handle(), ov, &mut n, true) }.is_ok();
+        if r == WAIT_OBJECT_0.0 {
+            Io::Stop
+        } else if ready && ok {
+            Io::Done(n as usize)
+        } else {
+            Io::Over
+        }
+    }
+
+    fn overlapped(&self) -> OVERLAPPED {
+        OVERLAPPED {
+            hEvent: self.io.handle(),
+            ..Default::default()
+        }
+    }
+
+    /// İstemci bekler. `false`: sunucu durmalı.
+    fn accept(&self) -> bool {
+        let mut ov = self.overlapped();
+        // SAFETY: `ov` işlem bitene kadar (`wait` dönene kadar) yaşar.
+        match unsafe { ConnectNamedPipe(self.pipe.handle(), Some(&mut ov)) } {
+            Ok(()) => true,
+            // İstemci önce davranmış; yazıp çıkmış olsa da tamponu okunur.
+            Err(e)
+                if e.code() == ERROR_PIPE_CONNECTED.to_hresult()
+                    || e.code() == ERROR_NO_DATA.to_hresult() =>
+            {
+                true
+            }
+            Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+                matches!(self.wait(&ov, INFINITE), Io::Done(_))
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Bağlı istemciyi okur. `false`: sunucu durmalı.
+    fn serve(&self, max_line: usize, on_line: &dyn Fn(&[u8])) -> bool {
+        let deadline = Instant::now() + CLIENT_TIME;
+        let mut lines = Lines::new(max_line);
+        let mut chunk = [0u8; 4096];
+        let mut total = 0;
+        while total < MAX_CLIENT_BYTES {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let mut ov = self.overlapped();
+            // SAFETY: `chunk` ve `ov` işlem bitene kadar yaşar (`wait` bunu bekler).
+            let started =
+                unsafe { ReadFile(self.pipe.handle(), Some(&mut chunk), None, Some(&mut ov)) };
+            if started.is_err_and(|e| e.code() != ERROR_IO_PENDING.to_hresult()) {
+                break;
+            }
+            match self.wait(&ov, u32::try_from(left.as_millis()).unwrap_or(0)) {
+                Io::Done(n) => {
+                    total += n;
+                    lines.push(&chunk[..n], on_line);
+                }
+                Io::Over => break,
+                Io::Stop => return false,
+            }
+        }
+        // Sonda satır sonu olmayabilir.
+        lines.finish(on_line);
+        true
+    }
+
+    fn run(&self, max_line: usize, on_line: &dyn Fn(&[u8])) {
+        while self.accept() {
+            let go = self.serve(max_line, on_line);
+            // SAFETY: Kanal açık; okunacak bir şey kalmadı.
+            let _ = unsafe { DisconnectNamedPipe(self.pipe.handle()) };
+            if !go {
+                break;
+            }
+        }
+    }
+}
+
+/// Kanal sunucusu. Bırakılınca iş parçacığı durur ve kanal kapanır.
+pub struct PipeServer {
+    pipe: Raw,
+    stop: Raw,
+    io: Raw,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl PipeServer {
+    /// `name` tam addır (`\\.\pipe\…`). `on_line` sunucu iş parçacığında, satır sonu olmadan
+    /// ve en çok `max_line` baytlık satırlarla çağrılır. Ad doluysa ya da kurulamazsa `None`.
+    pub fn new(
+        name: &str,
+        max_line: usize,
+        on_line: impl Fn(&[u8]) + Send + 'static,
+    ) -> Option<Self> {
+        let pipe = Raw::of(create(name, &user_sid()?)?);
+        // SAFETY: Adsız, varsayılan güvenlikli, elle sıfırlanan olaylar.
+        let event = || unsafe { CreateEventW(None, true, false, PCWSTR::null()) };
+        let (Ok(stop), Ok(io)) = (event(), event()) else {
+            pipe.close();
+            return None;
+        };
+        let (stop, io) = (Raw::of(stop), Raw::of(io));
+        let mut this = Self {
+            pipe,
+            stop,
+            io,
+            thread: None,
+        };
+        this.thread = Some(
+            thread::Builder::new()
+                .name("ng-pipe".into())
+                .spawn(move || Server { pipe, stop, io }.run(max_line, &on_line))
+                .ok()?,
+        );
+        Some(this)
+    }
+}
+
+impl Drop for PipeServer {
+    fn drop(&mut self) {
+        // SAFETY: `stop` bu yapıya ait, açık bir olay tanıtıcısıdır.
+        let signalled = unsafe { SetEvent(self.stop.handle()) }.is_ok();
+        // İşaret verilemezse iş parçacığı tanıtıcıları kullanmayı sürdürür: hepsi bırakılır.
+        if signalled {
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+            self.pipe.close();
+            self.stop.close();
+            self.io.close();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::{File, OpenOptions};
+    use std::io::Write;
+    use std::sync::mpsc;
+
+    use windows::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    };
+    use windows::Win32::Security::DACL_SECURITY_INFORMATION;
+
+    fn name(tag: &str) -> String {
+        format!(r"\\.\pipe\NotchGlow.Test.{}.{tag}", std::process::id())
+    }
+
+    /// Kanal meşgulse (önceki istemci bırakılıyor) kısa aralıklarla yeniden dener.
+    fn connect(name: &str) -> File {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            match OpenOptions::new().write(true).open(name) {
+                Ok(f) => return f,
+                Err(e) => assert!(Instant::now() < end, "bağlanılamadı: {e}"),
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn server(name: &str, max: usize) -> (PipeServer, mpsc::Receiver<String>) {
+        let (tx, rx) = mpsc::channel();
+        let s = PipeServer::new(name, max, move |l| {
+            let _ = tx.send(String::from_utf8_lossy(l).into_owned());
+        })
+        .unwrap();
+        (s, rx)
+    }
+
+    fn next(rx: &mpsc::Receiver<String>) -> String {
+        rx.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    #[test]
+    fn delivers_lines_skips_long_ones_and_stops() {
+        let n = name("lines");
+        let (s, rx) = server(&n, 8);
+        connect(&n).write_all(b"bir\n0123456789\niki\nson").unwrap();
+        assert_eq!(
+            [next(&rx), next(&rx), next(&rx)],
+            ["bir", "iki", "son"].map(String::from)
+        );
+        connect(&n).write_all(b"yeni\n").unwrap();
+        assert_eq!(next(&rx), "yeni");
+        drop(s);
+        assert!(rx.recv().is_err(), "iş parçacığı bitmeli");
+    }
+
+    #[test]
+    fn silent_client_is_dropped_and_name_is_exclusive() {
+        let n = name("silent");
+        let (_s, rx) = server(&n, 64);
+        assert!(PipeServer::new(&n, 64, |_| {}).is_none());
+        let silent = connect(&n);
+        connect(&n).write_all(b"ikinci\n").unwrap();
+        assert_eq!(next(&rx), "ikinci");
+        drop(silent);
+    }
+
+    /// Tanımlayıcının erişim listesi, Windows'un yazdığı biçimde (bilinen hesaplar `LA` gibi
+    /// kısaltılır; bu yüzden beklenen değer de aynı yoldan geçirilir).
+    fn dacl(sd: PSECURITY_DESCRIPTOR) -> String {
+        let mut text = PWSTR::null();
+        // SAFETY: `sd` geçerli bir tanımlayıcıdır; dönen metin kopyalanıp bırakılır.
+        unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+            .unwrap();
+            let out = text.to_string().unwrap();
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            out
+        }
+    }
+
+    #[test]
+    fn only_the_current_user_is_allowed() {
+        let want = wide(&format!("D:P(A;;FA;;;{})", user_sid().unwrap()));
+        let (s, _rx) = server(&name("acl"), 64);
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        let mut expected = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: Kanal açık ve metin sıfırla biter; iki tanımlayıcı da sonda bırakılır.
+        unsafe {
+            GetSecurityInfo(
+                s.pipe.handle(),
+                SE_KERNEL_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+                Some(&mut sd),
+            )
+            .ok()
+            .unwrap();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(want.as_ptr()),
+                SDDL_REVISION_1,
+                &mut expected,
+                None,
+            )
+            .unwrap();
+        }
+        let (got, want) = (dacl(sd), dacl(expected));
+        // SAFETY: İki tanımlayıcı da yukarıdaki çağrılarda ayrıldı.
+        unsafe {
+            LocalFree(Some(HLOCAL(sd.0)));
+            LocalFree(Some(HLOCAL(expected.0)));
+        }
+        assert_eq!(got, want);
+        assert_eq!(got.matches('(').count(), 1, "{got}");
+    }
+}
