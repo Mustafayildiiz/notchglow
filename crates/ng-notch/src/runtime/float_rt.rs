@@ -435,7 +435,9 @@ impl Notch {
             }
         }
         self.report(r);
-        self.commit();
+        // Çizim yayla aynı karede gider (commit içinde): kontroller hemen kaybolur ya da
+        // yarıda açılınca geri gelir.
+        self.redraw_float();
         self.timers.start(
             super::FLOAT_DRAWER_TIMER,
             settle + Duration::from_millis(16),
