@@ -378,7 +378,7 @@ impl Notch {
     /// boyuna döner. Hareket compositor'da yaydır; yarıda tıklanırsa oradan geri döner.
     fn toggle_drawer(&mut self) {
         self.close_volume();
-        let params = drawer_spring(self.look);
+        let mut params = drawer_spring(self.look);
         let now = Instant::now();
         let Some(f) = self.float.as_ref() else { return };
         let open = f.controls == Controls::Closed || f.closing;
@@ -403,6 +403,11 @@ impl Notch {
         }
         let Some(f) = self.float.as_mut() else { return };
         f.closing = !open;
+        // Kapanış açılıştan hızlıdır (rijitlik 2 katı, yine aşımsız).
+        if !open {
+            params.stiffness *= 2.0;
+            params.damping *= std::f64::consts::SQRT_2;
+        }
         f.hover = FHit::None;
         let full = clip(f.size_px, scale);
         let target = if open { full } else { closed };
@@ -563,6 +568,7 @@ impl Notch {
             volume_open,
             volume: style.volume,
             scroll: f.scroll,
+            closing: f.closing,
             align,
             body: style.body(content.as_ref()),
             now: Instant::now(),

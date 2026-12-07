@@ -348,6 +348,8 @@ pub(crate) struct FloatCtx<'a> {
     pub volume_open: bool,
     pub volume: Option<ng_core::Volume>,
     pub scroll: Scroll,
+    /// Kontroller kapanıyor: yay sürerken çizilmezler (gözde takılmasınlar).
+    pub closing: bool,
     /// Söz satırlarının yatay hizası.
     pub align: Align,
     pub body: Body,
@@ -520,7 +522,7 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
         }
     }
 
-    if l.controls != Controls::Closed {
+    if l.controls != Controls::Closed && !c.closing {
         // İlerleme ve süreler.
         if let Some(pr) = v.progress {
             let t = l.track();
@@ -578,7 +580,7 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
             c.volume_open || c.hover == FHit::Volume,
         );
     }
-    if l.controls != Controls::Full {
+    if l.controls != Controls::Full && !c.closing {
         // Alt çubuk: kontrolleri açar ve kapatır.
         let d = l.drawer();
         let bar = r(d.x, d.y + 4.0, d.w, 4.0);
