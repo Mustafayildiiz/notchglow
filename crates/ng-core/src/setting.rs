@@ -7,8 +7,8 @@
 
 use crate::config::{
     Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
-    LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice,
-    Visibility, ranges,
+    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice,
+    ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -57,6 +57,8 @@ pub enum SettingChange {
     Dancer(bool),
     Progress(ProgressStyle),
     LyricsOpenIn(LyricsPlace),
+    LyricsAlign(LyricsAlign),
+    FloatCompact(bool),
     UpdateCheck(bool),
     Beta(bool),
     PomodoroSound(bool),
@@ -134,6 +136,8 @@ impl SettingChange {
             Self::Dancer(v) => c.media.dancer = *v,
             Self::Progress(v) => c.media.progress_style = *v,
             Self::LyricsOpenIn(v) => c.lyrics.open_in = *v,
+            Self::LyricsAlign(v) => c.lyrics.align = *v,
+            Self::FloatCompact(v) => c.lyrics.float_compact = *v,
             Self::UpdateCheck(v) => c.update.check = *v,
             Self::Beta(v) => c.update.beta = *v,
             Self::PomodoroSound(v) => c.pomodoro.sound = *v,

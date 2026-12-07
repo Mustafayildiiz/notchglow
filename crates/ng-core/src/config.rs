@@ -210,12 +210,36 @@ pub enum LyricsPlace {
     Last,
 }
 
+/// Süzülen pencerede söz satırlarının yatay yeri.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LyricsAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
 /// Söz ayarları (M-06..M-08).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lyrics {
     #[serde(deserialize_with = "lenient")]
     pub open_in: LyricsPlace,
+    #[serde(deserialize_with = "lenient")]
+    pub align: LyricsAlign,
+    /// Süzülen pencerede medya kontrolleri küçültülmüş (alt çubukla açılır).
+    pub float_compact: bool,
+}
+
+impl Default for Lyrics {
+    fn default() -> Self {
+        Self {
+            open_in: LyricsPlace::default(),
+            align: LyricsAlign::default(),
+            float_compact: true,
+        }
+    }
 }
 
 /// Güncelleme ayarları (S-09, NF-08). Ayarlar penceresi Faz 2'de.

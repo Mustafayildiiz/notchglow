@@ -246,6 +246,12 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Rozet: 22 yüksek hap, 12 Medium; yeşil (`color/success`) "Güncellendi 14:32", kırmızı (`color/danger`) "Güncellenemedi"; dolgu %20.
 - Türetildi (Figma'da yok): ekleme iletişim kutusu 400×224. Adres alanına yazılır ya da Ctrl+V / tıklamayla yapıştırılır; yapıştırılan `host/…` görünür, yazılan açık görünür; geçersizken Ekle kapalı.
 
+### Süzülen pencere: küçültülmüş kontroller ve söz hizası (M-07; Figma `346:75602`, kullanıcı taslağı ve seçimi 2026-12-08)
+
+- Varsayılan: ilerleme, medya düğmeleri ve ses çubuğu gizli; altta ortada çubuk (98 geniş). Söz alanı boşalan yeri kullanır.
+- Çubuğa tıklayınca pencere 93 DIP alta uzar (ekran altına taşacaksa yukarı kayar), kontroller çubuğun üstünde açılır; yine tıklayınca kapanır. Açılıp kapanma aşımsız yayla, compositor'da oynar; kapanışta kontroller hemen kaybolur ve yay daha hızlıdır. Saklanan boyut kapalı boyuttur.
+- Ayarlar › Medya: "Medya butonlarını küçült" (kapalıyken eski görünüm) ve "Süzülen pencerede söz hizası" (Sola, Ortala, Sağa).
+
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
 
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.

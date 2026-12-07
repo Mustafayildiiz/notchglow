@@ -52,7 +52,26 @@ pub enum FHit {
     Line(i8),
     /// "Senkronize et".
     Sync,
+    /// Küçültülmüş kontrolleri açıp kapatan alt çubuk.
+    Drawer,
 }
+
+/// Medya kontrollerinin durumu. `Closed` ve `Open` küçültme ayarı açıkken kullanılır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Controls {
+    /// Her zaman görünür (ayar kapalı).
+    #[default]
+    Full,
+    /// Gizli; altta yalnızca çubuk.
+    Closed,
+    /// Çubukla açıldı: pencere [`DRAWER_H`] kadar uzar.
+    Open,
+}
+
+/// Kontroller açılınca pencerenin uzadığı yükseklik (DIP): söz alanı aynı kalır.
+pub const DRAWER_H: f32 = 93.0;
+/// Açık durumda çubuğa yer açmak için kontrollerin yukarı kayması.
+const DRAWER_LIFT: f32 = 16.0;
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
@@ -67,6 +86,7 @@ fn inside(b: RectDip, x: f32, y: f32) -> bool {
 pub struct FloatLayout {
     pub w: f32,
     pub h: f32,
+    pub controls: Controls,
 }
 
 impl FloatLayout {
@@ -74,7 +94,22 @@ impl FloatLayout {
         Self {
             w: w.max(MIN_SIZE.0),
             h: h.max(MIN_SIZE.1),
+            controls: Controls::Full,
         }
+    }
+    pub fn with(self, controls: Controls) -> Self {
+        Self { controls, ..self }
+    }
+    fn lift(&self) -> f32 {
+        if self.controls == Controls::Open {
+            DRAWER_LIFT
+        } else {
+            0.0
+        }
+    }
+    /// Alt çubuk (küçültme açıkken).
+    pub fn drawer(&self) -> RectDip {
+        r((self.w - 98.0) / 2.0, self.h - 14.0, 98.0, 12.0)
     }
     pub fn handle(&self) -> RectDip {
         r(PAD, HEAD_Y + 8.0, 16.0, 16.0)
@@ -98,7 +133,7 @@ impl FloatLayout {
     }
     /// Kontroller (alttan 21; altında ses düğmesi): önceki 32, oynat/duraklat 44, sonraki 32; ortalı.
     pub fn controls_y(&self) -> f32 {
-        self.h - 21.0 - 44.0
+        self.h - 21.0 - 44.0 - self.lift()
     }
     pub fn toggle(&self) -> RectDip {
         r((self.w - 44.0) / 2.0, self.controls_y(), 44.0, 44.0)
@@ -138,8 +173,12 @@ impl FloatLayout {
     }
     /// "Sözler: LRCLIB" (ilerlemenin üstünde ortalı).
     pub fn source(&self) -> RectDip {
-        let p = self.progress_row();
-        r(PAD, p.y - 6.0 - 14.0, self.w - 2.0 * PAD, 14.0)
+        let bottom = if self.controls == Controls::Closed {
+            self.drawer().y - 4.0
+        } else {
+            self.progress_row().y - 6.0
+        };
+        r(PAD, bottom - 14.0, self.w - 2.0 * PAD, 14.0)
     }
     /// Söz satırlarının alanı: başlığın altından kaynak yazısının üstüne.
     pub fn lines(&self) -> RectDip {
@@ -195,10 +234,20 @@ impl FloatLayout {
     }
     /// Ses düğmesi: kontrollerin altında ortalı.
     pub fn volume_handle(&self) -> RectDip {
-        r((self.w - 93.0) / 2.0, self.h - 18.0, 93.0, 14.0)
+        r(
+            (self.w - 93.0) / 2.0,
+            self.h - 18.0 - self.lift(),
+            93.0,
+            14.0,
+        )
     }
     fn volume_hit(&self) -> RectDip {
-        r(self.w / 2.0 - 60.0, self.h - 20.0, 120.0, 20.0)
+        r(
+            self.w / 2.0 - 60.0,
+            self.h - 20.0 - self.lift(),
+            120.0,
+            20.0,
+        )
     }
     /// Klavye halkasının sarması gereken dikdörtgen ve köşe yarıçapı.
     pub fn ring(&self, hit: FHit) -> Option<(RectDip, f32)> {
@@ -213,6 +262,7 @@ impl FloatLayout {
             FHit::Volume => (self.volume_handle(), 7.0),
             FHit::Sync => (self.sync_button(), 12.0),
             FHit::Line(_) => (self.lines(), 10.0),
+            FHit::Drawer => (self.drawer(), 6.0),
             FHit::None => return None,
         })
     }
@@ -235,21 +285,26 @@ impl FloatLayout {
         if !media {
             return FHit::None;
         }
-        if inside(self.prev(), x, y) {
-            return FHit::Prev;
+        if self.controls != Controls::Full && inside(self.drawer().inflate(2.0), x, y) {
+            return FHit::Drawer;
         }
-        if inside(self.toggle(), x, y) {
-            return FHit::Toggle;
-        }
-        if inside(self.next(), x, y) {
-            return FHit::Next;
-        }
-        if inside(self.progress_hit(), x, y) {
-            let t = self.track();
-            return FHit::Progress(((x - t.x) / t.w.max(1.0)).clamp(0.0, 1.0));
-        }
-        if inside(self.volume_hit(), x, y) {
-            return FHit::Volume;
+        if self.controls != Controls::Closed {
+            if inside(self.prev(), x, y) {
+                return FHit::Prev;
+            }
+            if inside(self.toggle(), x, y) {
+                return FHit::Toggle;
+            }
+            if inside(self.next(), x, y) {
+                return FHit::Next;
+            }
+            if inside(self.progress_hit(), x, y) {
+                let t = self.track();
+                return FHit::Progress(((x - t.x) / t.w.max(1.0)).clamp(0.0, 1.0));
+            }
+            if inside(self.volume_hit(), x, y) {
+                return FHit::Volume;
+            }
         }
         if unsynced && inside(self.sync_button(), x, y) {
             return FHit::Sync;
@@ -293,6 +348,10 @@ pub(crate) struct FloatCtx<'a> {
     pub volume_open: bool,
     pub volume: Option<ng_core::Volume>,
     pub scroll: Scroll,
+    /// Kontroller kapanıyor: yay sürerken çizilmezler (gözde takılmasınlar).
+    pub closing: bool,
+    /// Söz satırlarının yatay hizası.
+    pub align: Align,
     pub body: Body,
     pub now: Instant,
 }
@@ -463,62 +522,75 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &FloatCtx<'_>) {
         }
     }
 
-    // İlerleme ve süreler.
-    if let Some(pr) = v.progress {
-        let t = l.track();
-        let ratio = pr.ratio_at(c.now).clamp(0.0, 1.0);
-        let track = c.c(tokens::color::TRACK);
-        let fill_w = t.w * ratio;
-        let h = if matches!(c.hover, FHit::Progress(_)) && m.can_seek {
-            6.0
-        } else {
-            4.0
-        };
-        let tr = r(t.x, t.y + (4.0 - h) / 2.0, t.w, h);
-        p.fill_shape(rounded(tr, h / 2.0), track);
-        if fill_w > 0.0 {
-            p.fill_shape(rounded(r(tr.x, tr.y, fill_w, h), h / 2.0), primary);
+    if l.controls != Controls::Closed && !c.closing {
+        // İlerleme ve süreler.
+        if let Some(pr) = v.progress {
+            let t = l.track();
+            let ratio = pr.ratio_at(c.now).clamp(0.0, 1.0);
+            let track = c.c(tokens::color::TRACK);
+            let fill_w = t.w * ratio;
+            let h = if matches!(c.hover, FHit::Progress(_)) && m.can_seek {
+                6.0
+            } else {
+                4.0
+            };
+            let tr = r(t.x, t.y + (4.0 - h) / 2.0, t.w, h);
+            p.fill_shape(rounded(tr, h / 2.0), track);
+            if fill_w > 0.0 {
+                p.fill_shape(rounded(r(tr.x, tr.y, fill_w, h), h / 2.0), primary);
+            }
+            let time = style(tokens::r#type::TYPE_11, 500, secondary, Align::Start);
+            p.text(&panel::clock(pr.position_at(c.now)), l.time_left(), time);
+            p.text(
+                &panel::clock(pr.duration),
+                l.time_right(),
+                TextStyle {
+                    align: Align::End,
+                    ..time
+                },
+            );
         }
-        let time = style(tokens::r#type::TYPE_11, 500, secondary, Align::Start);
-        p.text(&panel::clock(pr.position_at(c.now)), l.time_left(), time);
-        p.text(
-            &panel::clock(pr.duration),
-            l.time_right(),
-            TextStyle {
-                align: Align::End,
-                ..time
-            },
-        );
-    }
 
-    // Kontroller (arka plansız; yalnızca hover katmanı).
-    let playing = m.status == PlayStatus::Playing;
-    for (b, icon, enabled, hit) in [
-        (l.prev(), Icon::Onceki, m.can_prev, FHit::Prev),
-        (
-            l.toggle(),
-            if playing { Icon::Duraklat } else { Icon::Oynat },
-            m.can_toggle,
-            FHit::Toggle,
-        ),
-        (l.next(), Icon::Sonraki, m.can_next, FHit::Next),
-    ] {
-        if enabled && c.hover == hit {
-            p.fill_shape(rounded(b, b.w / 2.0), hover_fill);
+        // Kontroller (arka plansız; yalnızca hover katmanı).
+        let playing = m.status == PlayStatus::Playing;
+        for (b, icon, enabled, hit) in [
+            (l.prev(), Icon::Onceki, m.can_prev, FHit::Prev),
+            (
+                l.toggle(),
+                if playing { Icon::Duraklat } else { Icon::Oynat },
+                m.can_toggle,
+                FHit::Toggle,
+            ),
+            (l.next(), Icon::Sonraki, m.can_next, FHit::Next),
+        ] {
+            if enabled && c.hover == hit {
+                p.fill_shape(rounded(b, b.w / 2.0), hover_fill);
+            }
+            p.icon(
+                icon,
+                panel::icon_in(b),
+                if enabled { primary } else { disabled },
+            );
         }
-        p.icon(
-            icon,
-            panel::icon_in(b),
-            if enabled { primary } else { disabled },
+        crate::volume::paint_handle(
+            p,
+            c.look,
+            l.volume_handle(),
+            c.volume,
+            c.volume_open || c.hover == FHit::Volume,
         );
     }
-    crate::volume::paint_handle(
-        p,
-        c.look,
-        l.volume_handle(),
-        c.volume,
-        c.volume_open || c.hover == FHit::Volume,
-    );
+    if l.controls != Controls::Full && !c.closing {
+        // Alt çubuk: kontrolleri açar ve kapatır.
+        let d = l.drawer();
+        let bar = r(d.x, d.y + 4.0, d.w, 4.0);
+        let color = if c.hover == FHit::Drawer {
+            primary
+        } else {
+            disabled
+        };
+        p.fill_shape(rounded(bar, 2.0), color);
+    }
     grip(p, l, disabled);
     if let Some(hit) = c.kbd
         && let Some((b, radius)) = l.ring(hit)
@@ -628,7 +700,7 @@ pub(crate) fn lines(p: &mut Painter<'_>, c: &FloatCtx<'_>, slide: f32) {
         p.text(
             if text.is_empty() { "♪" } else { text },
             r(0.0, anchor + k as f32 * step - h / 2.0, a.w, h),
-            style(size, weight, color, Align::Start),
+            style(size, weight, color, c.align),
         );
     }
 }
@@ -687,6 +759,26 @@ mod tests {
             assert!(l.plain_rows() >= 1);
         }
         assert_eq!(a.synced_area().h, 122.0, "varsayılan boyda beş satır");
+    }
+
+    #[test]
+    fn minimized_controls_give_room_to_lyrics_and_open_below() {
+        let full = FloatLayout::new(380.0, 296.0);
+        let closed = full.with(Controls::Closed);
+        assert!(closed.lines().h > full.lines().h);
+        // Açılınca pencere uzar; söz alanı aynı kalır.
+        let open = FloatLayout::new(380.0, 296.0 + DRAWER_H).with(Controls::Open);
+        assert_eq!(open.lines(), closed.lines());
+        assert!(open.volume_handle().bottom() <= open.drawer().y);
+        let at = |b: RectDip| (b.x + b.w / 2.0, b.y + b.h / 2.0);
+        for l in [closed, open] {
+            let (x, y) = at(l.drawer());
+            assert_eq!(l.hit(x, y, true, false, false), FHit::Drawer);
+        }
+        let (x, y) = at(closed.toggle());
+        assert_ne!(closed.hit(x, y, true, false, false), FHit::Toggle);
+        let (x, y) = at(open.toggle());
+        assert_eq!(open.hit(x, y, true, false, false), FHit::Toggle);
     }
 
     #[test]
