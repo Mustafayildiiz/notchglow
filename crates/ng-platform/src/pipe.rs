@@ -399,14 +399,34 @@ mod tests {
         drop(silent);
     }
 
+    /// Tanımlayıcının erişim listesi, Windows'un yazdığı biçimde (bilinen hesaplar `LA` gibi
+    /// kısaltılır; bu yüzden beklenen değer de aynı yoldan geçirilir).
+    fn dacl(sd: PSECURITY_DESCRIPTOR) -> String {
+        let mut text = PWSTR::null();
+        // SAFETY: `sd` geçerli bir tanımlayıcıdır; dönen metin kopyalanıp bırakılır.
+        unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+            .unwrap();
+            let out = text.to_string().unwrap();
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            out
+        }
+    }
+
     #[test]
     fn only_the_current_user_is_allowed() {
-        let sid = user_sid().unwrap();
+        let want = wide(&format!("D:P(A;;FA;;;{})", user_sid().unwrap()));
         let (s, _rx) = server(&name("acl"), 64);
         let mut sd = PSECURITY_DESCRIPTOR::default();
-        let mut text = PWSTR::null();
-        // SAFETY: Kanal açık; çıktılar çağrılar boyunca yaşar ve sonda bırakılır.
-        let sddl = unsafe {
+        let mut expected = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: Kanal açık ve metin sıfırla biter; iki tanımlayıcı da sonda bırakılır.
+        unsafe {
             GetSecurityInfo(
                 s.pipe.handle(),
                 SE_KERNEL_OBJECT,
@@ -419,21 +439,21 @@ mod tests {
             )
             .ok()
             .unwrap();
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                sd,
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(want.as_ptr()),
                 SDDL_REVISION_1,
-                DACL_SECURITY_INFORMATION,
-                &mut text,
+                &mut expected,
                 None,
             )
             .unwrap();
-            let out = text.to_string().unwrap();
-            LocalFree(Some(HLOCAL(text.0.cast())));
+        }
+        let (got, want) = (dacl(sd), dacl(expected));
+        // SAFETY: İki tanımlayıcı da yukarıdaki çağrılarda ayrıldı.
+        unsafe {
             LocalFree(Some(HLOCAL(sd.0)));
-            out
-        };
-        assert!(sddl.starts_with("D:P(A;;"), "{sddl}");
-        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
-        assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
+            LocalFree(Some(HLOCAL(expected.0)));
+        }
+        assert_eq!(got, want);
+        assert_eq!(got.matches('(').count(), 1, "{got}");
     }
 }
