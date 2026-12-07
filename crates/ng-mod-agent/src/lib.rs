@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! Agent durumu (A-01..A-05; ADR 0030). Saf kütüphane: pipe, arayüz ve günlük yok.
+//! Agent durumu (A-01..A-05; ADR 0030). Protokol, oturum takibi ve eşleme saf koddur;
+//! kanal ve günlük yalnızca [`module`] içindedir.
 
 pub mod claude;
+pub mod module;
 pub mod protocol;
 pub mod sessions;
 
+pub use module::{AgentModule, pipe_name};
 pub use protocol::{AgentState, Message, Reject, parse_line};
 pub use sessions::{Session, Tracker};
 

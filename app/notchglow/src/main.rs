@@ -307,6 +307,11 @@ fn main() {
         host.borrow_mut()
             .register(Box::new(ng_mod_calendar::CalendarModule::new(s)));
     }
+    // Agent (A-01, A-04, ADR 0031): yalnızca bu kullanıcıya açık yerel kanal.
+    if let Some(name) = ng_mod_agent::pipe_name(instance_lock() != INSTANCE_LOCK) {
+        host.borrow_mut()
+            .register(Box::new(ng_mod_agent::AgentModule::new(name)));
+    }
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;

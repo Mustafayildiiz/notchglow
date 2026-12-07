@@ -59,10 +59,10 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | R-04 | O | 4 | planlandı |  |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
-| A-01 | O | 3 | yapılıyor | ADR 0030; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi |
-| A-02 | O | 3 | yapılıyor | ADR 0030; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi |
-| A-03 | Ol | 3 | yapılıyor | ADR 0030; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi |
-| A-04 | Z | 3 | yapılıyor | ADR 0030; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi |
+| A-01 | O | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
+| A-02 | O | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
+| A-03 | Ol | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
+| A-04 | Z | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
 | E-01 | Z | 3 | planlandı |  |
 | E-02 | O | 3 | planlandı |  |
 | E-03 | O | 3 | planlandı |  |
