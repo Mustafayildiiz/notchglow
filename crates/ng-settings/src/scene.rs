@@ -41,19 +41,21 @@ pub enum Tab {
     Notch,
     Media,
     Focus,
+    Calendar,
     Privacy,
     Shortcuts,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 9] = [
+    pub const ALL: [Tab; 10] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
         Tab::Notch,
         Tab::Media,
         Tab::Focus,
+        Tab::Calendar,
         Tab::Privacy,
         Tab::Shortcuts,
         Tab::About,
@@ -68,6 +70,7 @@ impl Tab {
             Tab::Notch => ("settings-tab-notch", Icon::NotchKutu),
             Tab::Media => ("settings-tab-media", Icon::Muzik),
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
+            Tab::Calendar => ("settings-tab-calendar", Icon::Takvim),
             Tab::Privacy => ("settings-tab-privacy", Icon::Kalkan),
             Tab::Shortcuts => ("settings-tab-shortcuts", Icon::Klavye),
             Tab::About => ("settings-tab-about", Icon::Bilgi),
@@ -85,6 +88,8 @@ pub enum Dialog {
     Reset,
     /// Karartılmayacak uygulama seçimi (F-03).
     Picker,
+    /// Panodaki takvim adresini ekle (C-01).
+    AddCalendar,
 }
 
 /// Öğeye basınca ne olur.
@@ -102,6 +107,9 @@ pub enum Act {
     ConfirmReset,
     Dismiss,
     Pick(String),
+    /// Panodaki adresi takvim bağlantısı olarak ekle.
+    PickCalendar(String),
+    PasteCalendar,
     Update(UpdateCommand),
     Restart,
     ReleaseNotes(String),
@@ -296,6 +304,10 @@ pub enum Kind {
     },
     /// Kısayol tuşu (`text`).
     KeyCap,
+    /// Durum rozeti (takvim bağlantısı): `good` yeşil, değilse kırmızı.
+    Badge {
+        good: bool,
+    },
     /// Ortalanmış yazı.
     Centered {
         font: Font,

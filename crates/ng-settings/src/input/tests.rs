@@ -29,6 +29,8 @@ fn state() -> State {
         ],
         screens: Vec::new(),
         notch_blocked: false,
+        calendar: Vec::new(),
+        clip: None,
         focus_blocked: false,
     }
 }
@@ -738,4 +740,83 @@ fn custom_page_palette_blur_and_my_themes() {
     );
     assert!(r.scene.get(crate::scene::ID_MYTHEME + 11).is_some());
     assert!(r.scene.get(crate::scene::ID_MYTHEME_DEL + 11).is_some());
+}
+
+#[test]
+fn calendar_add_reads_clipboard_and_hides_the_secret_path() {
+    let mut r = Rig::new(Tab::Calendar);
+    assert_eq!(r.press(pages::CAL_ADD), [Effect::LoadClipboard]);
+    // Panoda geçerli adres yoksa Ekle kapalıdır.
+    r.st.clip = Some("merhaba".into());
+    r.rebuild();
+    assert!(!r.scene.get(pages::ID_CAL_ADD_OK).expect("Ekle").enabled);
+    let invalid = I18n::new(Language::Tr).t("settings-calendar-invalid");
+    assert!(r.scene.widgets.iter().any(|w| w.text == invalid));
+    r.st.clip = Some(" webcal://takvim.okul.edu.tr/gizli/anahtar.ics ".into());
+    r.rebuild();
+    let shown: Vec<_> = r.scene.widgets.iter().map(|w| w.text.as_str()).collect();
+    assert!(shown.contains(&"takvim.okul.edu.tr/…"));
+    assert!(shown.iter().all(|t| !t.contains("gizli")));
+    assert_eq!(
+        r.press(pages::ID_CAL_ADD_OK),
+        [Effect::Change(SettingChange::CalendarAdd(
+            "webcal://takvim.okul.edu.tr/gizli/anahtar.ics".into()
+        ))]
+    );
+}
+
+#[test]
+fn calendar_url_accepts_only_calendar_schemes() {
+    assert!(pages::calendar_url("https://a.com/x.ics").is_some());
+    assert!(pages::calendar_url("WEBCALS://a.com/x").is_some());
+    let https = Some("https://a.com/x.ics".to_owned());
+    assert_eq!(pages::calendar_url("http://a.com/x.ics"), https);
+    assert_eq!(pages::calendar_url("a.com/x.ics"), https);
+    assert_eq!(pages::calendar_url(" <https://a.com/x.ics> "), https);
+    assert!(pages::calendar_url("ftp://a.com/x.ics").is_none());
+    assert!(pages::calendar_url("ad.soyad").is_none());
+    assert!(pages::calendar_url("https://u:p@a.com/x").is_none());
+    assert!(pages::calendar_url("https://a.com/x y").is_none());
+    assert!(pages::calendar_url("https://").is_none());
+}
+
+#[test]
+fn calendar_page_lists_sources_and_removes_them() {
+    let mut r = Rig::new(Tab::Calendar);
+    SettingChange::CalendarAdd("https://a.com/x.ics".into()).apply(&mut r.st.config);
+    r.st.calendar = vec![ng_core::CalendarSourceStatus {
+        ok: false,
+        updated: None,
+    }];
+    r.rebuild();
+    assert!(
+        r.scene
+            .widgets
+            .iter()
+            .any(|w| matches!(w.kind, Kind::Badge { good: false }))
+    );
+    assert_eq!(
+        r.press(pages::CAL_REMOVE),
+        [Effect::Change(SettingChange::CalendarRemove(0))]
+    );
+}
+
+#[test]
+fn calendar_address_can_be_typed() {
+    let mut r = Rig::new(Tab::Calendar);
+    r.press(pages::CAL_ADD);
+    r.st.clip = Some("pano-parolasi".into());
+    r.rebuild();
+    assert!(r.scene.widgets.iter().all(|w| !w.text.contains("parola")));
+    for c in "https://a.co/xy\u{8}".chars() {
+        assert!(typed(&mut r.ui, &mut r.st, c).is_empty());
+    }
+    r.rebuild();
+    assert!(r.scene.widgets.iter().any(|w| w.text == "https://a.co/x|"));
+    assert_eq!(
+        r.key(AppKey::Enter),
+        [Effect::Change(SettingChange::CalendarAdd(
+            "https://a.co/x".into()
+        ))]
+    );
 }

@@ -495,6 +495,7 @@ impl SettingsWindow {
                 }
                 return vec![Effect::Close];
             }
+            AppMsg::Char(c) => return input::typed(&mut self.ui, &mut self.state, c),
             AppMsg::DpiChanged { dpi, suggested } => self.dpi_changed(dpi, suggested),
         }
         Vec::new()
@@ -533,6 +534,9 @@ impl SettingsWindow {
             Effect::Licenses => open_licenses(),
             Effect::Source => {
                 open::open(REPO);
+            }
+            Effect::LoadClipboard => {
+                self.state.clip = ng_platform::clipboard::read_text();
             }
             Effect::LoadApps => {
                 self.state.apps = desktop::apps()

@@ -89,6 +89,16 @@ const POPUP_PAD: f32 = 4.0;
 const VIEW_TOP: f32 = 50.0;
 const BOTTOM: f32 = 16.0;
 const PICK_ROWS: usize = 5;
+const BADGE_H: f32 = 22.0;
+const BADGE_PAD: f32 = 20.0;
+pub const CAL_ADD: u32 = 1500;
+pub const CAL_REFRESH: u32 = 1501;
+pub const CAL_AUTO: u32 = 1502;
+pub const CAL_REMOVE: u32 = 1510;
+pub const ID_CAL_ADD_OK: u32 = 2200;
+pub const ID_CAL_FIELD: u32 = 2201;
+/// Alanda görünen en çok karakter.
+const FIELD_CHARS: usize = 44;
 const DIALOG_W: f32 = 400.0;
 const SWATCH: f32 = 24.0;
 const SWATCH_STEP: f32 = 32.0;
@@ -147,6 +157,10 @@ pub struct State {
     /// Kısayol kaydı başka uygulamada ya da sistemde (S-08).
     pub notch_blocked: bool,
     pub focus_blocked: bool,
+    /// Takvim bağlantılarının durumu (ayar sırasıyla; boşsa henüz bilinmiyor).
+    pub calendar: Vec<ng_core::CalendarSourceStatus>,
+    /// Panodaki metin (takvim adresi eklerken okunur).
+    pub clip: Option<String>,
 }
 
 /// Pencerenin kendi durumu.
@@ -164,6 +178,8 @@ pub struct Ui {
     pub dialog: Option<Dialog>,
     /// Uygulama seçicide ilk görünen satır.
     pub picker_top: usize,
+    /// Takvim adresi elle yazılıyor: alan yazılanı gösterir (yapıştırılan gizlenir).
+    pub typed: bool,
     /// İletişim kutusu kapanınca odağın döneceği öğe.
     pub opener: Option<u32>,
     /// Sürüklenen ya da yazılmayı bekleyen kaydırıcı değeri (öğe kimliği, değer).
@@ -1276,6 +1292,90 @@ impl Builder<'_> {
         );
     }
 
+    /// Takvim (C-01, C-05): bağlantılar, yenileme sıklığı, kendiliğinden açma.
+    fn calendar(&mut self) {
+        let cal = &self.state.config.calendar;
+        self.lead();
+        self.heading("settings-calendar-sources");
+        let (title, desc) = (
+            self.t("settings-calendar-add"),
+            self.t("settings-calendar-add-desc"),
+        );
+        self.button_row(
+            CAL_ADD,
+            Icon::Baglanti,
+            &title,
+            &desc,
+            "settings-calendar-add-button",
+            Act::Ask(Dialog::AddCalendar),
+        );
+        if cal.sources.len() >= ng_core::config::Calendar::MAX_SOURCES
+            && let Some(w) = self.out.last_mut()
+        {
+            w.enabled = false;
+        }
+        for (i, s) in cal.sources.iter().enumerate() {
+            let status = self.state.calendar.get(i).copied();
+            let badge = match status {
+                Some(st) if !st.ok => Some((self.t("calendar-stale"), false)),
+                Some(st) => st.updated.map(|(h, m)| {
+                    (
+                        self.t1("calendar-updated", "time", &format!("{h:02}:{m:02}")),
+                        true,
+                    )
+                }),
+                None => None,
+            };
+            let remove = self.button_width(&self.t("settings-calendar-remove"));
+            let badge_w = badge
+                .as_ref()
+                .map_or(0.0, |(t, _)| (self.env.measure)(t, 12.0, 500) + BADGE_PAD);
+            let gap = if badge.is_some() { 8.0 } else { 0.0 };
+            let end = remove + gap + badge_w + CONTROL_END;
+            let card = self.row(Icon::Takvim, &s.name, &mask_url(&s.url), end, false);
+            let spoken = self.t1("settings-calendar-remove-name", "name", &s.name);
+            let left = self.button(
+                CAL_REMOVE + i as u32,
+                card.right() - CONTROL_END,
+                card.y + 20.0,
+                "settings-calendar-remove",
+                spoken,
+                false,
+                Act::Change(SettingChange::CalendarRemove(i)),
+            );
+            if let Some((text, good)) = badge {
+                let r = RectDip::new(left - gap - badge_w, card.y + 23.0, badge_w, BADGE_H);
+                let mut b = widget(0, r, Kind::Badge { good }, Layer::Content);
+                b.text = text;
+                self.push(b);
+            }
+        }
+        self.heading("settings-calendar-options");
+        let list = ng_core::config::Calendar::REFRESH_CHOICES
+            .into_iter()
+            .map(|m| {
+                (
+                    self.t1("settings-calendar-every", "n", &m.to_string()),
+                    SettingChange::CalendarRefresh(m),
+                    cal.refresh_minutes == m,
+                )
+            })
+            .collect();
+        self.combo(
+            CAL_REFRESH,
+            Icon::Zamanlayici,
+            "settings-calendar-refresh",
+            list,
+        );
+        self.toggle(
+            CAL_AUTO,
+            Icon::Zil,
+            "settings-calendar-auto",
+            cal.auto_open,
+            SettingChange::CalendarAutoOpen,
+        );
+    }
+
     fn privacy(&mut self) {
         let hide = self.state.config.general.hide_from_capture;
         self.toggle(
@@ -1649,6 +1749,77 @@ impl Builder<'_> {
                     Act::ConfirmReset,
                 );
             }
+            Dialog::AddCalendar => {
+                let p = self.panel(224.0);
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 20.0, 352.0, 26.0),
+                    "settings-calendar-dialog-title",
+                    Font::Large,
+                    false,
+                );
+                self.over_text(
+                    RectDip::new(p.x + 24.0, p.y + 54.0, 352.0, 36.0),
+                    "settings-calendar-dialog-desc",
+                    Font::Caption,
+                    true,
+                );
+                let draft = self.state.clip.as_deref().unwrap_or_default();
+                let url = calendar_url(draft);
+                let field = RectDip::new(p.x + 24.0, p.y + 100.0, 352.0, 36.0);
+                // Alan tıklanınca panodan yapıştırır; yazmak ve Ctrl+V de buraya gider.
+                let mut input = widget(ID_CAL_FIELD, field, Kind::Card, Layer::Over);
+                input.name = self.t("settings-calendar-field");
+                input.act = Some(Act::PasteCalendar);
+                self.push(input);
+                let (text, font) = match &url {
+                    _ if self.ui.typed => {
+                        let skip = draft.chars().count().saturating_sub(FIELD_CHARS);
+                        let tail: String = draft.chars().skip(skip).collect();
+                        let more = if skip > 0 { "…" } else { "" };
+                        (format!("{more}{tail}|"), Font::Body)
+                    }
+                    Some(u) => (mask_url(u), Font::Body),
+                    // Uygun olmayan yapıştırma gösterilmez ama sessizce de yutulmaz.
+                    None if !draft.is_empty() => {
+                        (self.t("settings-calendar-invalid"), Font::Warning)
+                    }
+                    None => (self.t("settings-calendar-field"), Font::Caption),
+                };
+                let id = self.spoken_id();
+                self.push(Widget {
+                    id,
+                    kind: Kind::Text {
+                        font,
+                        wrap: false,
+                        end: false,
+                    },
+                    ..label(
+                        RectDip::new(field.x + 12.0, field.y + 9.0, field.w - 24.0, 18.0),
+                        text,
+                        font,
+                        Layer::Over,
+                    )
+                });
+                self.over(
+                    ID_CANCEL,
+                    RectDip::new(p.x + 208.0, p.y + 176.0, 72.0, BUTTON_H),
+                    "settings-cancel",
+                    false,
+                    Act::Dismiss,
+                );
+                self.over(
+                    ID_CAL_ADD_OK,
+                    RectDip::new(p.x + 288.0, p.y + 176.0, 88.0, BUTTON_H),
+                    "settings-calendar-add-button",
+                    true,
+                    url.clone().map_or(Act::Dismiss, Act::PickCalendar),
+                );
+                if url.is_none()
+                    && let Some(w) = self.out.last_mut()
+                {
+                    w.enabled = false;
+                }
+            }
             Dialog::Picker => {
                 let p = self.panel(372.0);
                 self.over_text(
@@ -1701,6 +1872,39 @@ impl Builder<'_> {
     }
 }
 
+/// Metin bir takvim bağlantısıysa kullanılacak hali. Köşeli ayraç ve tırnak atılır; şemasız
+/// (`site.com/yol`) ve `http://` adres `https://` yapılır (indirme yalnızca HTTPS).
+pub fn calendar_url(text: &str) -> Option<String> {
+    let t = text.trim().trim_matches(['<', '>', '"', '\'']).trim();
+    let lower = t.to_ascii_lowercase();
+    let url = if ["https://", "webcal://", "webcals://"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
+        t.to_owned()
+    } else if lower.starts_with("http://") {
+        format!("https://{}", &t["http://".len()..])
+    } else {
+        // Şemasız adreste yol şart: tek başına "ad.soyad" gibi metinler adres sayılmaz.
+        let (host, _) = t.split_once('/')?;
+        if !host.contains('.') || lower.contains("://") {
+            return None;
+        }
+        format!("https://{t}")
+    };
+    let rest = url.split_once("://").map_or("", |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    (!host.is_empty() && !host.contains('@') && !url.chars().any(char::is_whitespace))
+        .then_some(url)
+}
+
+/// Adresin yalnızca ana makinesi; gizli anahtar içeren yol ekranda görünmez.
+pub fn mask_url(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    format!("{host}/…")
+}
+
 /// Seçicinin görünen satır sayısı.
 pub const fn picker_rows() -> usize {
     PICK_ROWS
@@ -1728,6 +1932,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::Notch => b.notch(),
         Tab::Media => b.media(),
         Tab::Focus => b.focus(),
+        Tab::Calendar => b.calendar(),
         Tab::Privacy => b.privacy(),
         Tab::Shortcuts => b.shortcuts(),
         Tab::About => b.about(),

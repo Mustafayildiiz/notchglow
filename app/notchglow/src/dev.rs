@@ -130,6 +130,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
                         "notch" => Tab::Notch,
                         "medya" => Tab::Media,
                         "odak" => Tab::Focus,
+                        "takvim" => Tab::Calendar,
                         "gizlilik" => Tab::Privacy,
                         "kisayollar" => Tab::Shortcuts,
                         "hakkinda" => Tab::About,

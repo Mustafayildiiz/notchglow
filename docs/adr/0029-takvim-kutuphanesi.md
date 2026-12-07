@@ -53,10 +53,26 @@ Windows'ta sistem saat dilimi veritabanı yoktur.
 - **Zaman:** modül tek duvar saati alarmı kurar (60 dk, 5 dk, başlangıç, bitiş, gece yarısı).
   Geri sayımın dakika/saniye değişimini notch kendi tek atımlık zamanlayıcısıyla çizer.
 - **Rozet:** ilk `CATEGORIES` değeri; `DERS` açık gri, diğerleri yeşil (Figma'da iki örnek var).
-- **Kaynak:** `config.toml` `[calendar] sources = ["https://…"]` (en çok 5). Ayarlar sayfası için
-  ayrı Figma tasarımı ve onay gerekir. Geliştirme derlemesi düz `http://` adrese izin verir.
+- **Kaynak:** `config.toml` `[[calendar.sources]]` (`name`, `url`; en çok 5), Ayarlar › Takvim'den
+  yönetilir (aşağıya bakın). Geliştirme derlemesi düz `http://` adrese izin verir.
 - **Türetilenler (Figma'da yok):** süren etkinlik (yeşil kalan süre), boş ve çevrimdışı durumlar,
   "Güncellenemedi" etiketi.
+
+## Ayarlar sayfası ve kendiliğinden açma (dilim 4)
+
+- **Ekleme:** adres alanına yazılır ya da yapıştırılır (kutu açılınca pano, `CF_UNICODETEXT`, en çok
+  4096 birim, okunur; geçerliyse alana gelir). Yalnızca `https://`, `webcal://`, `webcals://` kabul
+  edilir. Yapıştırılan adreste ve listede yalnızca ana makine görünür (`host/…`); geçersiz pano
+  içeriği gösterilmez; adres günlüğe yazılmaz. Elle yazılan metin açık görünür. İmleç gezdirme yok
+  (sondan yazma ve silme). Ad, ana makineden türetilir. Şemasız ve
+  `http://` adres `https://` yapılır; uygun olmayan yapıştırmada uyarı yazılır.
+- **Canlı uygulama:** `[calendar]` değişince uygulama modüle `CalendarSetup` yollar; yalnızca adresler
+  ya da aralık değiştiyse yayın yeniden kurulur. Modül her kaynağın durumunu (`ok`, son güncelleme)
+  `CalendarStatus` ile ayarlara bildirir; rozet "Güncellendi 14:32" (yeşil) ya da "Güncellenemedi" (kırmızı).
+- **C-05:** `auto_open` açıkken modül etkinliğe 10 ve 1 dk kala `Pulse` yollar (kapalı notch'taki hap
+  kısa genişlemede çizilir). Alarm anları 60/10/5/1 dk; alarm en çok 5 sn geç gelse açar, yenileme
+  gibi başka tetikler açmaz; aynı (etkinlik, dakika) ikilisi iki kez açmaz.
+- **Gizlilik (NF-08):** ağ yalnızca kullanıcının eklediği ICS adreslerine gider; sürüm notlarına yazılır.
 
 ## Sonuçlar
 

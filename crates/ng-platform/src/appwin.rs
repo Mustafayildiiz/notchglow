@@ -32,10 +32,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadIconW, RegisterClassW, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
     SetWindowPos, SetWindowTextW, ShowWindow, WA_INACTIVE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_GETOBJECT,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE,
-    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SYSKEYDOWN, WNDCLASSW,
-    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_MINIMIZEBOX, WS_SYSMENU,
+    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCALCSIZE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
+    WNDCLASSW, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 use windows::core::PCWSTR;
 
@@ -115,6 +115,8 @@ pub enum AppMsg {
         delta: i16,
     },
     Key(AppKey),
+    /// Yazılan karakter (`WM_CHAR`): Geri `\u{8}`, Ctrl+V `\u{16}`.
+    Char(char),
     /// Kısayol yakalama açıkken basılan birleşim (S-08). Değiştiriciler tek başına gelmez.
     Chord {
         win: bool,
@@ -426,6 +428,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                     None => default(),
                 }
+            }
+            WM_CHAR => {
+                if let Some(c) = char::from_u32(wparam.0 as u32) {
+                    dispatch(slot, AppMsg::Char(c));
+                }
+                LRESULT(0)
             }
             WM_CLOSE => {
                 dispatch(slot, AppMsg::CloseRequested);

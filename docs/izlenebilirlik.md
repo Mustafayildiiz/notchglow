@@ -41,11 +41,11 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-03 | Z | 1 | yapıldı | crates/ng-theme: `Look` (tema × ton × şekil birlikte) |
 | V-04 | O | 2 | yapıldı | ADR 0019; `config::ConfigFile`, ng-platform `watch::DirWatch`, `Notch::apply_config`; tema ve şekil tepsi menüsünden ve `config.toml` değişince yeniden başlatmadan uygulanır. Ayar penceresi dilim 4 |
 | V-05 | Z | 1 | yapıldı | ADR 0006; crates/ng-render/src/backdrop.rs (HostBackdrop, yaya eşli clip, EffectsWatch); notchglow.exe camla boşta %0 / 0,88 MB; gren yedeği dilim 5; cam yalnızca bulanıklık, renk dolguda, süzülen pencere ve ses çubuğu da camlı (ADR 0006 eki 1) |
-| C-01 | Z | 3 | kısmen | ADR 0029; crates/ng-mod-calendar ICS ayrıştırma, saat dilimleri ve yineleme hazır; `Feed` (indirme, webcal→https, atomik önbellek, çevrimdışı açılış) hazır; adresler `config.toml` `[calendar] sources` ile, ayarlar sayfası yok |
+| C-01 | Z | 3 | yapıldı | ADR 0029; crates/ng-mod-calendar ICS ayrıştırma, saat dilimleri ve yineleme hazır; `Feed` (indirme, webcal→https, atomik önbellek, çevrimdışı açılış) hazır; Ayarlar › Takvim: bağlantıyı panodan ekleme (en çok 5), silme, bağlantı rozeti (Figma `250:134143`) |
 | C-02 | Z | 3 | yapıldı | ADR 0029; `Calendar::occurrences/next` (RRULE, EXDATE, RECURRENCE-ID, yaz saati testli); Takvim sekmesi: bugünün başlığı, sıradaki etkinlik ve sonraki 3 satır (Figma `246:2201`) |
-| C-03 | O | 3 | kısmen | ADR 0029; `Feed` 30 dk/5 dk yenileme, "şimdi yenile" komutu; ayarlar sayfasında düğme yok |
+| C-03 | O | 3 | yapıldı | ADR 0029; `Feed` 30 dk/5 dk yenileme, "şimdi yenile" komutu; Ayarlar › Takvim'de yenileme sıklığı 15/30/60/120 dk, değişince canlı uygulanır |
 | C-04 | Z | 3 | yapıldı | ADR 0029; kapalı notch'ta etkinliğe 60 dk kala hap (ad + geri sayım; 10 dk altı sarı, 1 dk altı kırmızı, Figma `248:20037/59/81`), 5 dk altı "kritik" öncelik; geri sayım tek atımlık zamanlayıcıyla |
-| C-05 | O | 3 | planlandı |  |
+| C-05 | O | 3 | yapıldı | ADR 0029; ayar açıkken etkinliğe 10 ve 1 dk kala notch kısa genişler (Pulse, hap); alarm anları 60/10/5/1 dk; Ayarlar › Takvim › "Notch'u kendiliğinden aç" |
 | T-01 | Z | 5 | planlandı |  |
 | T-02 | Z | 5 | planlandı |  |
 | T-03 | Z | 5 | planlandı |  |

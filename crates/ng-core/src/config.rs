@@ -279,33 +279,93 @@ impl<'de> Deserialize<'de> for Pomodoro {
     }
 }
 
-/// Takvim ayarları (C-01, ADR 0029): ICS yayın adresleri. Adresler gizlidir (çoğu zaman
-/// gizli bir anahtar içerir): log'a yazılmaz. Bozuk giriş atılır, en çok [`Calendar::MAX_SOURCES`].
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+/// Takvim ayarları (C-01, C-03, C-05; ADR 0029). Adresler gizlidir (çoğu zaman gizli bir anahtar
+/// içerir): log'a yazılmaz. Bozuk giriş atılır, en çok [`Calendar::MAX_SOURCES`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Calendar {
-    pub sources: Vec<String>,
+    pub sources: Vec<CalendarSource>,
+    /// Yenileme aralığı, dakika ([`Calendar::REFRESH_CHOICES`]'tan biri).
+    pub refresh_minutes: u16,
+    /// Etkinliğe 10 ve 1 dakika kala notch kısa süre genişlesin (C-05).
+    pub auto_open: bool,
+}
+
+/// Bir ICS bağlantısı: görünen ad ve adres.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarSource {
+    pub name: String,
+    pub url: String,
+}
+
+impl CalendarSource {
+    /// Adı verilmemiş bağlantıya adresin ana makinesi ad olur.
+    pub fn named(name: &str, url: &str) -> Self {
+        let url = url.trim().to_owned();
+        let name = name.trim();
+        let name = if name.is_empty() {
+            let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+            let host = rest.split(['/', '?', ':']).next().unwrap_or_default();
+            host.strip_prefix("www.").unwrap_or(host).to_owned()
+        } else {
+            name.to_owned()
+        };
+        Self { name, url }
+    }
 }
 
 impl Calendar {
     pub const MAX_SOURCES: usize = 5;
+    pub const REFRESH_CHOICES: [u16; 4] = [15, 30, 60, 120];
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Self {
+            sources: Vec::new(),
+            refresh_minutes: 30,
+            auto_open: true,
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for Calendar {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        // Giriş ya düz adres ya da { name, url } tablosu olabilir; bozuklar atılır.
         let sources = v
             .get("sources")
             .and_then(toml::Value::as_array)
             .map(|a| {
                 a.iter()
-                    .filter_map(toml::Value::as_str)
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| !s.is_empty())
+                    .filter_map(|e| match e {
+                        toml::Value::String(u) => Some(CalendarSource::named("", u)),
+                        toml::Value::Table(t) => {
+                            let url = t.get("url")?.as_str()?;
+                            let name = t.get("name").and_then(toml::Value::as_str).unwrap_or("");
+                            Some(CalendarSource::named(name, url))
+                        }
+                        _ => None,
+                    })
+                    .filter(|s| !s.url.is_empty())
                     .take(Self::MAX_SOURCES)
                     .collect()
             })
             .unwrap_or_default();
-        Ok(Self { sources })
+        let refresh = v
+            .get("refresh_minutes")
+            .and_then(toml::Value::as_integer)
+            .and_then(|m| u16::try_from(m).ok())
+            .filter(|m| Self::REFRESH_CHOICES.contains(m))
+            .unwrap_or(def.refresh_minutes);
+        Ok(Self {
+            sources,
+            refresh_minutes: refresh,
+            auto_open: v
+                .get("auto_open")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.auto_open),
+        })
     }
 }
 
@@ -1019,15 +1079,24 @@ mod tests {
 
     #[test]
     fn calendar_sources_are_read_leniently() {
-        let read = |t: &str| toml::from_str::<Config>(t).unwrap().calendar.sources;
-        assert!(read("").is_empty());
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().calendar;
+        assert!(read("").sources.is_empty());
+        let c = read(
+            "[calendar]
+sources = [\" webcal://www.a.org/x.ics \", 5, \"\", { name = \"Ders\", url = \"https://b/y\" }, { name = \"x\" }]
+",
+        );
+        let v: Vec<_> = c
+            .sources
+            .iter()
+            .map(|s| (s.name.as_str(), s.url.as_str()))
+            .collect();
         assert_eq!(
-            read(
-                "[calendar]
-sources = [\" webcal://a/x.ics \", 5, \"\", \"https://b/y\"]
-"
-            ),
-            ["webcal://a/x.ics", "https://b/y"]
+            v,
+            [
+                ("a.org", "webcal://www.a.org/x.ics"),
+                ("Ders", "https://b/y")
+            ]
         );
         assert!(
             read(
@@ -1035,6 +1104,7 @@ sources = [\" webcal://a/x.ics \", 5, \"\", \"https://b/y\"]
 sources = \"yanlış\"
 "
             )
+            .sources
             .is_empty()
         );
         let many = (0..9)
@@ -1047,8 +1117,38 @@ sources = \"yanlış\"
 sources = [{many}]
 "
             ))
+            .sources
             .len(),
             Calendar::MAX_SOURCES
+        );
+        let d = read("");
+        assert_eq!((d.refresh_minutes, d.auto_open), (30, true));
+        assert_eq!(
+            read(
+                "[calendar]
+refresh_minutes = 60
+auto_open = false
+"
+            )
+            .refresh_minutes,
+            60
+        );
+        assert_eq!(
+            read(
+                "[calendar]
+refresh_minutes = 7
+"
+            )
+            .refresh_minutes,
+            30
+        );
+        assert!(
+            !read(
+                "[calendar]
+auto_open = false
+"
+            )
+            .auto_open
         );
     }
 
