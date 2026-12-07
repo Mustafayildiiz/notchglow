@@ -17,14 +17,15 @@ use ng_platform::geom::{RectPx, RegionShape};
 use ng_platform::monitor;
 use ng_platform::window::{MenuKey, PopupWindow, WindowMsg};
 use ng_render::backdrop::Backdrop;
-use ng_render::{Align, Image, Radii, RectDip, ShapeDip, Surface};
+use ng_render::{Align, Image, Radii, RectDip, ShapeDip, ShapeMotion, Surface};
 
 use super::volume_rt::Owner;
 use super::{MEDIA, Notch};
 use crate::float::{self, Controls, FHit, FloatCtx, FloatLayout};
+use crate::layout;
 use crate::paint;
 use crate::scroll::{self, BROWSE_BACK, LineLayer, Scroll};
-use crate::state::{Input, Phase};
+use crate::state::{Input, Phase, SpringKind};
 use crate::view::Src;
 
 /// Pencerenin gelen kutusundaki kimliği (görünüm kimlikleriyle çakışmaz).
@@ -51,6 +52,12 @@ pub(super) struct FloatView {
     scroll: Scroll,
     lines: LineLayer,
     controls: Controls,
+    /// Açılıp kapanma yayı (yalnızca sürerken).
+    motion: Option<ShapeMotion>,
+    /// Kontroller kapanıyor: yay bitince pencere küçülür.
+    closing: bool,
+    /// Açarken ekrana sığmak için pencerenin yukarı kaydığı piksel.
+    shift: i32,
 }
 
 impl FloatView {
@@ -59,6 +66,8 @@ impl FloatView {
         let mut r = self.window.rect();
         if self.controls == Controls::Open {
             r.bottom -= drawer_px(self.scale.get());
+            r.top += self.shift;
+            r.bottom += self.shift;
         }
         r
     }
@@ -76,6 +85,14 @@ impl FloatView {
         let s = self.scale.get();
         FloatLayout::new(self.size_px.0 as f32 / s, self.size_px.1 as f32 / s).with(self.controls)
     }
+}
+
+/// Kontrollerin yayı: açılış yayının aşımsız (kritik sönümlü) hâli; pencere kenarında
+/// taşma olmaz.
+fn drawer_spring(look: ng_theme::Look) -> ng_anim::SpringParams {
+    let mut p = layout::spring(look, SpringKind::Open);
+    p.damping = 2.0 * (p.stiffness * p.mass).sqrt();
+    p
 }
 
 fn drawer_px(scale: f32) -> i32 {
@@ -273,6 +290,9 @@ impl Notch {
             scroll: Scroll::default(),
             lines: LineLayer::default(),
             controls,
+            motion: None,
+            closing: false,
+            shift: 0,
         });
         self.redraw_float();
         if let Some(f) = &self.float {
@@ -303,6 +323,7 @@ impl Notch {
         drop(f);
         self.timers.stop(super::FLOAT_TIMER);
         self.timers.stop(super::FLOAT_BROWSE_TIMER);
+        self.timers.stop(super::FLOAT_DRAWER_TIMER);
         self.commit();
         self.sync_want();
     }
@@ -334,32 +355,138 @@ impl Notch {
         self.sync_want();
     }
 
-    /// Kontrolleri açar ya da kapatır: pencere alta doğru uzar (ekrandan taşacaksa yukarı
-    /// kayar) ya da eski boyuna döner.
+    /// Küçültme ayarı açılıp kapanınca: animasyonsuz yeni duruma geçer.
     fn set_float_controls(&mut self, to: Controls) {
+        self.finish_drawer();
         let Some(f) = self.float.as_ref() else { return };
         if f.controls == to {
             return;
         }
         self.close_volume();
         let Some(f) = self.float.as_mut() else { return };
-        let scale = f.scale.get();
         let mut rect = f.base_rect();
         f.controls = to;
-        f.hover = FHit::None;
-        f.window.set_min_size(min_px(scale, to));
+        f.shift = 0;
+        f.window.set_min_size(min_px(f.scale.get(), to));
         if to == Controls::Open {
+            rect.bottom += drawer_px(f.scale.get());
+        }
+        self.resize_float(rect);
+    }
+
+    /// Alt çubuk: pencere alta doğru uzar (ekrandan taşacaksa yukarı kayar) ya da eski
+    /// boyuna döner. Hareket compositor'da yaydır; yarıda tıklanırsa oradan geri döner.
+    fn toggle_drawer(&mut self) {
+        self.close_volume();
+        let params = drawer_spring(self.look);
+        let now = Instant::now();
+        let Some(f) = self.float.as_ref() else { return };
+        let open = f.controls == Controls::Closed || f.closing;
+        let scale = f.scale.get();
+        let base = f.base_rect();
+        let size = (base.width() as u32, base.height() as u32);
+        let closed = clip(size, scale);
+        if f.controls == Controls::Closed {
+            // Pencere hemen büyür; görünen kısım eski boyda kalıp yayla açılır.
+            let mut rect = base;
             rect.bottom += drawer_px(scale);
-            if let Some(m) = monitor_at(f.window.rect()) {
-                let over = (rect.bottom - m.work.bottom).max(0);
-                rect.top -= over;
-                rect.bottom -= over;
+            let over = monitor_at(base).map_or(0, |m| (rect.bottom - m.work.bottom).max(0));
+            rect.top -= over;
+            rect.bottom -= over;
+            if let Some(f) = self.float.as_mut() {
+                f.controls = Controls::Open;
+                f.shift = over;
+                f.motion = Some(ShapeMotion::new(params, closed, now));
+                f.window.set_min_size(min_px(scale, Controls::Open));
+            }
+            self.resize_float(rect);
+        }
+        let Some(f) = self.float.as_mut() else { return };
+        f.closing = !open;
+        f.hover = FHit::None;
+        let full = clip(f.size_px, scale);
+        let target = if open { full } else { closed };
+        let motion = f
+            .motion
+            .get_or_insert_with(|| ShapeMotion::new(params, full, now));
+        let shown = motion.current(now).rect.h;
+        motion.retarget_with(params, target, now);
+        let settle = motion.settle_after();
+        // Yukarı kaymış pencerede içerik eski yerinden yeni yerine aynı yayla kayar.
+        let shift = f.shift as f32 / scale;
+        let from = shift * (1.0 - ((shown - closed.rect.h) / float::DRAWER_H).clamp(0.0, 1.0));
+        let to = if open { 0.0 } else { shift };
+        let mut r = Ok(());
+        if let Some(sf) = f.surface.as_ref() {
+            r = sf.animate_clip(motion);
+            if f.shift != 0 {
+                r = r.and_then(|()| sf.slide(from, to, params).map(|_| ()));
             }
         }
-        if f.window.set_bounds(rect).is_err() {
+        if let Some(b) = &f.backdrop {
+            r = r.and_then(|()| b.animate(motion));
+            if f.shift != 0 {
+                r = r.and_then(|()| b.slide(from, to, params));
+            }
+        }
+        self.report(r);
+        self.commit();
+        self.timers.start(
+            super::FLOAT_DRAWER_TIMER,
+            settle + Duration::from_millis(16),
+        );
+    }
+
+    /// Yay bitti (ya da yarıda kesildi): kapanıştaysa pencere küçülür.
+    pub(super) fn finish_drawer(&mut self) {
+        self.timers.stop(super::FLOAT_DRAWER_TIMER);
+        let Some(f) = self.float.as_mut() else { return };
+        if f.motion.take().is_none() {
+            return;
+        }
+        let mut rect = f.window.rect();
+        if f.closing {
+            rect = f.base_rect();
+            f.closing = false;
+            f.controls = Controls::Closed;
+            f.shift = 0;
+            f.window
+                .set_min_size(min_px(f.scale.get(), Controls::Closed));
+        }
+        self.resize_float(rect);
+    }
+
+    /// Yüzeyi, kırpmayı, camı ve pencereyi yeni dikdörtgene getirip aynı anda çizer.
+    fn resize_float(&mut self, rect: RectPx) {
+        let Some(f) = self.float.as_mut() else { return };
+        let scale = f.scale.get();
+        let size = (rect.width() as u32, rect.height() as u32);
+        f.size_px = size;
+        f.lines = LineLayer::default();
+        // Açılışta yeni alan yay başlayana kadar kapalı kalır.
+        let shown = f
+            .motion
+            .as_ref()
+            .map_or_else(|| clip(size, scale), |m| m.current(Instant::now()));
+        let mut r = Ok(());
+        if let Some(sf) = f.surface.as_mut() {
+            r = sf
+                .resize(size, f.dpi)
+                .and_then(|()| sf.set_offset_y(0.0))
+                .and_then(|()| sf.set_clip(shown));
+        }
+        if let Some(b) = &f.backdrop {
+            r = r
+                .and_then(|()| b.set_offset_y(0.0))
+                .and_then(|()| b.set_shape(shown));
+        }
+        f.window.set_region(region(size, scale));
+        self.report(r);
+        self.redraw_float();
+        let moved = self.float.as_ref().map(|f| f.window.set_bounds(rect));
+        if moved.is_some_and(|r| r.is_err()) {
             logging::warn("notch", "float_resize_failed");
         }
-        self.redraw_float();
     }
 
     /// Söz ayarları değişti: küçültme açılır ya da kapanır, hiza yeniden çizilir.
@@ -559,7 +686,14 @@ impl Notch {
                 }
             }
             // Çubuk pencereyle birlikte sürüklenmez; taşıma başlayınca kapanır.
-            WindowMsg::MoveSizeStart => self.close_volume(),
+            WindowMsg::MoveSizeStart => {
+                self.close_volume();
+                self.finish_drawer();
+                // Elle taşınan pencere artık eski yerine dönmez.
+                if let Some(f) = self.float.as_mut() {
+                    f.shift = 0;
+                }
+            }
             WindowMsg::MoveSizeEnd => {
                 let r = f.base_rect();
                 self.app_state.lyrics_window = Some([r.left, r.top, r.right, r.bottom]);
@@ -595,17 +729,7 @@ impl Notch {
             FHit::None => {}
             FHit::Volume => self.volume_toggle(Owner::Float),
             FHit::Close => self.close_float(),
-            FHit::Drawer => {
-                let open = self
-                    .float
-                    .as_ref()
-                    .is_some_and(|f| f.controls == Controls::Closed);
-                self.set_float_controls(if open {
-                    Controls::Open
-                } else {
-                    Controls::Closed
-                });
-            }
+            FHit::Drawer => self.toggle_drawer(),
             FHit::Back => self.back_to_notch(),
             FHit::Retry => self.lyrics_command(LyricsCommand::Retry),
             FHit::Sync => {

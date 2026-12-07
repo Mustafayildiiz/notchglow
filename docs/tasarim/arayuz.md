@@ -249,7 +249,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 ### Süzülen pencere: küçültülmüş kontroller ve söz hizası (M-07; Figma `346:75602`, kullanıcı taslağı ve seçimi 2026-12-08)
 
 - Varsayılan: ilerleme, medya düğmeleri ve ses çubuğu gizli; altta ortada çubuk (98 geniş). Söz alanı boşalan yeri kullanır.
-- Çubuğa tıklayınca pencere 93 DIP alta uzar (ekran altına taşacaksa yukarı kayar), kontroller çubuğun üstünde açılır; yine tıklayınca kapanır. Saklanan boyut kapalı boyuttur.
+- Çubuğa tıklayınca pencere 93 DIP alta uzar (ekran altına taşacaksa yukarı kayar), kontroller çubuğun üstünde açılır; yine tıklayınca kapanır. Açılıp kapanma aşımsız yayla, compositor'da oynar. Saklanan boyut kapalı boyuttur.
 - Ayarlar › Medya: "Medya butonlarını küçült" (kapalıyken eski görünüm) ve "Süzülen pencerede söz hizası" (Sola, Ortala, Sağa).
 
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)

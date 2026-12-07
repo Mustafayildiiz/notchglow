@@ -85,6 +85,8 @@ const FLOAT_TIMER: u32 = APP_TIMER_BASE + 4;
 /// Tekerlekle gezdikten sonra etkin satıra dönüş (notch ve süzülen pencere).
 const BROWSE_TIMER: u32 = APP_TIMER_BASE + 5;
 const FLOAT_BROWSE_TIMER: u32 = APP_TIMER_BASE + 6;
+/// Süzülen pencerede kontrollerin açılıp kapanma yayının sonu.
+const FLOAT_DRAWER_TIMER: u32 = APP_TIMER_BASE + 20;
 /// Ses çubuğu: tutamaçta bekleme, fare çekilince kapanma, kapanışın sonu.
 const VOLUME_DWELL_TIMER: u32 = APP_TIMER_BASE + 7;
 const VOLUME_CLOSE_TIMER: u32 = APP_TIMER_BASE + 8;
@@ -1738,6 +1740,7 @@ impl Notch {
                 }
                 return true;
             }
+            FLOAT_DRAWER_TIMER => self.finish_drawer(),
             FLOAT_BROWSE_TIMER => {
                 self.timers.stop(FLOAT_BROWSE_TIMER);
                 if let Some(f) = self.float.as_mut() {
