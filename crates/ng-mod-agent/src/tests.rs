@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+use std::time::{Duration, Instant};
+
+use crate::claude::from_hook;
+use crate::protocol::{MAX_LINE, MAX_TITLE};
+use crate::sessions::{MAX_SESSIONS, lifetime};
+use crate::{AgentState, Message, Reject, Tracker, parse_line};
+
+fn msg(session: &str, state: AgentState, ts: u64) -> Message {
+    Message {
+        v: 1,
+        source: "x".into(),
+        session: session.into(),
+        state,
+        title: String::new(),
+        detail: String::new(),
+        ts,
+    }
+}
+
+#[test]
+fn parses_the_protocol_and_ignores_unknown_fields() {
+    let m = parse_line(
+        r#"{"v":2,"source":"claude-code","session":"a","state":"waiting","title":"  iki\n\u202e  satır ","new":1}"#,
+    )
+    .expect("geçerli");
+    assert_eq!(m.state, AgentState::Waiting);
+    assert_eq!(m.title, "iki satır");
+    assert_eq!((m.detail.as_str(), m.ts), ("", 0));
+}
+
+#[test]
+fn rejects_bad_input() {
+    assert_eq!(parse_line("{"), Err(Reject::Malformed));
+    assert_eq!(
+        parse_line(r#"{"v":1,"source":"a","session":"b","state":"sleeping"}"#),
+        Err(Reject::Malformed)
+    );
+    assert_eq!(
+        parse_line(r#"{"v":0,"source":"a","session":"b","state":"done"}"#),
+        Err(Reject::Version)
+    );
+    assert_eq!(
+        parse_line(r#"{"v":1,"source":"","session":"b","state":"done"}"#),
+        Err(Reject::Identity)
+    );
+    assert_eq!(parse_line(&"a".repeat(MAX_LINE + 1)), Err(Reject::TooLong));
+    let long = format!(
+        r#"{{"v":1,"source":"a","session":"b","state":"done","title":"{}"}}"#,
+        "ş".repeat(500)
+    );
+    assert_eq!(parse_line(&long).unwrap().title.chars().count(), MAX_TITLE);
+}
+
+#[test]
+fn tracks_sessions_and_ignores_late_messages() {
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    assert!(t.apply(msg("a", AgentState::Running, 10), now));
+    assert!(t.apply(msg("b", AgentState::Done, 10), now));
+    assert_eq!(t.headline(), Some(AgentState::Running));
+    assert!(t.apply(msg("b", AgentState::Waiting, 20), now));
+    assert_eq!(t.headline(), Some(AgentState::Waiting));
+    assert!(
+        !t.apply(msg("b", AgentState::Running, 15), now),
+        "eski mesaj"
+    );
+    assert!(
+        !t.apply(msg("a", AgentState::Running, 30), now),
+        "değişiklik yok"
+    );
+    assert_eq!(t.ordered().len(), 2);
+}
+
+#[test]
+fn finished_sessions_expire_first() {
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    t.apply(msg("a", AgentState::Running, 0), now);
+    t.apply(msg("b", AgentState::Done, 0), now);
+    assert_eq!(t.next_expiry(), Some(now + lifetime(AgentState::Done)));
+    assert!(!t.expire(now + Duration::from_secs(59)));
+    assert!(t.expire(now + lifetime(AgentState::Done)));
+    assert_eq!(t.headline(), Some(AgentState::Running));
+    assert!(t.expire(now + lifetime(AgentState::Running)));
+    assert_eq!((t.headline(), t.next_expiry()), (None, None));
+}
+
+#[test]
+fn full_list_drops_the_least_important() {
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    t.apply(msg("bitti", AgentState::Done, 0), now);
+    for i in 1..MAX_SESSIONS {
+        t.apply(msg(&i.to_string(), AgentState::Running, 0), now);
+    }
+    t.apply(msg("yeni", AgentState::Waiting, 0), now);
+    let ids: Vec<_> = t.ordered().iter().map(|s| s.session.clone()).collect();
+    assert_eq!(ids.len(), MAX_SESSIONS);
+    assert!(!ids.contains(&"bitti".to_owned()));
+}
+
+#[test]
+fn claude_hooks_map_without_private_content() {
+    let run = from_hook(
+        r#"{"hook_event_name":"PreToolUse","session_id":"s","cwd":"C:\\Projeler\\NotchGlow\\","tool_input":{"command":"gizli"}}"#,
+        5,
+    )
+    .expect("çalışıyor");
+    assert_eq!(
+        (run.state, run.title.as_str()),
+        (AgentState::Running, "NotchGlow")
+    );
+    assert!(run.detail.is_empty());
+    // Üretilen satır protokolün kendisinden geçer.
+    let line = serde_json::to_string(&run).unwrap();
+    assert_eq!(parse_line(&line), Ok(run));
+    let hook = |e: &str, extra: &str| {
+        from_hook(
+            &format!(r#"{{"hook_event_name":"{e}","session_id":"s"{extra}}}"#),
+            0,
+        )
+        .map(|m| m.state)
+    };
+    assert_eq!(
+        hook("UserPromptSubmit", r#","prompt":"gizli""#),
+        Some(AgentState::Running)
+    );
+    assert_eq!(hook("Stop", ""), Some(AgentState::Done));
+    assert_eq!(
+        hook(
+            "Notification",
+            r#","notification_type":"permission_prompt""#
+        ),
+        Some(AgentState::Waiting)
+    );
+    assert_eq!(
+        hook("Notification", r#","notification_type":"idle_prompt""#),
+        None
+    );
+    assert_eq!(hook("SessionStart", ""), None);
+}
