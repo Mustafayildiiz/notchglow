@@ -3,13 +3,16 @@
 //!
 //! Kanal iş parçacığı geçerli mesajları sınırlı bir kuyruğa koyar ve `Event::Alarm` yollar;
 //! takip UI iş parçacığındadır. Süre dolumu için tek bir duvar saati alarmı kurulur (NF-04).
-//! Notch gösterimi sonraki dilimde; şimdilik yalnızca öne çıkan durum günlüğe yazılır.
+//! Oturumlar `Event::Present` ile notch'a sunulur; sunum kalmadığında geri çekilir.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use ng_core::{Ctx, Event, Module, ModuleError, ModuleId, logging};
+use ng_core::{
+    AgentDetail, AgentLight, AgentRow, Ctx, Detail, Event, Module, ModuleError, ModuleId,
+    PriorityClass, ViewState, logging,
+};
 use ng_platform::alarm::Alarm;
 use ng_platform::pipe::{PipeServer, user_sid};
 
@@ -20,6 +23,49 @@ pub const ID: ModuleId = "agent";
 
 /// İşlenmeyi bekleyen en çok mesaj; dolarsa en eskisi düşer.
 const QUEUE: usize = 64;
+/// Biten oturumun ışığı bu kadar yanar (A-05, Figma "Bileşen/Agent Işığı").
+pub const DONE_LIT: Duration = Duration::from_secs(3);
+
+/// Kaynağın okunur adı; bilinmeyen kaynak kendi adıyla gösterilir.
+fn source_name(source: &str) -> String {
+    match source {
+        "claude-code" => "Claude Code".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn light(s: AgentState) -> AgentLight {
+    match s {
+        AgentState::Running => AgentLight::Running,
+        AgentState::Waiting => AgentLight::Waiting,
+        AgentState::Done => AgentLight::Done,
+        AgentState::Error => AgentLight::Error,
+    }
+}
+
+/// Oturumlardan panel verisi; `now` anında ışığın yanıp yanmadığı da hesaplanır.
+pub fn detail(tracker: &Tracker, now: Instant) -> AgentDetail {
+    let wall = SystemTime::now();
+    let rows: Vec<AgentRow> = tracker
+        .ordered()
+        .into_iter()
+        .map(|s| AgentRow {
+            name: if s.title.is_empty() {
+                source_name(&s.source)
+            } else {
+                format!("{} \u{b7} {}", source_name(&s.source), s.title)
+            },
+            detail: s.detail.clone(),
+            light: light(s.state),
+            since: wall - now.saturating_duration_since(s.seen),
+        })
+        .collect();
+    let lit = tracker
+        .ordered()
+        .iter()
+        .any(|s| s.state != AgentState::Done || now.saturating_duration_since(s.seen) < DONE_LIT);
+    AgentDetail { rows, lit }
+}
 
 /// Geçerli kullanıcının kanal adı; hook istemcisi de bunu kullanır. `dev` derlemesinin
 /// deneme örneği ayrı ad alır.
@@ -56,6 +102,8 @@ pub struct AgentModule {
     server: Option<PipeServer>,
     alarm: Option<Alarm>,
     headline: Option<AgentState>,
+    /// Notch'ta bir sunum var.
+    shown: bool,
 }
 
 impl AgentModule {
@@ -67,10 +115,11 @@ impl AgentModule {
             server: None,
             alarm: None,
             headline: None,
+            shown: false,
         }
     }
 
-    fn update(&mut self) {
+    fn update(&mut self, ctx: &mut Ctx<'_>) {
         let now = Instant::now();
         let fresh: Vec<Message> = self
             .queue
@@ -82,19 +131,64 @@ impl AgentModule {
         }
         self.tracker.expire(now);
         let headline = self.tracker.headline();
+        let pulse = headline == Some(AgentState::Waiting) && self.headline != headline;
         if headline != self.headline {
             self.headline = headline;
             logging::info(ID, state_kind(headline));
         }
-        if let Some(a) = &self.alarm {
-            match self.tracker.next_expiry() {
-                Some(at) => {
-                    if !a.set(SystemTime::now() + at.saturating_duration_since(now)) {
-                        logging::warn(ID, "alarm_set_failed");
-                    }
-                }
-                None => a.clear(),
+        self.present(ctx, now, pulse);
+        self.rearm(now);
+    }
+
+    fn present(&mut self, ctx: &mut Ctx<'_>, now: Instant, pulse: bool) {
+        let d = detail(&self.tracker, now);
+        if d.rows.is_empty() {
+            if std::mem::take(&mut self.shown) {
+                let _ = ctx.events.send(Event::Withdraw { module: ID });
             }
+            return;
+        }
+        let class = match d.light() {
+            Some(AgentLight::Waiting | AgentLight::Error) => PriorityClass::AgentApproval,
+            _ => PriorityClass::Info,
+        };
+        let view = ViewState {
+            icon: ID,
+            live: d.lit && d.light() == Some(AgentLight::Running),
+            detail: Some(Box::new(Detail::Agent(d))),
+            ..ViewState::default()
+        };
+        self.shown = true;
+        let _ = ctx.events.send(Event::Present {
+            module: ID,
+            class,
+            view: Box::new(view.clone()),
+        });
+        if pulse {
+            let _ = ctx.events.send(Event::Pulse {
+                module: ID,
+                view: Box::new(view),
+            });
+        }
+    }
+
+    /// Tek alarm: ilk süre dolumu ya da biten bir oturumun ışığının sönmesi.
+    fn rearm(&self, now: Instant) {
+        let Some(a) = &self.alarm else { return };
+        let off = self
+            .tracker
+            .ordered()
+            .into_iter()
+            .filter(|s| s.state == AgentState::Done)
+            .map(|s| s.seen + DONE_LIT)
+            .filter(|t| *t > now);
+        match self.tracker.next_expiry().into_iter().chain(off).min() {
+            Some(at) => {
+                if !a.set(SystemTime::now() + at.saturating_duration_since(now)) {
+                    logging::warn(ID, "alarm_set_failed");
+                }
+            }
+            None => a.clear(),
         }
     }
 }
@@ -136,9 +230,9 @@ impl Module for AgentModule {
         Ok(())
     }
 
-    fn on_event(&mut self, ev: &Event, _ctx: &mut Ctx<'_>) {
+    fn on_event(&mut self, ev: &Event, ctx: &mut Ctx<'_>) {
         if matches!(ev, Event::Alarm { module } if *module == ID) {
-            self.update();
+            self.update(ctx);
         }
     }
 

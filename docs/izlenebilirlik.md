@@ -60,8 +60,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
 | A-01 | O | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
-| A-02 | O | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
-| A-03 | Ol | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
+| A-02 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module |
+| A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
 | E-01 | Z | 3 | planlandı |  |
 | E-02 | O | 3 | planlandı |  |
@@ -77,7 +77,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-12 | O | 3 | planlandı |  |
 | B-01 | Z | 3 | yapılıyor | v2'de kapalı hapta saat (dakika başında, yalnızca görünürken); tarih/pil/boş hap seçimi kaldı |
 | B-02 | O | 3 | planlandı |  |
-| A-05 | O | 3 | planlandı |  |
+| A-05 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |
 | U-01 | O | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-03 | O | 4 | planlandı | ADR 0007 |
@@ -136,4 +136,4 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
 | NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | yapıldı | Tek taşınabilir exe, kurulum yok; ayar ve durum kullanıcı klasöründe (ADR 0007, ADR 0016). Bildirim kimlik paketi isteğe bağlı kalır |
-| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu) |
+| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu); agent ışığı yalnızca durum sürerken, kaba adımlı (ADR 0032); işlemci ölçümü yapılmadı |

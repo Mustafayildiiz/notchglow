@@ -357,3 +357,11 @@ settings-lyrics-align-center = Ortala
 settings-lyrics-align-right = Sağa
 settings-float-compact = Medya butonlarını küçült
 settings-float-compact-desc = Süzülen pencerede alt çubukla açılır
+
+agent-running = Çalışıyor
+agent-waiting = Onay bekliyor
+agent-done = Bitti
+agent-error = Hata
+agent-sessions = { $n } oturum
+agent-connected = Pipe bağlı
+agent-min = { $n } dk

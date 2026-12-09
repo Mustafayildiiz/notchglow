@@ -74,6 +74,7 @@ const LYRIC_SLACK: Duration = Duration::from_millis(15);
 /// Şarkıyı sunan ve sözleri veren modüller (ADR 0008 eki 2).
 const MEDIA: ModuleId = "media";
 const LYRICS: ModuleId = "lyrics";
+use crate::agent::{self, ID as AGENT};
 use crate::calendar::{self, ID as CALENDAR};
 use crate::pomodoro::{self, ID as POMODORO};
 
@@ -481,7 +482,20 @@ impl Notch {
         if !self.cfg.mascot {
             return None;
         }
-        let mood = self.dev_mood.unwrap_or(if self.focus.on() {
+        // Agent ışığı yanarken Işıl onun duruşunu alır (Figma "Maskot — agent çalışırken").
+        let working = self
+            .selector
+            .get(AGENT)
+            .and_then(|p| p.view.agent())
+            .filter(|d| d.lit)
+            .and_then(|d| d.light())
+            .and_then(|l| match l {
+                ng_core::AgentLight::Running => Some(Mood::Working),
+                ng_core::AgentLight::Waiting => Some(Mood::Asking),
+                ng_core::AgentLight::Error => Some(Mood::Failed),
+                ng_core::AgentLight::Done => None,
+            });
+        let mood = self.dev_mood.or(working).unwrap_or(if self.focus.on() {
             Mood::Focus
         } else {
             Mood::Idle
@@ -685,11 +699,13 @@ impl Notch {
             self.layout_of(c.as_ref()),
             c.as_ref().and_then(|v| v.pomodoro()),
             c.as_ref().and_then(|v| v.calendar()),
+            c.as_ref().and_then(|v| v.agent()),
         ) {
-            (Some(l), _, _) => l.height(),
-            (None, Some(d), _) => pomodoro::open_height(d),
-            (None, None, Some(d)) => calendar::open_height(d),
-            (None, None, None) => panel::open_height(media, rows),
+            (Some(l), _, _, _) => l.height(),
+            (None, Some(d), _, _) => pomodoro::open_height(d),
+            (None, None, Some(d), _) => calendar::open_height(d),
+            (None, None, None, Some(d)) => agent::open_height(d),
+            (None, None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
         self.views[i].layout.set_open_height(h);
@@ -927,6 +943,7 @@ impl Notch {
         let phase = v.machine.phase();
         let pomodoro = c.as_ref().is_some_and(|c| c.pomodoro().is_some());
         let calendar = c.as_ref().and_then(|c| c.calendar());
+        let agent = c.as_ref().and_then(|c| c.agent());
         let pill = matches!(phase, Phase::Closed | Phase::Hover);
         let settled = v.shown && !v.animating;
         let progress = c.as_ref().and_then(|c| c.progress);
@@ -940,6 +957,31 @@ impl Notch {
                         .as_ref()
                         .and_then(|e| calendar::tick_wait(e, std::time::SystemTime::now()))
                 })
+                .flatten()
+        } else if let Some(d) = agent {
+            // Işığın nabzı yalnızca durum sürerken ve görünürken, kaba adımlarla (NF-13);
+            // açık panelde sönük satırların yaşı dakikada bir.
+            let shown = phase == Phase::Open || pill && !v.hiding;
+            let lights: Vec<ng_core::AgentLight> = if phase == Phase::Open {
+                d.rows.iter().map(|r| r.light).collect()
+            } else if d.lit {
+                d.light().into_iter().collect()
+            } else {
+                Vec::new()
+            };
+            let pulse = (!self.look.custom.reduce_motion)
+                .then(|| {
+                    lights
+                        .into_iter()
+                        .filter_map(|l| agent::step_wait(l, agent::pulse_time()))
+                        .min()
+                })
+                .flatten();
+            let age = (phase == Phase::Open)
+                .then(|| agent::age_wait(d, std::time::SystemTime::now()))
+                .flatten();
+            shown
+                .then(|| [pulse, age].into_iter().flatten().min())
                 .flatten()
         } else if pomodoro {
             // Kalan süre: gösterilen saniye değişeceği ana tek atımlık (NF-04).
@@ -1234,8 +1276,10 @@ impl Notch {
         if let Some(d) = c.as_ref().and_then(|c| c.pomodoro()) {
             return Some(self.pomodoro_hit(d, dx, dy));
         }
-        if c.as_ref().and_then(|c| c.calendar()).is_some() {
-            // Takvim panelinde yalnızca sekmeler tıklanır.
+        if c.as_ref()
+            .is_some_and(|c| c.calendar().is_some() || c.agent().is_some())
+        {
+            // Takvim ve agent panelinde yalnızca sekmeler tıklanır.
             let h = panel::hit_test(dx, dy, false, None);
             return Some(if matches!(h, Hit::Tab(_)) {
                 h
@@ -1289,6 +1333,9 @@ impl Notch {
         if self.selector.get(CALENDAR).is_some() {
             pages.push(panel::TAB_CALENDAR);
         }
+        if self.selector.get(AGENT).is_some() {
+            pages.push(panel::TAB_AGENT);
+        }
         pages
     }
 
@@ -1299,12 +1346,14 @@ impl Notch {
             panel::TAB_MEDIA => MEDIA,
             panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
             panel::TAB_CALENDAR if self.selector.get(CALENDAR).is_some() => CALENDAR,
+            panel::TAB_AGENT if self.selector.get(AGENT).is_some() => AGENT,
             _ => return,
         };
         let content = self.content_for(i);
         let shown = match panel::tab_of(content.as_ref()) {
             panel::TAB_POMODORO => POMODORO,
             panel::TAB_CALENDAR => CALENDAR,
+            panel::TAB_AGENT => AGENT,
             _ => MEDIA,
         };
         if target == shown {

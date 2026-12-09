@@ -357,3 +357,11 @@ settings-lyrics-align-center = Center
 settings-lyrics-align-right = Right
 settings-float-compact = Minimize media buttons
 settings-float-compact-desc = In the floating window, opened with the bottom bar
+
+agent-running = Running
+agent-waiting = Needs approval
+agent-done = Done
+agent-error = Error
+agent-sessions = { $n } sessions
+agent-connected = Pipe connected
+agent-min = { $n } min
