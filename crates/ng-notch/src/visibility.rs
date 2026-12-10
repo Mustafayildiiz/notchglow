@@ -24,6 +24,8 @@ pub struct Env {
     pub engaged: bool,
     /// Kullanıcı tepsi simgesinden gizledi (T-24): her modda gizli, şerit de yok.
     pub dismissed: bool,
+    /// Notch'tan yanıt bekleyen soru var (ADR 0034, 0035).
+    pub asked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,10 @@ pub enum Show {
 pub fn decide(mode: Visibility, env: Env) -> Show {
     if env.fullscreen || env.dismissed {
         return Show::Hidden { strip: false };
+    }
+    // Soru görünmezse agent boşuna bekler: örtülme ve göz atma modu onu gizlemez.
+    if env.asked {
+        return Show::Shown;
     }
     let peek = || {
         if env.peeking || env.engaged {
@@ -83,12 +89,20 @@ mod tests {
                 peeking,
                 engaged,
                 dismissed: false,
+                asked: false,
             };
             assert_eq!(decide(Visibility::Fixed, env), fixed, "{env:?}");
             assert_eq!(decide(Visibility::Peek, env), peek, "{env:?}");
             assert_eq!(decide(Visibility::Smart, env), smart, "{env:?}");
+            // Bekleyen soru: tam ekran dışında her modda görünür.
+            let ask = Env { asked: true, ..env };
+            for m in [Visibility::Fixed, Visibility::Peek, Visibility::Smart] {
+                let want = if fullscreen { none } else { s };
+                assert_eq!(decide(m, ask), want, "{ask:?}");
+            }
             let env = Env {
                 dismissed: true,
+                asked: true,
                 ..env
             };
             for m in [Visibility::Fixed, Visibility::Peek, Visibility::Smart] {

@@ -6,21 +6,24 @@
 //! Oturumlar `Event::Present` ile notch'a sunulur; sunum kalmadığında geri çekilir.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use ng_core::{
-    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, Command, Ctx, Detail, Event, Module,
-    ModuleError, ModuleId, PriorityClass, ViewState, logging,
+    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentOption, AgentQuestion, AgentRow,
+    AgentStep, Command, Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass,
+    ViewState, logging,
 };
 use ng_platform::alarm::Alarm;
 use ng_platform::pipe::{AskServer, PipeServer, Responder, user_sid};
 
-use crate::client::ANSWER_WAIT;
+use crate::client::{ANSWER_WAIT, QUESTION_WAIT};
 use crate::permission::{Answer, Ask, Decision};
 use crate::protocol::{AgentState, MAX_LINE, Message, Reject, parse_line};
-use crate::sessions::Tracker;
+use crate::question::Question;
+use crate::sessions::{Session, Tracker};
 
 pub const ID: ModuleId = "agent";
 
@@ -33,6 +36,8 @@ pub const DONE_LIT: Duration = Duration::from_secs(3);
 fn source_name(source: &str) -> String {
     match source {
         "claude-code" => "Claude Code".to_owned(),
+        "codex" => "Codex".to_owned(),
+        "antigravity" => "Antigravity".to_owned(),
         other => other.to_owned(),
     }
 }
@@ -46,22 +51,51 @@ fn light(s: AgentState) -> AgentLight {
     }
 }
 
+/// Oturumun süreç boyunca sabit kimliği.
+fn key(source: &str, session: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    (source, session).hash(&mut h);
+    h.finish()
+}
+
+/// Proje adı ve agent adı; proje bilinmiyorsa yalnız agent adı.
+fn names(source: &str, title: &str) -> (String, String) {
+    if title.is_empty() {
+        (source_name(source), String::new())
+    } else {
+        (title.to_owned(), source_name(source))
+    }
+}
+
+fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
+    let at = |t: Instant| wall - now.saturating_duration_since(t);
+    let mut steps = s.steps.iter().map(|(a, t)| AgentStep {
+        verb: a.verb,
+        target: a.target.clone(),
+        at: at(*t),
+    });
+    let current = s.busy.then(|| steps.next()).flatten();
+    let (project, agent) = names(&s.source, &s.title);
+    AgentRow {
+        key: key(&s.source, &s.session),
+        project,
+        agent,
+        detail: s.detail.clone(),
+        light: light(s.state),
+        since: at(s.entered),
+        now: current,
+        past: steps.collect(),
+        can_go: !s.pids.is_empty(),
+    }
+}
+
 /// Oturumlardan panel verisi; `now` anında ışığın yanıp yanmadığı da hesaplanır.
 pub fn detail(tracker: &Tracker, now: Instant) -> AgentDetail {
     let wall = SystemTime::now();
     let rows: Vec<AgentRow> = tracker
         .ordered()
         .into_iter()
-        .map(|s| AgentRow {
-            name: if s.title.is_empty() {
-                source_name(&s.source)
-            } else {
-                format!("{} \u{b7} {}", source_name(&s.source), s.title)
-            },
-            detail: s.detail.clone(),
-            light: light(s.state),
-            since: wall - now.saturating_duration_since(s.seen),
-        })
+        .map(|s| row(s, now, wall))
         .collect();
     let lit = tracker
         .ordered()
@@ -130,13 +164,62 @@ struct Pending {
     ask: Ask,
     responder: Responder,
     deadline: Instant,
+    choices: Choices,
 }
 
 impl Pending {
     fn answer(self, decision: Decision) {
-        if let Ok(line) = serde_json::to_vec(&Answer { decision }) {
+        let picks = match decision {
+            Decision::Answer => self.choices.picks,
+            _ => Vec::new(),
+        };
+        if let Ok(line) = serde_json::to_vec(&Answer { decision, picks }) {
             self.responder.reply(&line);
         }
+    }
+}
+
+/// Çoktan seçmeli sorularda şimdiye kadar seçilenler.
+#[derive(Default)]
+struct Choices {
+    picks: Vec<Vec<u8>>,
+    /// Çoklu seçimde işaretliler (bit maskesi).
+    marked: u8,
+}
+
+impl Choices {
+    /// Sıradaki soru.
+    fn step(&self) -> usize {
+        self.picks.len()
+    }
+
+    /// Notch'tan gelen seçimi işler; eski soruya ya da geçersiz seçeneğe tıklama sayılmaz.
+    /// Dönen değer: tüm sorular yanıtlandı.
+    fn apply(&mut self, questions: &[Question], c: AgentCommand) -> bool {
+        let step = self.step();
+        let Some(q) = questions.get(step) else {
+            return false;
+        };
+        match c {
+            AgentCommand::Pick {
+                step: s, option, ..
+            } if usize::from(s) == step && usize::from(option) < q.options.len() => {
+                if q.multi {
+                    self.marked ^= 1 << option;
+                } else {
+                    self.picks.push(vec![option]);
+                }
+            }
+            AgentCommand::Send { step: s, .. }
+                if usize::from(s) == step && q.multi && self.marked != 0 =>
+            {
+                let marked = std::mem::take(&mut self.marked);
+                self.picks
+                    .push((0..8).filter(|i| marked & (1 << i) != 0).collect());
+            }
+            _ => return false,
+        }
+        self.step() == questions.len()
     }
 }
 
@@ -149,6 +232,8 @@ fn status(ask: &Ask, state: AgentState, detail: String, ts: u64) -> Message {
         title: ask.title.clone(),
         detail,
         ts,
+        activity: None,
+        pids: Vec::new(),
     }
 }
 
@@ -159,9 +244,12 @@ fn echoes(ask: &Ask, m: &Message) -> bool {
     m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
 }
 
+/// Ekrandaki soru: istek kimliği ve o istekteki sırası.
+type Shown = (u64, usize);
+
 /// Gösterilen sorunun ekrana geldiği an. Yeni bir soru öne geçince sayaç baştan başlar:
 /// yanıtlanan sorunun ardından gelen, çift tıklamayla görülmeden onaylanamaz.
-fn shown_since(head: &mut Option<(u64, Instant)>, id: u64, now: Instant) -> Instant {
+fn shown_since(head: &mut Option<(Shown, Instant)>, id: Shown, now: Instant) -> Instant {
     match *head {
         Some((shown, since)) if shown == id => since,
         _ => {
@@ -172,18 +260,37 @@ fn shown_since(head: &mut Option<(u64, Instant)>, id: u64, now: Instant) -> Inst
 }
 
 fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
-    let name = if p.ask.title.is_empty() {
-        source_name(crate::claude::SOURCE)
-    } else {
-        format!(
-            "{} \u{b7} {}",
-            source_name(crate::claude::SOURCE),
-            p.ask.title
-        )
+    let (project, agent) = names(crate::claude::SOURCE, &p.ask.title);
+    let step = p.choices.step();
+    let options = |q: &Question| -> Vec<AgentOption> {
+        q.options
+            .iter()
+            .map(|o| AgentOption {
+                label: o.label.clone(),
+                description: o.description.clone(),
+            })
+            .collect()
     };
+    let question = p.ask.questions.get(step).map(|q| AgentQuestion {
+        step: step as u8,
+        total: p.ask.questions.len() as u8,
+        text: q.text.clone(),
+        options: options(q),
+        set: p
+            .ask
+            .questions
+            .iter()
+            .map(|q| (q.text.clone(), options(q)))
+            .collect(),
+        multi: q.multi,
+        selected: p.choices.marked,
+    });
     AgentAsk {
+        question,
         id: p.id,
-        name,
+        key: key(crate::claude::SOURCE, &p.ask.session),
+        project,
+        agent,
         tool: p.ask.tool.clone(),
         text: p.ask.text.clone(),
         can_allow: p.ask.allow,
@@ -201,7 +308,7 @@ pub struct AgentModule {
     askers: Option<AskServer>,
     pending: Vec<Pending>,
     /// Gösterilen soru ve ekrana geldiği an.
-    head: Option<(u64, Instant)>,
+    head: Option<(Shown, Instant)>,
     alarm: Option<Alarm>,
     headline: Option<AgentState>,
     /// Notch'ta bir sunum var.
@@ -241,20 +348,43 @@ impl AgentModule {
                         continue;
                     }
                     // Oturum sorudan sonra ilerlediyse soru başka yerde yanıtlanmıştır.
+                    // Çoktan seçmeli soru terminalde henüz sorulmadığı için yalnızca oturum
+                    // bitince düşer: aynı oturumun başka araçları çalışmaya devam edebilir.
                     if m.state != AgentState::Waiting {
-                        self.settle(|p| p.ask.session == m.session);
+                        self.settle(|p| {
+                            p.ask.session == m.session
+                                && (p.ask.questions.is_empty() || m.state != AgentState::Running)
+                        });
+                    }
+                    if m.state == AgentState::Running
+                        && self
+                            .pending
+                            .iter()
+                            .any(|p| p.ask.session == m.session && !p.ask.questions.is_empty())
+                    {
+                        continue;
                     }
                     self.tracker.apply(m, now);
                 }
                 Incoming::Ask(id, ask, responder) => {
-                    let detail = format!("{}: {}", ask.tool, ask.text);
+                    let detail = if ask.questions.is_empty() {
+                        format!("{}: {}", ask.tool, ask.text)
+                    } else {
+                        ask.text.clone()
+                    };
                     let m = status(&ask, AgentState::Waiting, detail, ask.ts);
                     self.tracker.apply(m, now);
+                    let wait = if ask.questions.is_empty() {
+                        ANSWER_WAIT
+                    } else {
+                        QUESTION_WAIT
+                    };
                     self.pending.push(Pending {
                         id,
                         ask,
                         responder,
-                        deadline: now + ANSWER_WAIT,
+                        deadline: now + wait,
+                        choices: Choices::default(),
                     });
                     asked = true;
                 }
@@ -275,17 +405,47 @@ impl AgentModule {
         gone.into_iter().for_each(|p| p.answer(Decision::Terminal));
     }
 
+    /// Oturumun agent penceresini öne getirir.
+    fn go(&self, wanted: u64) {
+        let found = self
+            .tracker
+            .ordered()
+            .into_iter()
+            .find(|s| key(&s.source, &s.session) == wanted);
+        if let Some(s) = found
+            && !ng_platform::jump::focus(&s.pids, &s.title)
+        {
+            logging::warn(ID, "agent_window_not_found");
+        }
+    }
+
     /// Kullanıcının notch'taki yanıtı.
     fn command(&mut self, ctx: &mut Ctx<'_>, c: AgentCommand) {
         let (id, decision) = match c {
+            AgentCommand::Go(key) => return self.go(key),
             AgentCommand::Allow(id) => (id, Decision::Allow),
             AgentCommand::Deny(id) => (id, Decision::Deny),
             AgentCommand::Terminal(id) => (id, Decision::Terminal),
+            AgentCommand::Pick { id, .. } | AgentCommand::Send { id, .. } => (id, Decision::Answer),
         };
         let Some(i) = self.pending.iter().position(|p| p.id == id) else {
             return;
         };
-        if decision == Decision::Allow && !self.pending[i].ask.allow {
+        let p = &mut self.pending[i];
+        let valid = match decision {
+            Decision::Allow => p.ask.allow,
+            Decision::Deny => p.ask.questions.is_empty(),
+            Decision::Terminal => true,
+            // Son soru yanıtlanana kadar yalnızca ekran güncellenir.
+            Decision::Answer => {
+                let done = p.choices.apply(&p.ask.questions, c);
+                if !done {
+                    self.publish(ctx, Instant::now(), false);
+                }
+                done
+            }
+        };
+        if !valid {
             return;
         }
         let p = self.pending.remove(i);
@@ -301,6 +461,7 @@ impl AgentModule {
                 Decision::Allow => "ask_allowed",
                 Decision::Deny => "ask_denied",
                 Decision::Terminal => "ask_to_terminal",
+                Decision::Answer => "ask_answered",
             },
         );
         p.answer(decision);
@@ -321,7 +482,10 @@ impl AgentModule {
     fn present(&mut self, ctx: &mut Ctx<'_>, now: Instant, pulse: bool) {
         let mut d = detail(&self.tracker, now);
         d.ask = match self.pending.first() {
-            Some(p) => Some(view_of(p, shown_since(&mut self.head, p.id, now), now)),
+            Some(p) => {
+                let shown = (p.id, p.choices.step());
+                Some(view_of(p, shown_since(&mut self.head, shown, now), now))
+            }
             None => {
                 self.head = None;
                 None
@@ -466,9 +630,45 @@ mod head_tests {
         let t = Instant::now();
         let later = t + std::time::Duration::from_secs(5);
         let mut head = None;
-        assert_eq!(shown_since(&mut head, 1, t), t);
-        assert_eq!(shown_since(&mut head, 1, later), t);
+        assert_eq!(shown_since(&mut head, (1, 0), t), t);
+        assert_eq!(shown_since(&mut head, (1, 0), later), t);
         // İkinci soru beklerken birinci yanıtlandı: ikincinin sayacı şimdi başlar.
-        assert_eq!(shown_since(&mut head, 2, later), later);
+        assert_eq!(shown_since(&mut head, (2, 0), later), later);
+        // Aynı isteğin sonraki sorusu da yeni sorudur.
+        let next = later + Duration::from_secs(1);
+        assert_eq!(shown_since(&mut head, (2, 1), next), next);
+    }
+
+    #[test]
+    fn choices_collect_one_answer_per_question() {
+        let q = |multi| Question {
+            text: "?".into(),
+            options: vec![
+                crate::question::Choice {
+                    label: "a".into(),
+                    description: String::new(),
+                };
+                3
+            ],
+            multi,
+        };
+        let all = [q(false), q(true)];
+        let pick = |step, option| AgentCommand::Pick {
+            id: 1,
+            step,
+            option,
+        };
+        let mut c = Choices::default();
+        assert!(!c.apply(&all, pick(0, 7)), "olmayan seçenek");
+        assert!(!c.apply(&all, pick(0, 1)));
+        // Çift tıklamanın ikincisi eski soruya aittir.
+        assert!(!c.apply(&all, pick(0, 1)));
+        assert_eq!((c.step(), c.marked), (1, 0));
+        assert!(!c.apply(&all, AgentCommand::Send { id: 1, step: 1 }), "boş");
+        for o in [2, 0, 1, 1] {
+            assert!(!c.apply(&all, pick(1, o)));
+        }
+        assert!(c.apply(&all, AgentCommand::Send { id: 1, step: 1 }));
+        assert_eq!(c.picks, vec![vec![1], vec![0, 2]]);
     }
 }

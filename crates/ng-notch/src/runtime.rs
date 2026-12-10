@@ -657,10 +657,14 @@ impl Notch {
         let v = &self.views[i];
         match v.machine.phase() {
             Phase::Short => v.pulse.as_ref().map(|(_, s)| s.clone()),
-            Phase::Open => self
-                .open_module()
-                .and_then(|m| self.selector.get(m))
-                .map(|p| p.view.clone()),
+            Phase::Open => {
+                let module = self.open_module();
+                module
+                    .and_then(|m| self.selector.get(m))
+                    .map(|p| p.view.clone())
+                    // Agent sekmesi oturum yokken de açılır: "Agent bağlı değil".
+                    .or_else(|| (module == Some(AGENT)).then(agent::empty_view))
+            }
             Phase::Closed | Phase::Hover => self
                 .selector
                 .select(&self.cfg.priority)
@@ -670,18 +674,32 @@ impl Notch {
         }
     }
 
+    /// Notch'tan yanıt bekleyen agent sorusunun kimliği.
+    fn pending_ask(&self) -> Option<u64> {
+        let d = self.selector.get(AGENT)?.view.agent()?;
+        d.ask.as_ref().map(|a| a.id)
+    }
+
+    /// Soru gelince ya da yanıtlanınca görünürlük yeniden değerlendirilir. Notch yine de
+    /// gösterilemiyorsa (tam ekran, kullanıcı gizledi) soru hemen terminale bırakılır.
+    fn agent_visibility(&mut self) {
+        self.reevaluate_all();
+        let hidden = self.views.iter().all(|v| v.machine.is_hidden());
+        if let Some(id) = self.pending_ask().filter(|_| hidden) {
+            let _ = self.events.send(Event::Command {
+                module: AGENT,
+                command: Command::Agent(ng_core::AgentCommand::Terminal(id)),
+            });
+        }
+    }
+
     /// Açık panelde gösterilen modül (N-11 açılış ekranı).
     fn open_module(&self) -> Option<ModuleId> {
         if let Some(m) = self.tab {
             return Some(m);
         }
         // Yanıt bekleyen izin isteği açılış ekranı kuralının önüne geçer (ADR 0034).
-        let asking = self
-            .selector
-            .get(AGENT)
-            .and_then(|p| p.view.agent())
-            .is_some_and(|d| d.ask.is_some());
-        if asking {
+        if self.pending_ask().is_some() {
             return Some(AGENT);
         }
         let sel = self.selector.select(&self.cfg.priority).primary;
@@ -713,7 +731,7 @@ impl Notch {
             (Some(l), _, _, _) => l.height(),
             (None, Some(d), _, _) => pomodoro::open_height(d),
             (None, None, Some(d), _) => calendar::open_height(d),
-            (None, None, None, Some(d)) => agent::open_height(d),
+            (None, None, None, Some(d)) => agent::open_height(d, self.views[i].ui.agent),
             (None, None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
@@ -991,8 +1009,11 @@ impl Notch {
                 .flatten();
             // İzin ekranında kalan saniye.
             let count = (phase == Phase::Open && d.ask.is_some()).then_some(CLOCK_TICK);
+            // Hover büyümesi sürerken kare kare çizilir.
+            let grow = (phase == Phase::Open && v.ui.agent.growing(Instant::now()))
+                .then_some(Duration::from_millis(15));
             shown
-                .then(|| [pulse, age, count].into_iter().flatten().min())
+                .then(|| [pulse, age, count, grow].into_iter().flatten().min())
                 .flatten()
         } else if pomodoro {
             // Kalan süre: gösterilen saniye değişeceği ana tek atımlık (NF-04).
@@ -1295,12 +1316,10 @@ impl Notch {
             if matches!(h, Hit::Tab(_)) {
                 return Some(h);
             }
-            let ask = c
-                .as_ref()
-                .and_then(|c| c.agent())
-                .and_then(|d| d.ask.as_ref());
             return Some(
-                ask.and_then(|a| agent::hit(dx, dy, a))
+                c.as_ref()
+                    .and_then(|c| c.agent())
+                    .and_then(|d| agent::hit(dx, dy, d, v.ui.agent))
                     .map_or(Hit::None, Hit::Agent),
             );
         }
@@ -1350,9 +1369,8 @@ impl Notch {
         if self.selector.get(CALENDAR).is_some() {
             pages.push(panel::TAB_CALENDAR);
         }
-        if self.selector.get(AGENT).is_some() {
-            pages.push(panel::TAB_AGENT);
-        }
+        // Agent sekmesi oturum yokken de "bağlı değil" sayfasını gösterir.
+        pages.push(panel::TAB_AGENT);
         pages
     }
 
@@ -1363,7 +1381,7 @@ impl Notch {
             panel::TAB_MEDIA => MEDIA,
             panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
             panel::TAB_CALENDAR if self.selector.get(CALENDAR).is_some() => CALENDAR,
-            panel::TAB_AGENT if self.selector.get(AGENT).is_some() => AGENT,
+            panel::TAB_AGENT => AGENT,
             _ => return,
         };
         let content = self.content_for(i);
@@ -1421,12 +1439,20 @@ impl Notch {
             return;
         };
         let old = self.views[i].ui.hover;
+        let card = match h {
+            Hit::Agent(agent::Button::Row(k)) => Some(k),
+            _ => None,
+        };
+        let grows = self.views[i].ui.agent.hover(card, Instant::now());
         if !h.same_target(old) {
             self.views[i].ui.hover = h;
             if (h == Hit::Volume) != (old == Hit::Volume) {
                 self.volume_handle(Owner::View(self.views[i].id), h == Hit::Volume);
             }
             self.redraw(i);
+        }
+        if grows {
+            self.update_clock(i);
         }
     }
 
@@ -1463,13 +1489,29 @@ impl Notch {
             return true;
         }
         if let Hit::Agent(b) = hit {
-            let ask = content
-                .as_ref()
-                .and_then(|c| c.agent())
-                .and_then(|d| d.ask.as_ref());
-            if let Some(c) = ask.and_then(|a| b.command(a, std::time::SystemTime::now())) {
-                self.tab = Some(AGENT);
-                self.last_opened = Some(AGENT);
+            let Some(d) = content.as_ref().and_then(|c| c.agent()) else {
+                return true;
+            };
+            let before = self.views[i].ui.agent;
+            let mut nav = before;
+            let command = agent::press(b, d, &mut nav, std::time::SystemTime::now());
+            self.tab = Some(AGENT);
+            self.last_opened = Some(AGENT);
+            if nav != before {
+                self.views[i].ui.agent = nav;
+                self.views[i].ui.hover = Hit::None;
+                self.fit_open(i);
+                self.animate(i, Phase::Open, SpringKind::Open);
+            }
+            // "Agent'ta yanıtla" tıklaması pencereyi de öne getirir. Notch gösterilemediği
+            // için kendiliğinden bırakılan soru getirmez: odak çalınmaz.
+            let go = match (&command, &d.ask) {
+                (Some(ng_core::AgentCommand::Terminal(_)), Some(a)) => {
+                    Some(ng_core::AgentCommand::Go(a.key))
+                }
+                _ => None,
+            };
+            for c in [go, command].into_iter().flatten() {
                 let _ = self.events.send(Event::Command {
                     module: AGENT,
                     command: Command::Agent(c),
@@ -1625,6 +1667,7 @@ impl Notch {
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
             engaged: v.machine.engaged() || v.animating,
             dismissed: self.dismissed,
+            asked: self.pending_ask().is_some(),
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
@@ -1740,6 +1783,10 @@ impl Notch {
                 // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
                 (Src::Notch, WindowMsg::MouseLeave) if self.views[i].ui.drag.is_none() => {
                     let owner = Owner::View(self.views[i].id);
+                    if self.views[i].ui.agent.hover(None, Instant::now()) {
+                        self.redraw(i);
+                        self.update_clock(i);
+                    }
                     match std::mem::take(&mut self.views[i].ui.hover) {
                         Hit::Volume => {
                             self.volume_handle(owner, false);
@@ -2048,6 +2095,9 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
+                if *module == AGENT {
+                    self.agent_visibility();
+                }
                 if *module == POMODORO {
                     self.focus_stage(view.pomodoro());
                 }

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::protocol::{MAX_DETAIL, MAX_ID, MAX_TITLE, clean};
+use crate::question::{self, Question};
 
 /// İzin verilebilen en uzun metin (ASCII dışı karakter iki sayılır): panelde tümü sığar.
 pub const MAX_SHOWN: usize = 140;
@@ -26,6 +27,9 @@ pub struct Ask {
     pub text: String,
     #[serde(default)]
     pub allow: bool,
+    /// Doluysa izin isteği değil, çoktan seçmeli soru (ADR 0035).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Question>,
     #[serde(default)]
     pub ts: u64,
 }
@@ -42,6 +46,12 @@ impl Ask {
         let text = clean(&self.text, MAX_DETAIL);
         self.allow &= text == self.text && weight(&text) <= MAX_SHOWN;
         self.text = text;
+        if !self.questions.is_empty() {
+            self.allow = false;
+            if !question::fits(&self.questions) {
+                return None;
+            }
+        }
         Some(self)
     }
 }
@@ -52,11 +62,16 @@ pub enum Decision {
     Allow,
     Deny,
     Terminal,
+    /// Soruya seçim yapıldı; seçimler [`Answer::picks`] içinde.
+    Answer,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Answer {
     pub decision: Decision,
+    /// Her soru için seçilen seçeneklerin sıra numaraları.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<Vec<u8>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,6 +142,7 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Ask> {
         tool: clean(&h.tool_name, 40),
         text: clean(&marked, MAX_DETAIL),
         allow,
+        questions: Vec::new(),
         ts,
     })
 }
@@ -140,7 +156,7 @@ pub fn hook_output(decision: Decision) -> Option<&'static str> {
         Decision::Deny => Some(
             r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"The user denied this from NotchGlow."}}}"#,
         ),
-        Decision::Terminal => None,
+        Decision::Terminal | Decision::Answer => None,
     }
 }
 

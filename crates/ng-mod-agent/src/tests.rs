@@ -15,6 +15,8 @@ fn msg(session: &str, state: AgentState, ts: u64) -> Message {
         title: String::new(),
         detail: String::new(),
         ts,
+        activity: None,
+        pids: Vec::new(),
     }
 }
 
@@ -139,4 +141,35 @@ fn claude_hooks_map_without_private_content() {
         None
     );
     assert_eq!(hook("SessionStart", ""), None);
+}
+
+#[test]
+fn tool_calls_are_summarised_and_kept_as_history() {
+    let hook = |tool: &str, input: &str| {
+        crate::claude::from_hook(
+            &format!(
+                r#"{{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"{tool}","tool_input":{input}}}"#
+            ),
+            0,
+        )
+        .unwrap()
+    };
+    let target = |m: &Message| m.activity.clone().unwrap().target;
+    let web = hook("WebFetch", r#"{"url":"https://ornek.test/a?key=gizli"}"#);
+    assert_eq!(target(&web), "ornek.test");
+    let edit = hook("Edit", r#"{"file_path":"C:\\is\\src\\lib.rs"}"#);
+    assert_eq!(target(&edit), "lib.rs");
+    let run = hook(
+        "Bash",
+        r#"{"command":"cd /c/is && cargo test\necho gizli"}"#,
+    );
+    assert_eq!(target(&run), "cargo test");
+
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    t.apply(edit, now);
+    t.apply(run, now);
+    let s = t.ordered()[0];
+    assert!(s.busy);
+    assert_eq!(s.steps[0].0.target, "cargo test");
 }

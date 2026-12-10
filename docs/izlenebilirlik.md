@@ -59,8 +59,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | R-04 | O | 4 | planlandı |  |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
-| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`); ADR 0034 notch'tan izin onayı (permission.rs, soru kanalı) |
-| A-02 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module |
+| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`); ADR 0034 notch'tan izin onayı (permission.rs, soru kanalı); ADR 0035 soruları yanıtlama (question.rs, `--agent-ask`); ADR 0036 etkinlik bilgisi |
+| A-02 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs) |
 | A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
 | E-01 | Z | 3 | planlandı |  |

@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+//! "Agent'a git" (ADR 0036): hook sürecinin üst süreçlerini toplar ve sonradan onlardan
+//! birinin penceresini öne getirir.
+
+use std::collections::HashMap;
+use std::mem::size_of;
+
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
+    ShowWindow, WS_EX_TOOLWINDOW,
+};
+use windows::core::BOOL;
+
+/// Zincirde en çok bu kadar üst süreç tutulur.
+pub const MAX_ANCESTORS: usize = 12;
+
+/// Bu sürecin üst süreçleri, en yakından uzağa. Kabukta (`explorer.exe`) durulur: onun
+/// pencereleri agent'ın penceresi değildir.
+pub fn ancestors() -> Vec<u32> {
+    // SAFETY: Anlık görüntü burada açılıp kapatılır; kayıt boyutu verilir.
+    let table = unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return Vec::new();
+        };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut table = HashMap::new();
+        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+        while more {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            table.insert(entry.th32ProcessID, (entry.th32ParentProcessID, name));
+            more = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+        table
+    };
+    // SAFETY: Girdisiz sorgu.
+    chain(&table, unsafe { GetCurrentProcessId() })
+}
+
+fn chain(table: &HashMap<u32, (u32, String)>, from: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut at = from;
+    while let Some(&(parent, _)) = table.get(&at) {
+        let stop = table
+            .get(&parent)
+            .is_none_or(|(_, name)| name.eq_ignore_ascii_case("explorer.exe"));
+        if stop || parent == 0 || out.contains(&parent) || out.len() == MAX_ANCESTORS {
+            break;
+        }
+        out.push(parent);
+        at = parent;
+    }
+    out
+}
+
+struct Found {
+    pids: Vec<u32>,
+    hint: String,
+    /// (süreç sırası, başlıkta ipucu yok, pencere): en küçüğü seçilir.
+    best: Option<(usize, bool, HWND)>,
+}
+
+unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
+    // SAFETY: `data`, `focus` içindeki `Found`'a işaretçidir ve sayım boyunca yaşar.
+    unsafe {
+        let found = &mut *(data.0 as *mut Found);
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let Some(rank) = found.pids.iter().position(|&p| p == pid) else {
+            return true.into();
+        };
+        let tool = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+        let mut title = [0u16; 256];
+        let len = GetWindowTextW(hwnd, &mut title).max(0) as usize;
+        if !IsWindowVisible(hwnd).as_bool() || tool || owned || len == 0 {
+            return true.into();
+        }
+        let title = String::from_utf16_lossy(&title[..len]).to_lowercase();
+        let plain = found.hint.is_empty() || !title.contains(&found.hint);
+        if found.best.is_none_or(|(r, p, _)| (rank, plain) < (r, p)) {
+            found.best = Some((rank, plain, hwnd));
+        }
+        true.into()
+    }
+}
+
+/// Süreçlerden (yakından uzağa) birinin penceresini öne getirir; `hint` başlıkta geçen
+/// pencere yeğlenir (aynı uygulamada birden çok proje açıkken).
+pub fn focus(pids: &[u32], hint: &str) -> bool {
+    if pids.is_empty() {
+        return false;
+    }
+    let mut found = Found {
+        pids: pids.to_vec(),
+        hint: hint.to_lowercase(),
+        best: None,
+    };
+    // SAFETY: Geri çağrım yalnızca bu çağrı süresince `found`'a erişir.
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize));
+        let Some((_, _, hwnd)) = found.best else {
+            return false;
+        };
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd).as_bool()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chain_stops_before_the_shell() {
+        let table: HashMap<u32, (u32, String)> = [
+            (10, (9, "hook.exe")),
+            (9, (8, "cmd.exe")),
+            (8, (7, "node.exe")),
+            (7, (2, "WindowsTerminal.exe")),
+            (2, (1, "Explorer.EXE")),
+        ]
+        .into_iter()
+        .map(|(k, (p, n))| (k, (p, n.to_owned())))
+        .collect();
+        assert_eq!(chain(&table, 10), [9, 8, 7]);
+        assert!(chain(&table, 99).is_empty());
+    }
+}

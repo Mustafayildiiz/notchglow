@@ -9,23 +9,23 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ng_core::i18n::{FluentArgs, I18n};
 use ng_core::{
-    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, ModuleId, ViewState,
-    agent_text_weight,
+    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, AgentStep, AgentVerb, ModuleId,
+    ViewState, agent_text_weight,
 };
-use ng_render::{Align, Icon, Painter, RectDip};
+use ng_render::{Align, Icon, Painter, RectDip, TextStyle};
 use ng_theme::{Color, Theme, tokens};
 
 use crate::paint::{Ctx, clock_text, hover_layer, rounded, style};
 use crate::panel::Hit;
 use crate::state::Phase;
 
+mod pages;
+mod question;
+
 pub(crate) const ID: ModuleId = "agent";
 
-/// Panelde en çok bu kadar oturum satırı gösterilir (başlık toplamı yazar).
+/// Listede en çok bu kadar oturum gösterilir.
 pub(crate) const MAX_ROWS: usize = 4;
-const ROWS_Y: f32 = 86.0;
-const ROW_H: f32 = 52.0;
-const ROW_STEP: f32 = 64.0;
 const FOOT: f32 = 16.0;
 const LIGHT: f32 = 16.0;
 const INSET: f32 = 16.0;
@@ -45,33 +45,168 @@ pub(crate) fn pulse_time() -> Duration {
     epoch().elapsed()
 }
 
-const CARD_Y: f32 = 86.0;
+const CARD_Y: f32 = 96.0;
 const BUTTON_H: f32 = 28.0;
 const LINE_H: f32 = 18.0;
 /// Düğmeler belirdikten sonra tıklamanın sayıldığı süre: açık panelde soru imlecin altında
 /// belirirse yanlışlıkla onay verilmesin.
 const ARM_DELAY: Duration = Duration::from_millis(600);
 
-/// İzin ekranının düğmeleri.
+/// Agent panelinin en büyük yüksekliği: beş satırlık soru ve iki satır açıklamalı dört
+/// seçenek (pencere buna göre ölçülür).
+pub(crate) const OPEN_MAX_H: f32 = 556.0;
+
+/// Agent panelinin tıklanan öğeleri.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Allow,
     Deny,
+    /// "Agent'ta yanıtla".
     Terminal,
+    /// Sorunun seçeneği.
+    Option(u8),
+    /// Çoklu seçimi gönderir.
+    Send,
+    /// Listede oturum kartı.
+    Row(u8),
+    Back,
+    /// "Agent'a git".
+    Go,
 }
 
 impl Button {
-    /// Tıklamanın komutu; düğmeler henüz yeni belirdiyse `None`.
+    /// Yanıt düğmesinin komutu; düğmeler henüz yeni belirdiyse `None`.
     pub(crate) fn command(self, a: &AgentAsk, now: SystemTime) -> Option<AgentCommand> {
         if now.duration_since(a.asked).unwrap_or_default() < ARM_DELAY {
             return None;
         }
+        if let Some(q) = &a.question {
+            return question::command(self, a.id, q);
+        }
         Some(match self {
-            Button::Allow if !a.can_allow => return None,
-            Button::Allow => AgentCommand::Allow(a.id),
+            Button::Allow if a.can_allow => AgentCommand::Allow(a.id),
             Button::Deny => AgentCommand::Deny(a.id),
             Button::Terminal => AgentCommand::Terminal(a.id),
+            _ => return None,
         })
+    }
+}
+
+/// Hover büyümesinin süresi.
+const GROW: Duration = Duration::from_millis(140);
+
+/// Panelde gezinme ve hover büyümesi; panel kapanınca sıfırlanır.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Nav {
+    /// Ayrıntısı açık oturum.
+    open: Option<u64>,
+    /// Geri dönülen sorunun kimliği: aynı soru sayfayı yeniden kaplamaz.
+    backed: Option<u64>,
+    grow: Option<u8>,
+    shrink: Option<u8>,
+    since: Option<Instant>,
+}
+
+impl Nav {
+    /// Fare listedeki bir kartın üstüne geldi ya da ayrıldı.
+    /// Büyüyen kart değiştiyse `true` (animasyon saati kurulmalı).
+    pub(crate) fn hover(&mut self, row: Option<u8>, now: Instant) -> bool {
+        if row == self.grow {
+            return false;
+        }
+        self.shrink = self.grow;
+        self.grow = row;
+        self.since = Some(now);
+        true
+    }
+
+    pub(crate) fn growing(&self, now: Instant) -> bool {
+        self.since
+            .is_some_and(|t| now.saturating_duration_since(t) < GROW)
+    }
+
+    /// Kartın büyüme oranı (0..=1).
+    fn factor(&self, row: u8, now: Instant) -> f32 {
+        let t = self.since.map_or(1.0, |t| {
+            (now.saturating_duration_since(t).as_secs_f32() / GROW.as_secs_f32()).min(1.0)
+        });
+        let eased = 1.0 - (1.0 - t) * (1.0 - t);
+        if self.grow == Some(row) {
+            eased
+        } else if self.shrink == Some(row) {
+            1.0 - eased
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Oturum yokken agent sekmesinin içeriği.
+pub(crate) fn empty_view() -> ViewState {
+    ViewState {
+        icon: ID,
+        detail: Some(Box::new(ng_core::Detail::Agent(AgentDetail {
+            rows: Vec::new(),
+            lit: false,
+            ask: None,
+        }))),
+        ..ViewState::default()
+    }
+}
+
+/// Ekranda hangi sayfa var.
+pub(crate) enum Page<'a> {
+    Empty,
+    Ask(&'a AgentAsk),
+    Detail(&'a AgentRow),
+    List,
+}
+
+pub(crate) fn page<'a>(d: &'a AgentDetail, nav: Nav) -> Page<'a> {
+    if let Some(a) = d.ask.as_ref().filter(|a| nav.backed != Some(a.id)) {
+        return Page::Ask(a);
+    }
+    if d.rows.is_empty() {
+        return Page::Empty;
+    }
+    d.rows
+        .iter()
+        .find(|r| nav.open == Some(r.key))
+        .map_or(Page::List, Page::Detail)
+}
+
+/// Tıklama: gezinmeyi uygular, modüle gidecek komut varsa döner.
+pub(crate) fn press(
+    b: Button,
+    d: &AgentDetail,
+    nav: &mut Nav,
+    now: SystemTime,
+) -> Option<AgentCommand> {
+    match (b, page(d, *nav)) {
+        (Button::Row(i), Page::List) => {
+            let key = d.rows.get(usize::from(i))?.key;
+            // Soru soran oturumun kartı soru sayfasına döner.
+            *nav = Nav::default();
+            if d.ask.as_ref().is_none_or(|a| a.key != key) {
+                nav.open = Some(key);
+                nav.backed = d.ask.as_ref().map(|a| a.id);
+            }
+            None
+        }
+        (Button::Back, Page::Ask(a)) => {
+            *nav = Nav {
+                backed: Some(a.id),
+                ..Nav::default()
+            };
+            None
+        }
+        (Button::Back, Page::Detail(_)) => {
+            nav.open = None;
+            None
+        }
+        (Button::Go, Page::Detail(r)) => r.can_go.then_some(AgentCommand::Go(r.key)),
+        (b, Page::Ask(a)) => b.command(a, now),
+        _ => None,
     }
 }
 
@@ -96,30 +231,54 @@ fn buttons_y(a: &AgentAsk) -> f32 {
 fn button_rect(a: &AgentAsk, b: Button) -> RectDip {
     let y = buttons_y(a);
     match b {
-        Button::Allow => RectDip::new(20.0, y, 96.0, BUTTON_H),
-        Button::Deny => RectDip::new(124.0, y, 80.0, BUTTON_H),
-        Button::Terminal => RectDip::new(230.0, y, 150.0, BUTTON_H),
+        Button::Allow => RectDip::new(20.0, y, 176.0, BUTTON_H),
+        Button::Deny => RectDip::new(204.0, y, 176.0, BUTTON_H),
+        // "Agent'ta yanıtla" kalan süreyle aynı satırda.
+        _ => RectDip::new(230.0, y + BUTTON_H + 10.0, 150.0, BUTTON_H),
     }
 }
 
-/// Fare hangi düğmenin üstünde; kapalı "İzin ver" tıklanmaz.
-pub(crate) fn hit(x: f32, y: f32, a: &AgentAsk) -> Option<Button> {
-    [Button::Allow, Button::Deny, Button::Terminal]
-        .into_iter()
-        .filter(|&b| b != Button::Allow || a.can_allow)
-        .find(|&b| {
-            let r = button_rect(a, b);
-            x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
-        })
+fn permission_height(a: &AgentAsk) -> f32 {
+    let note = if a.can_allow { 0.0 } else { 24.0 };
+    button_rect(a, Button::Terminal).bottom() + note + 12.0
 }
 
-/// Açık panelin yüksekliği: izin ekranı ya da başlık ve satırlar.
-pub(crate) fn open_height(d: &AgentDetail) -> f32 {
-    if let Some(a) = &d.ask {
-        return buttons_y(a) + BUTTON_H + 12.0 + 16.0 + FOOT;
+fn inside(x: f32, y: f32, r: RectDip) -> bool {
+    x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
+}
+
+/// Fare hangi öğenin üstünde; kapalı "İzin ver" tıklanmaz.
+pub(crate) fn hit(x: f32, y: f32, d: &AgentDetail, nav: Nav) -> Option<Button> {
+    match page(d, nav) {
+        Page::Empty => None,
+        Page::List => pages::hit_list(x, y, d, nav),
+        Page::Detail(r) => pages::hit_detail(x, y, r),
+        Page::Ask(a) => {
+            if inside(x, y, pages::BACK) {
+                return Some(Button::Back);
+            }
+            if let Some(q) = &a.question {
+                return question::hit(x, y, q);
+            }
+            [Button::Allow, Button::Deny, Button::Terminal]
+                .into_iter()
+                .filter(|&b| b != Button::Allow || a.can_allow)
+                .find(|&b| inside(x, y, button_rect(a, b)))
+        }
     }
-    let n = d.rows.len().clamp(1, MAX_ROWS) as f32;
-    ROWS_Y + ROW_STEP * (n - 1.0) + ROW_H + FOOT
+}
+
+/// Açık panelin yüksekliği (sayfaya göre).
+pub(crate) fn open_height(d: &AgentDetail, nav: Nav) -> f32 {
+    match page(d, nav) {
+        Page::Empty => 150.0,
+        Page::List => pages::list_height(d),
+        Page::Detail(r) => pages::detail_height(r),
+        Page::Ask(a) => match &a.question {
+            Some(q) => question::height(q),
+            None => permission_height(a),
+        },
+    }
 }
 
 /// Nabzın dönemi; sönük ve biten ışık nabız atmaz (NF-13).
@@ -173,16 +332,40 @@ pub struct Texts {
     pub waiting: String,
     pub done: String,
     pub error: String,
-    pub sessions: String,
-    pub connected: String,
     pub min: String,
+    pub just: String,
     pub asks: String,
+    pub asking: String,
     pub wants: String,
     pub allow: String,
     pub deny: String,
     pub terminal: String,
-    pub countdown: String,
     pub hidden: String,
+    pub question: String,
+    pub question_of: String,
+    pub send: String,
+    pub seconds: String,
+    pub now: String,
+    pub past: String,
+    pub thinking: String,
+    pub go: String,
+    pub disconnected: String,
+    pub hint: String,
+    /// [`AgentVerb`] sırasıyla: süren ve biten iş adları.
+    pub doing: [String; 7],
+    pub did: [String; 7],
+}
+
+fn verb_index(v: AgentVerb) -> usize {
+    match v {
+        AgentVerb::Command => 0,
+        AgentVerb::Edit => 1,
+        AgentVerb::Read => 2,
+        AgentVerb::Search => 3,
+        AgentVerb::Web => 4,
+        AgentVerb::Task => 5,
+        AgentVerb::Other => 6,
+    }
 }
 
 impl Texts {
@@ -190,22 +373,35 @@ impl Texts {
         let mut args = FluentArgs::new();
         args.set("n", "{n}".to_owned());
         args.set("tool", "{tool}".to_owned());
+        args.set("i", "{i}".to_owned());
         let t = |key: &str| i.t_args(key, Some(&args));
+        let verbs = ["command", "edit", "read", "search", "web", "task", "other"];
         Self {
             running: t("agent-running"),
             waiting: t("agent-waiting"),
             done: t("agent-done"),
             error: t("agent-error"),
-            sessions: t("agent-sessions"),
-            connected: t("agent-connected"),
             min: t("agent-min"),
+            just: t("agent-just"),
             asks: t("agent-asks"),
+            asking: t("agent-asking"),
             wants: t("agent-wants"),
             allow: t("agent-allow"),
             deny: t("agent-deny"),
             terminal: t("agent-terminal"),
-            countdown: t("agent-countdown"),
             hidden: t("agent-hidden"),
+            question: t("agent-question"),
+            question_of: t("agent-question-of"),
+            send: t("agent-send"),
+            seconds: t("agent-seconds"),
+            now: t("agent-now"),
+            past: t("agent-past"),
+            thinking: t("agent-thinking"),
+            go: t("agent-go"),
+            disconnected: t("agent-disconnected"),
+            hint: t("agent-disconnected-hint"),
+            doing: verbs.map(|v| t(&format!("agent-doing-{v}"))),
+            did: verbs.map(|v| t(&format!("agent-did-{v}"))),
         }
     }
 
@@ -215,6 +411,24 @@ impl Texts {
             AgentLight::Waiting => &self.waiting,
             AgentLight::Done => &self.done,
             AgentLight::Error => &self.error,
+        }
+    }
+
+    /// "Dosya düzenliyor: module.rs"; `done` ise geçmiş zaman.
+    fn step(&self, s: &AgentStep, done: bool) -> String {
+        let names = if done { &self.did } else { &self.doing };
+        let name = &names[verb_index(s.verb)];
+        if s.target.is_empty() {
+            name.clone()
+        } else {
+            format!("{name}: {}", s.target)
+        }
+    }
+
+    fn age(&self, since: SystemTime, now: SystemTime) -> String {
+        match minutes(since, now) {
+            Some(m) => self.min.replace("{n}", &m.to_string()),
+            None => self.just.clone(),
         }
     }
 }
@@ -318,43 +532,15 @@ fn pill(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     );
 }
 
-/// Başlık rozeti (Bileşen/Rozet), sağa yaslı.
-fn badge(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, fill: Color) {
-    let w = p.text_width(text, 11.0, 500).ceil() + 12.0;
-    p.fill_shape(
-        rounded(c.at(RectDip::new(380.0 - w, 57.0, w, 16.0)), 8.0),
-        fill,
-    );
-    p.text(
-        text,
-        c.at(RectDip::new(380.0 - w, 58.0, w, 14.0)),
-        style(11.0, 500, c.c(tokens::color::ON_ACCENT), Align::Center),
-    );
-}
-
-fn title(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, width: f32) {
-    p.text(
-        text,
-        c.at(RectDip::new(20.0, 56.0, width, 18.0)),
-        style(
-            tokens::r#type::TYPE_13,
-            600,
-            c.c(tokens::color::TEXT_PRIMARY),
-            Align::Start,
-        ),
-    );
-}
-
 /// Temalı yazılı düğme (Figma "Bileşen/Düğme"): birincil, ikincil, hayalet.
-fn button(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, b: Button, label: &str) {
-    let enabled = b != Button::Allow || a.can_allow;
+fn button(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip, b: Button, enabled: bool, label: &str) {
     let k = if enabled { 1.0 } else { 0.4 };
     let faded = |x: Color| Color { a: x.a * k, ..x };
-    let r = c.at(button_rect(a, b));
+    let r = c.at(rect);
     let s = rounded(r, tokens::radius::CONTROL.at(c.look).min(r.h / 2.0));
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let ink = match b {
-        Button::Allow => {
+        Button::Allow | Button::Send => {
             p.fill_shape(s, faded(c.look.accent()));
             c.look.on_accent()
         }
@@ -363,7 +549,11 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, b: Button, label: &str
             p.stroke_shape(s, c.c(tokens::color::STROKE), 1.0);
             primary
         }
-        Button::Terminal => primary,
+        Button::Go => {
+            p.fill_shape(s, faded(c.look.accent()));
+            c.look.on_accent()
+        }
+        _ => primary,
     };
     if enabled && c.ui.hover == Hit::Agent(b) {
         p.fill_shape(s, hover_layer(ink));
@@ -375,12 +565,11 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, b: Button, label: &str
     );
 }
 
-/// İzin ekranı (Figma taslak `349:38233` "Agent — izin isteği").
+/// İzin sayfası (Figma `354:42188` "Agent v2 — izin").
 fn permission(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk) {
     let t = &c.texts.agent;
     let secondary = c.c(tokens::color::TEXT_SECONDARY);
-    title(p, c, &a.name, 260.0);
-    badge(p, c, &t.asks, c.c(tokens::color::WARNING));
+    pages::head(p, c, &a.project, &a.agent, AgentLight::Waiting, &t.asks);
     card(
         p,
         c,
@@ -392,66 +581,68 @@ fn permission(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk) {
         c.at(RectDip::new(32.0, CARD_Y + 8.0, 336.0, 16.0)),
         style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
     );
-    // İstek metni karta sığana kadar küçülür: sistem metin ölçeği büyükken de hiçbir
-    // parçası kırpılmaz. Üstten başlar.
-    let room = LINE_H * lines(&a.text);
-    let mut size = tokens::r#type::TYPE_13;
-    let mut height = p.wrapped_height(&a.text, 336.0, size, 600);
-    while height > room && size > 5.0 {
-        size -= 0.5;
-        height = p.wrapped_height(&a.text, 336.0, size, 600);
+    let room = RectDip::new(32.0, CARD_Y + 28.0, 336.0, LINE_H * lines(&a.text));
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let text_style = style(tokens::r#type::TYPE_13, 600, primary, Align::Start);
+    fitted(p, c, &a.text, room, text_style);
+    for (b, label) in [
+        (Button::Allow, &t.allow),
+        (Button::Deny, &t.deny),
+        (Button::Terminal, &t.terminal),
+    ] {
+        let enabled = b != Button::Allow || a.can_allow;
+        button(p, c, button_rect(a, b), b, enabled, label);
     }
-    p.text_wrapped(
-        &a.text,
-        c.at(RectDip::new(
-            32.0,
-            CARD_Y + 28.0,
-            336.0,
-            height.ceil().min(room),
-        )),
-        style(size, 600, c.c(tokens::color::TEXT_PRIMARY), Align::Start),
-    );
-    button(p, c, a, Button::Allow, &t.allow);
-    button(p, c, a, Button::Deny, &t.deny);
-    button(p, c, a, Button::Terminal, &t.terminal);
+    let link = button_rect(a, Button::Terminal);
+    countdown(p, c, a, 20.0, link.y);
+    if !a.can_allow {
+        p.text(
+            &t.hidden,
+            c.at(RectDip::new(20.0, link.bottom() + 6.0, 360.0, 16.0)),
+            style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
+        );
+    }
+}
+
+/// Kalan süre: dolunca soru agent'ta sorulur.
+fn countdown(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, x: f32, row_y: f32) {
     let left = a
         .deadline
         .duration_since(SystemTime::now())
         .map_or(0, |d| d.as_secs());
-    let note = if a.can_allow {
-        t.countdown.replace("{n}", &left.to_string())
-    } else {
-        t.hidden.clone()
-    };
     p.text(
-        &note,
-        c.at(RectDip::new(
-            20.0,
-            buttons_y(a) + BUTTON_H + 12.0,
-            360.0,
-            16.0,
-        )),
-        style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
+        &c.texts.agent.seconds.replace("{n}", &left.to_string()),
+        c.at(RectDip::new(x, row_y + 6.0, 56.0, 16.0)),
+        style(
+            tokens::r#type::TYPE_12,
+            400,
+            c.c(tokens::color::TEXT_SECONDARY),
+            Align::Start,
+        ),
     );
 }
 
-fn panel(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
-    if let Some(a) = &d.ask {
-        permission(p, c, a);
-        return;
+/// Metni `room` alanına sığana kadar küçültüp sararak yazar (üstten başlar): sistem metin
+/// ölçeği büyükken de hiçbir parçası kırpılmaz.
+fn fitted(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, room: RectDip, mut s: TextStyle) {
+    let mut height = p.wrapped_height(text, room.w, s.size, s.weight);
+    while height > room.h && s.size > 5.0 {
+        s.size -= 0.5;
+        height = p.wrapped_height(text, room.w, s.size, s.weight);
     }
-    let t = &c.texts.agent;
-    title(
-        p,
-        c,
-        &t.sessions.replace("{n}", &d.rows.len().to_string()),
-        200.0,
-    );
-    // Kanal açıkken modül çalışır.
-    badge(p, c, &t.connected, c.c(tokens::color::SUCCESS));
-    let now = SystemTime::now();
-    for (k, r) in d.rows.iter().take(MAX_ROWS).enumerate() {
-        row(p, c, r, ROWS_Y + ROW_STEP * k as f32, now);
+    let h = height.ceil().min(room.h);
+    p.text_wrapped(text, c.at(RectDip::new(room.x, room.y, room.w, h)), s);
+}
+
+fn panel(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
+    match page(d, c.ui.agent) {
+        Page::Empty => pages::empty(p, c),
+        Page::List => pages::list(p, c, d),
+        Page::Detail(r) => pages::detail(p, c, r),
+        Page::Ask(a) => match &a.question {
+            Some(q) => question::paint(p, c, a, q),
+            None => permission(p, c, a),
+        },
     }
 }
 
@@ -465,57 +656,21 @@ fn card(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip, fill: Color) {
     }
 }
 
-fn row(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow, y: f32, now: SystemTime) {
-    let t = &c.texts.agent;
-    // Onay bekleyen oturum vurgulu (surface-pressed).
-    let fill = if r.light == AgentLight::Waiting {
-        tokens::color::SURFACE_PRESSED
-    } else {
-        tokens::color::SURFACE_RAISED
-    };
-    card(p, c, RectDip::new(20.0, y, 360.0, ROW_H), c.c(fill));
-    light(p, c, r.light, 32.0, y + (ROW_H - LIGHT) / 2.0);
-    p.text(
-        &r.name,
-        c.at(RectDip::new(60.0, y + 8.0, 308.0, 18.0)),
-        style(
-            tokens::r#type::TYPE_13,
-            600,
-            c.c(tokens::color::TEXT_PRIMARY),
-            Align::Start,
-        ),
-    );
-    let what = if r.detail.is_empty() {
-        t.state(r.light)
-    } else {
-        &r.detail
-    };
-    let sub = match minutes(r.since, now) {
-        Some(m) => format!("{what} \u{b7} {}", t.min.replace("{n}", &m.to_string())),
-        None => what.to_owned(),
-    };
-    let color = if r.light == AgentLight::Waiting {
-        c.c(tokens::color::WARNING)
-    } else {
-        c.c(tokens::color::TEXT_SECONDARY)
-    };
-    p.text(
-        &sub,
-        c.at(RectDip::new(60.0, y + 28.0, 308.0, 16.0)),
-        style(tokens::r#type::TYPE_12, 400, color, Align::Start),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn row(l: AgentLight, since: u64) -> AgentRow {
         AgentRow {
-            name: String::new(),
+            key: since,
+            project: String::new(),
+            agent: String::new(),
             detail: String::new(),
             light: l,
             since: SystemTime::UNIX_EPOCH + Duration::from_secs(since),
+            now: None,
+            past: Vec::new(),
+            can_go: true,
         }
     }
 
@@ -530,13 +685,50 @@ mod tests {
     #[test]
     fn open_height_follows_rows() {
         let r = || row(AgentLight::Running, 0);
-        assert_eq!(open_height(&detail(vec![r()])), 154.0);
+        let h = |rows| open_height(&detail(rows), Nav::default());
+        assert_eq!(h(vec![]), 150.0);
+        assert_eq!(h(vec![r()]), 158.0);
+        assert_eq!(h(vec![r(), r(), r()]), 282.0);
+        assert_eq!(h(vec![r(); 8]), 344.0, "en çok 4 kart");
+    }
+
+    #[test]
+    fn a_card_opens_its_page_and_back_returns() {
+        let d = detail(vec![row(AgentLight::Running, 1), row(AgentLight::Done, 2)]);
+        let mut nav = Nav::default();
+        let now = SystemTime::UNIX_EPOCH;
+        assert_eq!(press(Button::Row(1), &d, &mut nav, now), None);
+        assert!(matches!(page(&d, nav), Page::Detail(r) if r.key == 2));
         assert_eq!(
-            open_height(&detail(vec![r(), r(), r()])),
-            282.0,
-            "Figma 246:5170"
+            press(Button::Go, &d, &mut nav, now),
+            Some(AgentCommand::Go(2))
         );
-        assert_eq!(open_height(&detail(vec![r(); 8])), 346.0, "en çok 4 satır");
+        press(Button::Back, &d, &mut nav, now);
+        assert!(matches!(page(&d, nav), Page::List));
+    }
+
+    #[test]
+    fn a_question_covers_the_list_until_backed_out() {
+        let mut d = detail(vec![
+            row(AgentLight::Waiting, 7),
+            row(AgentLight::Running, 2),
+        ]);
+        d.ask = Some(ask("cargo test", true));
+        let mut nav = Nav::default();
+        let now = SystemTime::UNIX_EPOCH;
+        assert!(matches!(page(&d, nav), Page::Ask(_)));
+        press(Button::Back, &d, &mut nav, now);
+        assert!(matches!(page(&d, nav), Page::List));
+        // Başka oturumun ayrıntısı soruyu geri getirmez; soran kart getirir.
+        press(Button::Row(1), &d, &mut nav, now);
+        assert!(matches!(page(&d, nav), Page::Detail(_)));
+        press(Button::Back, &d, &mut nav, now);
+        press(Button::Row(0), &d, &mut nav, now);
+        assert!(matches!(page(&d, nav), Page::Ask(_)));
+        // Yeni soru geri dönülmüş sayılmaz.
+        press(Button::Back, &d, &mut nav, now);
+        d.ask.as_mut().unwrap().id = 99;
+        assert!(matches!(page(&d, nav), Page::Ask(_)));
     }
 
     #[test]
@@ -560,12 +752,15 @@ mod tests {
     fn ask(text: &str, can_allow: bool) -> AgentAsk {
         AgentAsk {
             id: 7,
-            name: String::new(),
+            key: 7,
+            project: String::new(),
+            agent: String::new(),
             tool: "Bash".into(),
             text: text.into(),
             can_allow,
             asked: SystemTime::UNIX_EPOCH,
             deadline: SystemTime::UNIX_EPOCH + Duration::from_secs(55),
+            question: None,
         }
     }
 
@@ -574,9 +769,14 @@ mod tests {
         let a = ask("cargo test", true);
         let mut d = detail(vec![row(AgentLight::Waiting, 0)]);
         d.ask = Some(a.clone());
-        assert_eq!(open_height(&d), 224.0, "Figma izin isteği");
+        let nav = Nav::default();
+        assert_eq!(
+            open_height(&d, nav),
+            240.0,
+            "tek satırlık istek: kart 54, düğmeler 162"
+        );
         let r = button_rect(&a, Button::Allow);
-        assert_eq!(hit(r.x + 1.0, r.y + 1.0, &a), Some(Button::Allow));
+        assert_eq!(hit(r.x + 1.0, r.y + 1.0, &d, nav), Some(Button::Allow));
         let early = SystemTime::UNIX_EPOCH + Duration::from_millis(300);
         let later = SystemTime::UNIX_EPOCH + Duration::from_secs(2);
         assert_eq!(Button::Allow.command(&a, early), None);
@@ -587,14 +787,14 @@ mod tests {
         // Tamamı görünmeyen istek: "İzin ver" ne tıklanır ne komut üretir.
         let hidden = ask(&"x".repeat(200), false);
         let r = button_rect(&hidden, Button::Allow);
-        assert_eq!(hit(r.x + 1.0, r.y + 1.0, &hidden), None);
+        d.ask = Some(hidden.clone());
+        assert_eq!(hit(r.x + 1.0, r.y + 1.0, &d, nav), None);
         assert_eq!(Button::Allow.command(&hidden, later), None);
         assert_eq!(
             Button::Deny.command(&hidden, later),
             Some(AgentCommand::Deny(7))
         );
-        d.ask = Some(hidden);
-        assert!(open_height(&d) <= crate::panel::OPEN_MAX_H);
+        assert!(open_height(&d, nav) <= OPEN_MAX_H);
     }
 
     #[test]

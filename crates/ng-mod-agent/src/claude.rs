@@ -4,7 +4,12 @@
 
 use serde::Deserialize;
 
-use crate::protocol::{AgentState, MAX_DETAIL, MAX_ID, MAX_TITLE, Message, clean};
+use ng_core::AgentVerb;
+use serde_json::Value;
+
+use crate::protocol::{
+    Activity, AgentState, MAX_DETAIL, MAX_ID, MAX_TARGET, MAX_TITLE, Message, clean,
+};
 
 pub const SOURCE: &str = "claude-code";
 
@@ -18,6 +23,48 @@ struct Hook {
     message: String,
     #[serde(default)]
     notification_type: String,
+    #[serde(default)]
+    tool_name: String,
+    #[serde(default)]
+    tool_input: Value,
+}
+
+/// Komutun ilk satırı; baştaki "cd … &&" asıl komutu gizlemesin.
+fn command_line(command: &str) -> &str {
+    let line = command.trim().lines().next().unwrap_or("");
+    match line.split_once(" && ") {
+        Some((first, rest)) if first.starts_with("cd ") => rest,
+        _ => line,
+    }
+}
+
+/// Araç çağrısının notch'ta gösterilen özeti: tür ve komut, dosya adı ya da aranan.
+fn activity(tool: &str, input: &Value) -> Activity {
+    let field = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
+    let file = |k: &str| field(k).rsplit(['/', '\\']).next().unwrap_or("");
+    let (verb, target) = match tool {
+        "Bash" | "PowerShell" => (AgentVerb::Command, command_line(field("command"))),
+        "Edit" | "Write" | "MultiEdit" => (AgentVerb::Edit, file("file_path")),
+        "NotebookEdit" => (AgentVerb::Edit, file("notebook_path")),
+        "Read" => (AgentVerb::Read, file("file_path")),
+        "Grep" | "Glob" => (AgentVerb::Search, field("pattern")),
+        "WebSearch" => (AgentVerb::Web, field("query")),
+        // Adresin sorgu kısmı gizli anahtar taşıyabilir: yalnız sunucu adı.
+        "WebFetch" => {
+            let url = field("url");
+            let host = url.split("://").nth(1).unwrap_or(url);
+            (
+                AgentVerb::Web,
+                host.split(['/', '?', '#']).next().unwrap_or(""),
+            )
+        }
+        "Task" | "Agent" => (AgentVerb::Task, field("description")),
+        other => (AgentVerb::Other, other.rsplit("__").next().unwrap_or(other)),
+    };
+    Activity {
+        verb,
+        target: clean(target, MAX_TARGET),
+    }
 }
 
 /// Gösterilecek bir durum değilse (ör. boşta hatırlatması) `None`.
@@ -25,6 +72,10 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Message> {
     let h: Hook = serde_json::from_str(json).ok()?;
     let (state, detail) = match h.hook_event_name.as_str() {
         // `PostToolUse`: onaylanan araç bitti, bekleme durumu kalkar.
+        // Claude soru soruyor: yanıt gelene kadar (`PostToolUse`) bekleniyor.
+        "PreToolUse" if h.tool_name == crate::question::TOOL => {
+            (AgentState::Waiting, String::new())
+        }
         "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => (AgentState::Running, String::new()),
         "Stop" => (AgentState::Done, String::new()),
         "Notification" => {
@@ -45,7 +96,11 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Message> {
         .rsplit(['/', '\\'])
         .find(|p| !p.is_empty())
         .unwrap_or_default();
+    let activity = (h.hook_event_name == "PreToolUse" && state == AgentState::Running)
+        .then(|| activity(&h.tool_name, &h.tool_input));
     Some(Message {
+        activity,
+        pids: Vec::new(),
         v: 1,
         source: SOURCE.to_owned(),
         session: h.session_id,
