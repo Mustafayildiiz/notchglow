@@ -3,18 +3,19 @@
 //!
 //! Kanal iş parçacığı geçerli mesajları sınırlı bir kuyruğa koyar ve `Event::Alarm` yollar;
 //! takip UI iş parçacığındadır. Süre dolumu için tek bir duvar saati alarmı kurulur (NF-04).
+//! Yanıt teklifleri (ADR 0037) soru kanalını kullanır ve satırlarına iliştirilir.
 //! Oturumlar `Event::Present` ile notch'a sunulur; sunum kalmadığında geri çekilir.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use ng_core::{
-    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentOption, AgentQuestion, AgentRow,
-    AgentStep, Command, Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass,
-    ViewState, logging,
+    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentOption, AgentQuestion, AgentReply,
+    AgentRow, AgentStep, Command, Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass,
+    ReplyKey, ViewState, logging,
 };
 use ng_platform::alarm::Alarm;
 use ng_platform::pipe::{AskServer, PipeServer, Responder, user_sid};
@@ -23,6 +24,7 @@ use crate::client::{ANSWER_WAIT, QUESTION_WAIT};
 use crate::permission::{Answer, Ask, Decision};
 use crate::protocol::{AgentState, MAX_LINE, Message, Reject, parse_line};
 use crate::question::Question;
+use crate::reply::{self, Draft};
 use crate::sessions::{ERROR_LIT, Session, Tracker};
 
 pub const ID: ModuleId = "agent";
@@ -86,6 +88,8 @@ fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
         now: current,
         past: steps.collect(),
         can_go: ng_platform::jump::has_window(&s.owners),
+        reply: None,
+        sent: None,
     }
 }
 
@@ -174,15 +178,41 @@ struct Pending {
     responder: Responder,
     deadline: Instant,
     choices: Choices,
+    /// Yanıt teklifinde yazılan taslak.
+    draft: Option<Draft>,
 }
 
 impl Pending {
+    /// Oturumun satır kimliği.
+    fn key(&self) -> u64 {
+        key(crate::claude::SOURCE, &self.ask.session)
+    }
+
+    fn offer(&self, now: Instant) -> AgentReply {
+        AgentReply {
+            id: self.id,
+            said: self.ask.text.clone(),
+            draft: self.draft.as_ref().map(|d| (d.text.clone(), d.at)),
+            deadline: SystemTime::now() + self.deadline.saturating_duration_since(now),
+        }
+    }
+
+    /// Yoksayılan, süresi dolan ya da başka yerde yanıtlanan istek agent'a kalır.
     fn answer(self, decision: Decision) {
         let picks = match decision {
             Decision::Answer => self.choices.picks,
             _ => Vec::new(),
         };
-        if let Ok(line) = serde_json::to_vec(&Answer { decision, picks }) {
+        let text = match (decision, self.draft) {
+            (Decision::Reply, Some(d)) => d.text,
+            _ => String::new(),
+        };
+        let answer = Answer {
+            decision,
+            picks,
+            text,
+        };
+        if let Ok(line) = serde_json::to_vec(&answer) {
             self.responder.reply(&line);
         }
     }
@@ -253,6 +283,16 @@ fn echoes(ask: &Ask, m: &Message) -> bool {
     m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
 }
 
+/// Oturumun yeni durumu bekleyen isteği geçersiz kılıyor mu.
+fn overtaken(ask: &Ask, state: AgentState) -> bool {
+    if ask.reply {
+        // `Stop`'un kendi durum hook'u "bitti" der; yalnızca yeni iş teklifi düşürür.
+        state == AgentState::Running
+    } else {
+        ask.questions.is_empty() || state != AgentState::Running
+    }
+}
+
 /// Ekrandaki soru: istek kimliği ve o istekteki sırası.
 type Shown = (u64, usize);
 
@@ -316,6 +356,10 @@ pub struct AgentModule {
     server: Option<PipeServer>,
     askers: Option<AskServer>,
     pending: Vec<Pending>,
+    /// "Bitince yanıtla" açık.
+    replies: bool,
+    /// Notch'tan yollanan yanıtlar, satır kimliğine göre.
+    sent: HashMap<u64, String>,
     /// Gösterilen soru ve ekrana geldiği an.
     head: Option<(Shown, Instant)>,
     alarm: Option<Alarm>,
@@ -325,7 +369,7 @@ pub struct AgentModule {
 }
 
 impl AgentModule {
-    pub fn new(name: String) -> Self {
+    pub fn new(name: String, replies: bool) -> Self {
         Self {
             ask_name: format!("{name}.Ask"),
             name,
@@ -334,6 +378,8 @@ impl AgentModule {
             server: None,
             askers: None,
             pending: Vec::new(),
+            replies,
+            sent: HashMap::new(),
             head: None,
             alarm: None,
             headline: None,
@@ -360,10 +406,7 @@ impl AgentModule {
                     // Çoktan seçmeli soru terminalde henüz sorulmadığı için yalnızca oturum
                     // bitince düşer: aynı oturumun başka araçları çalışmaya devam edebilir.
                     if m.state != AgentState::Waiting {
-                        self.settle(|p| {
-                            p.ask.session == m.session
-                                && (p.ask.questions.is_empty() || m.state != AgentState::Running)
-                        });
+                        self.settle(|p| p.ask.session == m.session && overtaken(&p.ask, m.state));
                     }
                     if m.state == AgentState::Running
                         && self
@@ -373,10 +416,39 @@ impl AgentModule {
                     {
                         continue;
                     }
+                    // Yeni bir işe başlayan ya da duran oturumun yanıtı artık gösterilmez.
+                    if m.state != AgentState::Running || m.activity.is_some() {
+                        self.sent.remove(&key(&m.source, &m.session));
+                    }
                     let owners = ng_platform::jump::identify(&m.pids);
                     let (source, session) = (m.source.clone(), m.session.clone());
                     self.tracker.apply(m, now);
                     self.tracker.own(&source, &session, owners);
+                }
+                Incoming::Ask(id, ask, responder) if ask.reply => {
+                    // Önceki teklif eskidi.
+                    self.settle(|p| p.ask.reply && p.ask.session == ask.session);
+                    let owners = ng_platform::jump::identify(&ask.pids);
+                    let offer = Pending {
+                        id,
+                        ask,
+                        responder,
+                        deadline: now + reply::OFFER,
+                        choices: Choices::default(),
+                        draft: None,
+                    };
+                    // Kullanıcı zaten agent'ın penceresindeyse bekletilmez.
+                    if !self.replies || ng_platform::jump::is_front(&owners) {
+                        offer.answer(Decision::Terminal);
+                        continue;
+                    }
+                    let m = status(&offer.ask, AgentState::Done, String::new(), offer.ask.ts);
+                    self.sent.remove(&offer.key());
+                    self.tracker.apply(m, now);
+                    self.tracker
+                        .own(crate::claude::SOURCE, &offer.ask.session, owners);
+                    self.pending.push(offer);
+                    asked = true;
                 }
                 Incoming::Ask(id, ask, responder) => {
                     let detail = if ask.questions.is_empty() {
@@ -397,6 +469,7 @@ impl AgentModule {
                         responder,
                         deadline: now + wait,
                         choices: Choices::default(),
+                        draft: None,
                     });
                     asked = true;
                 }
@@ -415,6 +488,48 @@ impl AgentModule {
             .partition(done);
         self.pending = keep;
         gone.into_iter().for_each(|p| p.answer(Decision::Terminal));
+    }
+
+    /// Yanıt teklifine notch'tan gelen işlem.
+    fn reply(&mut self, ctx: &mut Ctx<'_>, id: u64, k: ReplyKey) {
+        let now = Instant::now();
+        let Some(i) = self.pending.iter().position(|p| p.id == id && p.ask.reply) else {
+            return;
+        };
+        match k {
+            ReplyKey::Write => {
+                let p = &mut self.pending[i];
+                if p.draft.is_none() {
+                    p.draft = Some(Draft::default());
+                    p.deadline = now + reply::WRITING;
+                }
+            }
+            ReplyKey::Dismiss => {
+                self.pending.remove(i).answer(Decision::Terminal);
+            }
+            ReplyKey::Send => {
+                let written = self.pending[i]
+                    .draft
+                    .as_ref()
+                    .is_some_and(|d| !d.text.trim().is_empty());
+                if !written {
+                    return;
+                }
+                let p = self.pending.remove(i);
+                let m = status(&p.ask, AgentState::Running, String::new(), p.ask.ts);
+                self.tracker.apply(m, now);
+                if let Some(d) = &p.draft {
+                    self.sent.insert(p.key(), d.text.trim().to_owned());
+                }
+                logging::info(ID, "reply_sent");
+                p.answer(Decision::Reply);
+            }
+            edit => match &mut self.pending[i].draft {
+                Some(d) => d.apply(edit, ng_platform::clipboard::read_text),
+                None => return,
+            },
+        }
+        self.publish(ctx, now, false);
     }
 
     /// Oturumun agent penceresini öne getirir.
@@ -449,6 +564,15 @@ impl AgentModule {
                 return;
             }
             AgentCommand::Refresh => return self.publish(ctx, Instant::now(), false),
+            AgentCommand::Reply(id, k) => return self.reply(ctx, id, k),
+            AgentCommand::SetReply(on) => {
+                self.replies = on;
+                if !on {
+                    self.settle(|p| p.ask.reply);
+                    self.publish(ctx, Instant::now(), false);
+                }
+                return;
+            }
             AgentCommand::Allow(id) => (id, Decision::Allow),
             AgentCommand::Deny(id) => (id, Decision::Deny),
             AgentCommand::Terminal(id) => (id, Decision::Terminal),
@@ -460,7 +584,9 @@ impl AgentModule {
         let p = &mut self.pending[i];
         let valid = match decision {
             Decision::Allow => p.ask.allow,
-            Decision::Deny => p.ask.questions.is_empty(),
+            Decision::Deny => p.ask.questions.is_empty() && !p.ask.reply,
+            // Yanıt metni yalnızca `ReplyKey::Send` ile yollanır.
+            Decision::Reply => false,
             Decision::Terminal => true,
             // Son soru yanıtlanana kadar yalnızca ekran güncellenir.
             Decision::Answer => {
@@ -477,6 +603,7 @@ impl AgentModule {
         let p = self.pending.remove(i);
         let now = Instant::now();
         // Terminale bırakılan soru hâlâ bekliyor; yanıtlanan oturum çalışmaya döner.
+        // Bırakılan yanıt teklifinin oturumu zaten bitmiştir.
         if decision != Decision::Terminal {
             let m = status(&p.ask, AgentState::Running, String::new(), p.ask.ts);
             self.tracker.apply(m, now);
@@ -488,6 +615,7 @@ impl AgentModule {
                 Decision::Deny => "ask_denied",
                 Decision::Terminal => "ask_to_terminal",
                 Decision::Answer => "ask_answered",
+                Decision::Reply => "reply_sent",
             },
         );
         p.answer(decision);
@@ -495,6 +623,12 @@ impl AgentModule {
     }
 
     fn publish(&mut self, ctx: &mut Ctx<'_>, now: Instant, asked: bool) {
+        let pending = &self.pending;
+        self.tracker.collapse(|s| {
+            pending
+                .iter()
+                .any(|p| p.ask.session == s.session && s.source == crate::claude::SOURCE)
+        });
         let headline = self.tracker.headline(now);
         let pulse = asked || headline == Some(AgentState::Waiting) && self.headline != headline;
         if headline != self.headline {
@@ -507,7 +641,23 @@ impl AgentModule {
 
     fn present(&mut self, ctx: &mut Ctx<'_>, now: Instant, pulse: bool) {
         let mut d = detail(&self.tracker, now);
-        d.ask = match self.pending.first() {
+        for r in &mut d.rows {
+            r.sent = self.sent.get(&r.key).cloned();
+            r.reply = self
+                .pending
+                .iter()
+                .find(|p| p.ask.reply && p.key() == r.key)
+                .map(|p| p.offer(now));
+        }
+        // Yanıt bekleyen, listede kesilmesin diye onay bekleyenlerin hemen ardında.
+        d.rows.sort_by_key(|r| match (r.light, &r.reply) {
+            (AgentLight::Waiting, _) => 0,
+            (_, Some(_)) => 1,
+            _ => 2,
+        });
+        let offering = d.rows.iter().any(|r| r.reply.is_some());
+        d.lit |= offering;
+        d.ask = match self.pending.iter().find(|p| !p.ask.reply) {
             Some(p) => {
                 let shown = (p.id, p.choices.step());
                 Some(view_of(p, shown_since(&mut self.head, shown, now), now))
@@ -524,7 +674,7 @@ impl AgentModule {
             return;
         }
         let class = match d.light() {
-            _ if d.ask.is_some() => PriorityClass::AgentApproval,
+            _ if d.ask.is_some() || offering => PriorityClass::AgentApproval,
             Some(AgentLight::Waiting | AgentLight::Error) => PriorityClass::AgentApproval,
             _ => PriorityClass::Info,
         };

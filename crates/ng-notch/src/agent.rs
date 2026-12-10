@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use ng_core::i18n::{FluentArgs, I18n};
 use ng_core::{
     AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, AgentStep, AgentVerb, ModuleId,
-    ViewState, agent_text_weight,
+    ReplyKey, ViewState, agent_text_weight,
 };
 use ng_render::{Align, Icon, Painter, RectDip, TextStyle};
 use ng_theme::{Color, Theme, tokens};
@@ -21,6 +21,7 @@ use crate::state::Phase;
 
 mod pages;
 mod question;
+mod reply;
 
 pub(crate) const ID: ModuleId = "agent";
 
@@ -78,6 +79,13 @@ pub enum Button {
     RowGo(u8),
     /// Listede büyüyen kartın "Kaldır"ı.
     RowRemove(u8),
+    /// "Yanıtla" (ADR 0037).
+    Write,
+    /// "Gerek yok" ya da "Vazgeç".
+    Skip,
+    ReplySend,
+    /// Yazma kutusu: klavyeyi geri alır.
+    ReplyBox,
 }
 
 impl Button {
@@ -183,10 +191,17 @@ pub(crate) fn page<'a>(d: &'a AgentDetail, nav: Nav) -> Page<'a> {
     if d.rows.is_empty() {
         return Page::Empty;
     }
-    d.rows
-        .iter()
-        .find(|r| nav.open == Some(r.key))
-        .map_or(Page::List, Page::Detail)
+    if let Some(r) = d.rows.iter().find(|r| nav.open == Some(r.key)) {
+        return Page::Detail(r);
+    }
+    // Tek yanıt teklifi sorular gibi kendiliğinden açılır.
+    let mut offers = d.rows.iter().filter(|r| r.reply.is_some());
+    match (offers.next(), offers.next()) {
+        (Some(r), None) if r.reply.as_ref().is_some_and(|o| nav.backed != Some(o.id)) => {
+            Page::Detail(r)
+        }
+        _ => Page::List,
+    }
 }
 
 /// Tıklama: gezinmeyi uygular, modüle gidecek komut varsa döner.
@@ -214,9 +229,23 @@ pub(crate) fn press(
             };
             None
         }
-        (Button::Back, Page::Detail(_)) => {
+        (Button::Back, Page::Detail(r)) => {
             nav.open = None;
+            if let Some(o) = &r.reply {
+                nav.backed = Some(o.id);
+            }
             None
+        }
+        (Button::Write | Button::Skip | Button::ReplySend | Button::ReplyBox, Page::Detail(r)) => {
+            let id = r.reply.as_ref()?.id;
+            // Başka teklif gelse de sayfa bu oturumda kalır.
+            nav.open = Some(r.key);
+            let key = match b {
+                Button::Skip => ReplyKey::Dismiss,
+                Button::ReplySend => ReplyKey::Send,
+                _ => ReplyKey::Write,
+            };
+            Some(AgentCommand::Reply(id, key))
         }
         (Button::Go, Page::Detail(r)) => r.can_go.then_some(AgentCommand::Go(r.key)),
         (Button::Remove, Page::Detail(r)) => removable(r).then_some(AgentCommand::Remove(r.key)),
@@ -235,7 +264,7 @@ pub(crate) fn press(
 
 /// Yalnız biten ya da hata veren oturum kaldırılır; süren zaten yeniden belirirdi.
 fn removable(r: &AgentRow) -> bool {
-    matches!(r.light, AgentLight::Done | AgentLight::Error)
+    matches!(r.light, AgentLight::Done | AgentLight::Error) && r.reply.is_none()
 }
 
 /// İstek metnine ayrılan satır: bol tutulur, izin verilen metnin tamamı görünür.
@@ -280,7 +309,10 @@ pub(crate) fn hit(x: f32, y: f32, d: &AgentDetail, nav: Nav) -> Option<Button> {
     match page(d, nav) {
         Page::Empty => None,
         Page::List => pages::hit_list(x, y, d, nav),
-        Page::Detail(r) => pages::hit_detail(x, y, r),
+        Page::Detail(r) => match &r.reply {
+            Some(o) => reply::hit(x, y, o),
+            None => pages::hit_detail(x, y, r),
+        },
         Page::Ask(a) => {
             if inside(x, y, pages::BACK) {
                 return Some(Button::Back);
@@ -301,7 +333,10 @@ pub(crate) fn open_height(d: &AgentDetail, nav: Nav) -> f32 {
     match page(d, nav) {
         Page::Empty => 150.0,
         Page::List => pages::list_height(d),
-        Page::Detail(r) => pages::detail_height(r),
+        Page::Detail(r) => match &r.reply {
+            Some(o) => reply::height(o),
+            None => pages::detail_height(r),
+        },
         Page::Ask(a) => match &a.question {
             Some(q) => question::height(q),
             None => permission_height(a),
@@ -378,6 +413,18 @@ pub struct Texts {
     pub thinking: String,
     pub go: String,
     pub remove: String,
+    pub reply: String,
+    pub reply_skip: String,
+    pub reply_cancel: String,
+    pub reply_send: String,
+    pub reply_said: String,
+    pub reply_closes: String,
+    pub reply_hint: String,
+    pub reply_click: String,
+    pub reply_placeholder: String,
+    pub reply_offer: String,
+    pub reply_writing: String,
+    pub reply_sent: String,
     pub disconnected: String,
     pub hint: String,
     /// [`AgentVerb`] sırasıyla: süren ve biten iş adları.
@@ -428,6 +475,18 @@ impl Texts {
             thinking: t("agent-thinking"),
             go: t("agent-go"),
             remove: t("agent-remove"),
+            reply: t("agent-reply"),
+            reply_skip: t("agent-reply-skip"),
+            reply_cancel: t("agent-reply-cancel"),
+            reply_send: t("agent-reply-send"),
+            reply_said: t("agent-reply-said"),
+            reply_closes: t("agent-reply-closes"),
+            reply_hint: t("agent-reply-hint"),
+            reply_click: t("agent-reply-click"),
+            reply_placeholder: t("agent-reply-placeholder"),
+            reply_offer: t("agent-reply-offer"),
+            reply_writing: t("agent-reply-writing"),
+            reply_sent: t("agent-reply-sent"),
             disconnected: t("agent-disconnected"),
             hint: t("agent-disconnected-hint"),
             doing: verbs.map(|v| t(&format!("agent-doing-{v}"))),
@@ -570,11 +629,11 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip, b: Button, enabled: b
     let s = rounded(r, tokens::radius::CONTROL.at(c.look).min(r.h / 2.0));
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let ink = match b {
-        Button::Allow | Button::Send => {
+        Button::Allow | Button::Send | Button::Write | Button::ReplySend => {
             p.fill_shape(s, faded(c.look.accent()));
             c.look.on_accent()
         }
-        Button::Deny | Button::Remove | Button::RowRemove(_) => {
+        Button::Deny | Button::Remove | Button::RowRemove(_) | Button::Skip => {
             p.fill_shape(s, c.c(tokens::color::SURFACE_RAISED));
             p.stroke_shape(s, c.c(tokens::color::STROKE), 1.0);
             primary
@@ -668,7 +727,10 @@ fn panel(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     match page(d, c.ui.agent) {
         Page::Empty => pages::empty(p, c),
         Page::List => pages::list(p, c, d),
-        Page::Detail(r) => pages::detail(p, c, r),
+        Page::Detail(r) => match &r.reply {
+            Some(o) => reply::paint(p, c, r, o),
+            None => pages::detail(p, c, r),
+        },
         Page::Ask(a) => match &a.question {
             Some(q) => question::paint(p, c, a, q),
             None => permission(p, c, a),
@@ -701,6 +763,8 @@ mod tests {
             now: None,
             past: Vec::new(),
             can_go: true,
+            reply: None,
+            sent: None,
         }
     }
 
@@ -787,6 +851,33 @@ mod tests {
         press(Button::Back, &d, &mut nav, now);
         d.ask.as_mut().unwrap().id = 99;
         assert!(matches!(page(&d, nav), Page::Ask(_)));
+    }
+
+    #[test]
+    fn a_single_reply_offer_opens_by_itself() {
+        let offer = |id| ng_core::AgentReply {
+            id,
+            said: "bitti".into(),
+            draft: None,
+            deadline: SystemTime::UNIX_EPOCH,
+        };
+        let mut d = detail(vec![row(AgentLight::Done, 1), row(AgentLight::Running, 2)]);
+        d.rows[0].reply = Some(offer(5));
+        let mut nav = Nav::default();
+        let now = SystemTime::UNIX_EPOCH;
+        assert!(matches!(page(&d, nav), Page::Detail(r) if r.key == 1));
+        press(Button::Back, &d, &mut nav, now);
+        assert!(matches!(page(&d, nav), Page::List));
+        press(Button::Row(0), &d, &mut nav, now);
+        assert_eq!(
+            press(Button::Write, &d, &mut nav, now),
+            Some(AgentCommand::Reply(5, ReplyKey::Write))
+        );
+        // İkinci teklif sayfayı değiştirmez; geri dönünce liste ikisini gösterir.
+        d.rows[1].reply = Some(offer(6));
+        assert!(matches!(page(&d, nav), Page::Detail(r) if r.key == 1));
+        assert!(matches!(page(&d, Nav::default()), Page::List));
+        assert!(!removable(&d.rows[0]), "teklif sürerken kaldırılmaz");
     }
 
     #[test]

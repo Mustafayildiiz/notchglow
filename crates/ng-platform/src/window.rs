@@ -22,8 +22,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VIRTUAL_KEY, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT,
-    VK_SPACE, VK_TAB, VK_UP,
+    VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT,
+    VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GW_HWNDPREV,
@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadCursorW, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE,
-    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE,
+    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
     WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
@@ -131,6 +131,63 @@ pub enum WindowMsg {
     Key(MenuKey),
     /// Menü penceresi etkinliğini yitirdi (başka yere tıklandı) ya da kapatılmak istendi.
     Deactivated,
+    /// Metin yazımı ([`PopupWindow::set_text_input`]).
+    Text(TextKey),
+}
+
+/// Metin yazarken anlamı olan tuşlar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextKey {
+    Char(char),
+    /// Enter.
+    Submit,
+    /// Shift+Enter.
+    Newline,
+    Cancel,
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    /// Ctrl+V.
+    Paste,
+}
+
+/// `ctrl`: yalnız Ctrl basılı (AltGr değil).
+fn text_key(vk: usize, shift: bool, ctrl: bool) -> Option<TextKey> {
+    Some(match VIRTUAL_KEY(vk as u16) {
+        VK_RETURN if shift => TextKey::Newline,
+        VK_RETURN => TextKey::Submit,
+        VK_ESCAPE => TextKey::Cancel,
+        VK_BACK => TextKey::Backspace,
+        VK_DELETE => TextKey::Delete,
+        VK_LEFT => TextKey::Left,
+        VK_RIGHT => TextKey::Right,
+        VK_HOME => TextKey::Home,
+        VK_END => TextKey::End,
+        VIRTUAL_KEY(0x56) if ctrl => TextKey::Paste,
+        _ => return None,
+    })
+}
+
+/// `WM_CHAR` birimini karaktere çevirir; vekil çiftin ilk yarısı `high`'da bekler.
+/// Denetim karakterleri (Enter, Ctrl+V…) tuş olarak ayrıca gelir.
+fn text_char(unit: u16, high: &mut u16) -> Option<char> {
+    if (0xD800..0xDC00).contains(&unit) {
+        *high = unit;
+        return None;
+    }
+    let first = std::mem::take(high);
+    let units = if (0xDC00..0xE000).contains(&unit) {
+        [first, unit]
+    } else {
+        [unit, 0]
+    };
+    char::decode_utf16(units.into_iter().filter(|&u| u != 0))
+        .next()?
+        .ok()
+        .filter(|c| !c.is_control())
 }
 
 /// Menü penceresinde anlamı olan tuşlar; diğerleri okunmaz ve saklanmaz (E-11).
@@ -195,6 +252,9 @@ struct Slot {
     /// Notch: klavye yalnızca pencere kullanıcı isteğiyle öne alınınca gelir
     /// ([`PopupWindow::enable_keys`]); etkinlik kaybı da iletilir.
     keys: std::cell::Cell<bool>,
+    /// Tuşlar metin yazımı olarak iletilir; `high`: bekleyen vekil yarısı.
+    text: std::cell::Cell<bool>,
+    high: std::cell::Cell<u16>,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -264,6 +324,13 @@ impl PopupWindow {
     /// fareyle etkinleşmez; klavye ancak [`Self::activate`] ile gelir.
     pub fn enable_keys(&self) {
         self._slot.keys.set(true);
+    }
+
+    /// Tuşlar metin yazımı olarak iletilir (yanıt kutusu). Klavye yine [`Self::activate`]
+    /// ile gelir.
+    pub fn set_text_input(&self, on: bool) {
+        self._slot.text.set(on);
+        self._slot.high.set(0);
     }
 
     /// Pencereyi öne alır (menü, notch klavye gezinmesi). Sistem izin vermezse `false`.
@@ -463,6 +530,8 @@ impl PopupWindow {
             min_size: std::cell::Cell::new((0, 0)),
             menu,
             keys: std::cell::Cell::new(false),
+            text: std::cell::Cell::new(false),
+            high: std::cell::Cell::new(0),
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -673,6 +742,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         let slot = unsafe { slot_of(hwnd) };
         if let Some(slot) = slot {
             match msg {
+                WM_KEYDOWN if slot.text.get() => {
+                    // SAFETY: Yalnızca tuş durumu okunur.
+                    let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(i32::from(vk.0)) } < 0;
+                    let ctrl = down(VK_CONTROL) && !down(VK_MENU);
+                    if let Some(k) = text_key(wparam.0, down(VK_SHIFT), ctrl) {
+                        dispatch(slot, WindowMsg::Text(k));
+                    }
+                    return LRESULT(0);
+                }
+                WM_CHAR if slot.text.get() => {
+                    let mut high = slot.high.get();
+                    let c = text_char(wparam.0 as u16, &mut high);
+                    slot.high.set(high);
+                    if let Some(c) = c {
+                        dispatch(slot, WindowMsg::Text(TextKey::Char(c)));
+                    }
+                    return LRESULT(0);
+                }
                 WM_KEYDOWN if slot.menu || slot.keys.get() => {
                     // SAFETY: Yalnızca tuş durumu okunur.
                     let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
@@ -910,5 +997,27 @@ mod tests {
         let hit = unsafe { WindowFromPoint(POINT { x: 200, y: 0 }) };
         assert_eq!(hit.0 as isize, w.hwnd().raw(), "şerit isabet almalı");
         w.hide();
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+
+    #[test]
+    fn characters_and_editing_keys_are_told_apart() {
+        let mut high = 0;
+        assert_eq!(text_char(u16::from(b'a'), &mut high), Some('a'));
+        assert_eq!(text_char(0x15F, &mut high), Some('ş'));
+        assert_eq!(text_char(0x0D, &mut high), None);
+        assert_eq!(text_char(0x16, &mut high), None);
+        assert_eq!(text_char(0xD83D, &mut high), None);
+        assert_eq!(text_char(0xDE00, &mut high), Some('\u{1F600}'));
+        assert_eq!(text_char(0xDE00, &mut high), None, "yetim yarı");
+        let enter = usize::from(VK_RETURN.0);
+        assert_eq!(text_key(enter, false, false), Some(TextKey::Submit));
+        assert_eq!(text_key(enter, true, false), Some(TextKey::Newline));
+        assert_eq!(text_key(0x56, false, true), Some(TextKey::Paste));
+        assert_eq!(text_key(0x56, false, false), None);
     }
 }

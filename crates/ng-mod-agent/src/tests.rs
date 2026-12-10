@@ -190,3 +190,40 @@ fn an_old_error_stops_leading() {
     assert_eq!(t.headline(later), Some(AgentState::Running));
     assert_eq!(t.ordered(later).len(), 2, "listede kalır");
 }
+
+#[test]
+fn finished_cards_of_one_project_do_not_pile_up() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    let in_project = |session, state, ts| Message {
+        title: "proje".into(),
+        ..msg(session, state, ts)
+    };
+    let left = |t: &Tracker, now| {
+        let mut v: Vec<String> = t.ordered(now).iter().map(|s| s.session.clone()).collect();
+        v.sort();
+        v
+    };
+    // "b", "a" bitmeden önce de çalışıyordu: "a"nın bitişi görünür kalır.
+    t.apply(in_project("b", AgentState::Running, 1), at(0));
+    t.apply(in_project("a", AgentState::Done, 1), at(1));
+    assert!(!t.collapse(|_| false));
+    // "b" de bitince yalnız o kalır.
+    t.apply(in_project("b", AgentState::Done, 2), at(2));
+    assert!(!t.collapse(|s| s.session == "a"), "korunan kalır");
+    assert!(t.collapse(|_| false));
+    assert_eq!(left(&t, at(2)), ["b"]);
+    // Bitişten sonra açılan oturum eski kartın yerini alır; başka proje ve agent kalır.
+    t.apply(msg("baska", AgentState::Done, 1), at(3));
+    t.apply(
+        Message {
+            source: "y".into(),
+            ..in_project("d", AgentState::Done, 1)
+        },
+        at(3),
+    );
+    t.apply(in_project("c", AgentState::Running, 3), at(4));
+    assert!(t.collapse(|_| false));
+    assert_eq!(left(&t, at(4)), ["baska", "c", "d"]);
+}

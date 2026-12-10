@@ -43,6 +43,7 @@ mod float_rt;
 mod focus_rt;
 mod kbd_rt;
 mod menu_rt;
+mod reply_rt;
 mod update_rt;
 mod volume_rt;
 use crate::visibility::{self, Env, Show};
@@ -237,6 +238,8 @@ pub struct Notch {
     lyrics_view: bool,
     /// Açık bir panel agent sayfasını gösteriyor.
     agent_open: bool,
+    /// Yanıt yazımı (ADR 0037).
+    typing: Option<reply_rt::Typing>,
     /// Sözlerde tekerlekle gezilen yer.
     lyrics_scroll: Scroll,
     /// Işıl'ın gözü kapalı (göz kırpma anı).
@@ -377,6 +380,7 @@ impl Notch {
             kbd_prev: None,
             tab: None,
             agent_open: false,
+            typing: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
             dismissed: false,
@@ -688,7 +692,8 @@ impl Notch {
     fn agent_visibility(&mut self) {
         self.reevaluate_all();
         let hidden = self.views.iter().all(|v| v.machine.is_hidden());
-        if let Some(id) = self.pending_ask().filter(|_| hidden) {
+        let waiting = self.pending_ask().into_iter().chain(self.pending_offers());
+        for id in waiting.filter(|_| hidden).collect::<Vec<_>>() {
             let _ = self.events.send(Event::Command {
                 module: AGENT,
                 command: Command::Agent(ng_core::AgentCommand::Terminal(id)),
@@ -983,6 +988,7 @@ impl Notch {
 
     fn update_clock(&mut self, i: usize) {
         self.watch_agent_page();
+        self.sync_typing();
         let v = &self.views[i];
         let c = self.content_for(i);
         let phase = v.machine.phase();
@@ -1026,7 +1032,12 @@ impl Notch {
                 .then(|| agent::age_wait(d, std::time::SystemTime::now()))
                 .flatten();
             // İzin ekranında kalan saniye.
-            let count = (phase == Phase::Open && d.ask.is_some()).then_some(CLOCK_TICK);
+            let offering = d
+                .rows
+                .iter()
+                .any(|r| r.reply.as_ref().is_some_and(|o| o.draft.is_none()));
+            let count =
+                (phase == Phase::Open && (d.ask.is_some() || offering)).then_some(CLOCK_TICK);
             // Hover büyümesi sürerken kare kare çizilir.
             let grow = (phase == Phase::Open && v.ui.agent.growing(Instant::now()))
                 .then_some(Duration::from_millis(15));
@@ -1530,6 +1541,10 @@ impl Notch {
                 }
                 _ => None,
             };
+            // "Yanıtla" ve kutuya tıklama klavyeyi notch'a alır (tıklama anında izinli).
+            if let Some(ng_core::AgentCommand::Reply(id, ng_core::ReplyKey::Write)) = command {
+                self.start_typing(i, id);
+            }
             for c in [go, command].into_iter().flatten() {
                 let _ = self.events.send(Event::Command {
                     module: AGENT,
@@ -1823,10 +1838,18 @@ impl Notch {
                         continue;
                     }
                     self.views[i].pointer_in = false;
+                    // Yanıt yazılırken panel fare çıkınca kapanmaz.
+                    if self.writing(i).is_some() {
+                        continue;
+                    }
                     self.step(i, Input::PointerLeave);
                 }
                 (Src::Notch, WindowMsg::Key(k)) => self.kbd_key(i, k),
-                (Src::Notch, WindowMsg::Deactivated) => self.kbd_lost(),
+                (Src::Notch, WindowMsg::Text(k)) => self.reply_key(i, k),
+                (Src::Notch, WindowMsg::Deactivated) => {
+                    self.typing_lost(i);
+                    self.kbd_lost();
+                }
                 (Src::Notch, WindowMsg::LButtonDown { x, y }) => {
                     self.kbd_hide_ring(i);
                     // Kullanıcının etkileşimde olduğu öğe (8.1 #11; ADR 0008).

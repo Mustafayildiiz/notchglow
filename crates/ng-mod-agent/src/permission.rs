@@ -30,6 +30,12 @@ pub struct Ask {
     /// Doluysa izin isteği değil, çoktan seçmeli soru (ADR 0035).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Question>,
+    /// Soru değil, biten oturumun yanıt teklifi (ADR 0037).
+    #[serde(default)]
+    pub reply: bool,
+    /// Gönderenin üst süreçleri (yanıt teklifinde: agent penceresi önde mi).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pids: Vec<u32>,
     #[serde(default)]
     pub ts: u64,
 }
@@ -46,6 +52,11 @@ impl Ask {
         let text = clean(&self.text, MAX_DETAIL);
         self.allow &= text == self.text && weight(&text) <= MAX_SHOWN;
         self.text = text;
+        self.pids.truncate(16);
+        if self.reply {
+            self.allow = false;
+            self.questions.clear();
+        }
         if !self.questions.is_empty() {
             self.allow = false;
             if !question::fits(&self.questions) {
@@ -64,6 +75,8 @@ pub enum Decision {
     Terminal,
     /// Soruya seçim yapıldı; seçimler [`Answer::picks`] içinde.
     Answer,
+    /// Biten oturuma yanıt yazıldı; metin [`Answer::text`] içinde.
+    Reply,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,6 +85,8 @@ pub struct Answer {
     /// Her soru için seçilen seçeneklerin sıra numaraları.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,6 +158,8 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Ask> {
         text: clean(&marked, MAX_DETAIL),
         allow,
         questions: Vec::new(),
+        reply: false,
+        pids: Vec::new(),
         ts,
     })
 }
@@ -156,7 +173,7 @@ pub fn hook_output(decision: Decision) -> Option<&'static str> {
         Decision::Deny => Some(
             r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"The user denied this from NotchGlow."}}}"#,
         ),
-        Decision::Terminal | Decision::Answer => None,
+        Decision::Terminal | Decision::Answer | Decision::Reply => None,
     }
 }
 

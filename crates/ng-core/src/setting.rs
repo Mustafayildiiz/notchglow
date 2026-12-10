@@ -62,6 +62,8 @@ pub enum SettingChange {
     UpdateCheck(bool),
     Beta(bool),
     PomodoroSound(bool),
+    /// "Bitince yanıtla" (ADR 0037).
+    ReplyOnDone(bool),
     /// Takvim bağlantısı ekler (adres; ad adresten türetilir, C-01).
     CalendarAdd(String),
     CalendarRemove(usize),
@@ -141,6 +143,7 @@ impl SettingChange {
             Self::UpdateCheck(v) => c.update.check = *v,
             Self::Beta(v) => c.update.beta = *v,
             Self::PomodoroSound(v) => c.pomodoro.sound = *v,
+            Self::ReplyOnDone(v) => c.agent.reply_on_done = *v,
             Self::CalendarAdd(url) => {
                 let s = CalendarSource::named("", url);
                 let cal = &mut c.calendar;
