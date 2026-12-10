@@ -235,6 +235,7 @@ settings-blur = Glass effect
 settings-blur-desc = Glass themes only
 settings-shadow = Shadow
 settings-rim = Edge light
+settings-rim-desc = A soft light behind the notch while music plays
 settings-grain = Grain
 settings-tint = Album tint
 settings-custom-size = Size
