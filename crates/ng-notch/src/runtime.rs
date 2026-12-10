@@ -675,6 +675,15 @@ impl Notch {
         if let Some(m) = self.tab {
             return Some(m);
         }
+        // Yanıt bekleyen izin isteği açılış ekranı kuralının önüne geçer (ADR 0034).
+        let asking = self
+            .selector
+            .get(AGENT)
+            .and_then(|p| p.view.agent())
+            .is_some_and(|d| d.ask.is_some());
+        if asking {
+            return Some(AGENT);
+        }
         let sel = self.selector.select(&self.cfg.priority).primary;
         let avail: Vec<ModuleId> = self.selector.modules().collect();
         placement::open_screen(

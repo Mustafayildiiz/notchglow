@@ -159,7 +159,19 @@ fn echoes(ask: &Ask, m: &Message) -> bool {
     m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
 }
 
-fn view_of(p: &Pending, now: Instant) -> AgentAsk {
+/// Gösterilen sorunun ekrana geldiği an. Yeni bir soru öne geçince sayaç baştan başlar:
+/// yanıtlanan sorunun ardından gelen, çift tıklamayla görülmeden onaylanamaz.
+fn shown_since(head: &mut Option<(u64, Instant)>, id: u64, now: Instant) -> Instant {
+    match *head {
+        Some((shown, since)) if shown == id => since,
+        _ => {
+            *head = Some((id, now));
+            now
+        }
+    }
+}
+
+fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
     let name = if p.ask.title.is_empty() {
         source_name(crate::claude::SOURCE)
     } else {
@@ -175,7 +187,7 @@ fn view_of(p: &Pending, now: Instant) -> AgentAsk {
         tool: p.ask.tool.clone(),
         text: p.ask.text.clone(),
         can_allow: p.ask.allow,
-        asked: SystemTime::now() - now.saturating_duration_since(p.deadline - ANSWER_WAIT),
+        asked: SystemTime::now() - now.saturating_duration_since(since),
         deadline: SystemTime::now() + p.deadline.saturating_duration_since(now),
     }
 }
@@ -188,6 +200,8 @@ pub struct AgentModule {
     server: Option<PipeServer>,
     askers: Option<AskServer>,
     pending: Vec<Pending>,
+    /// Gösterilen soru ve ekrana geldiği an.
+    head: Option<(u64, Instant)>,
     alarm: Option<Alarm>,
     headline: Option<AgentState>,
     /// Notch'ta bir sunum var.
@@ -204,6 +218,7 @@ impl AgentModule {
             server: None,
             askers: None,
             pending: Vec::new(),
+            head: None,
             alarm: None,
             headline: None,
             shown: false,
@@ -305,7 +320,13 @@ impl AgentModule {
 
     fn present(&mut self, ctx: &mut Ctx<'_>, now: Instant, pulse: bool) {
         let mut d = detail(&self.tracker, now);
-        d.ask = self.pending.first().map(|p| view_of(p, now));
+        d.ask = match self.pending.first() {
+            Some(p) => Some(view_of(p, shown_since(&mut self.head, p.id, now), now)),
+            None => {
+                self.head = None;
+                None
+            }
+        };
         if d.rows.is_empty() {
             if std::mem::take(&mut self.shown) {
                 let _ = ctx.events.send(Event::Withdraw { module: ID });
@@ -433,5 +454,21 @@ impl Module for AgentModule {
         self.askers = None;
         self.server = None;
         self.alarm = None;
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_head_question_restarts_the_arm_clock() {
+        let t = Instant::now();
+        let later = t + std::time::Duration::from_secs(5);
+        let mut head = None;
+        assert_eq!(shown_since(&mut head, 1, t), t);
+        assert_eq!(shown_since(&mut head, 1, later), t);
+        // İkinci soru beklerken birinci yanıtlandı: ikincinin sayacı şimdi başlar.
+        assert_eq!(shown_since(&mut head, 2, later), later);
     }
 }

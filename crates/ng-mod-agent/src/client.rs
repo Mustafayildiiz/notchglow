@@ -30,9 +30,9 @@ fn ask(name: &str, question: &Ask, wait: Duration) -> Option<Decision> {
     let mut line = serde_json::to_vec(question).ok()?;
     line.push(b'\n');
     let mut pipe = OpenOptions::new().read(true).write(true).open(name).ok()?;
-    let ours = std::env::current_exe().ok()?;
-    let theirs = server_exe(&pipe)?;
-    if !theirs.as_os_str().eq_ignore_ascii_case(ours.as_os_str()) {
+    // Kısa ad, bağlantı noktası ve harf büyüklüğü farkları yok sayılır.
+    let ours = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    if std::fs::canonicalize(server_exe(&pipe)?).ok()? != ours {
         return None;
     }
     pipe.write_all(&line).ok()?;

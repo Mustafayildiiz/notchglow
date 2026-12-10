@@ -71,10 +71,10 @@ struct Hook {
     tool_input: Value,
 }
 
-/// Görünmeyen ya da yazıyı ters çeviren karakter: gösterilen ile çalışan ayrışabilir.
-fn hidden(c: char) -> bool {
-    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+/// İzin verilebilen karakterler: görünür ASCII, satır sonu ve Latin harfleri. Gerisi
+/// (görünmeyen, yön çeviren, benzeşen karakterler) gösterilen ile çalışanı ayırabilir.
+fn plain(c: char) -> bool {
+    matches!(c, ' '..='~' | '\n' | '\r' | '\u{c0}'..='\u{24f}')
 }
 
 /// Hook girdisi izin isteğiyse soru; soru ve plan araçları kendi akışlarında yanıtlanır.
@@ -102,12 +102,16 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Ask> {
         .tool_input
         .get("dangerouslyDisableSandbox")
         .is_some_and(|v| v.as_bool() != Some(false));
-    // Satır sonları görünür kalır: iki komut tek komut gibi okunmasın.
-    let marked = raw.trim().replace("\r\n", "\n").replace('\n', " \u{23ce} ");
+    // Satır sonları görünür kalır: iki komut tek komut gibi okunmasın. Tek `\r` de
+    // PowerShell'de yeni satırdır.
+    let marked = raw
+        .trim()
+        .replace("\r\n", "\n")
+        .replace(['\r', '\n'], " \u{23ce} ");
     let allow = whole
         && !raw.trim().is_empty()
         && !unsandboxed
-        && !raw.chars().any(hidden)
+        && raw.trim().chars().all(plain)
         && weight(&marked) <= MAX_SHOWN
         // Art arda boşluklar teke indirileceği için metni gizleyebilir.
         && !marked.contains("    ");
@@ -175,6 +179,10 @@ mod tests {
         assert!(!bash("echo \u{202e}x").allow, "yön karakteri");
         assert!(!bash("echo a\u{1b}[2K").allow, "denetim karakteri");
         assert!(!bash("ls      ; curl x").allow, "boşlukla gizleme");
+        assert!(!bash("ls\u{2028}rm x").allow, "satır ayırıcı");
+        assert!(!bash("ls \u{3164}").allow, "görünmeyen harf");
+        assert_eq!(bash("ls\rrm x").text, "ls \u{23ce} rm x");
+        assert!(bash("type C:\\Ödev\\şiir.txt").allow);
         let open = serde_json::json!({ "command": "ls", "dangerouslyDisableSandbox": true });
         assert!(!hook("Bash", open).unwrap().allow);
         let edit = serde_json::json!({ "file_path": "C:/a.rs", "new_string": "x" });

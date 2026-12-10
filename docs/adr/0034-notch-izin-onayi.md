@@ -17,14 +17,19 @@ Gösterim tek başına az işe yarıyor: onay bekleyen agent için yine terminal
 - **Sunucu doğrulaması:** hook istemcisi, kanalı açan sürecin kendisiyle aynı exe olduğunu denetler;
   değilse soruyu yollamaz. Hook komutu bu yüzden çalışan uygulamanın exe'sini göstermelidir.
 - **Yalnızca tıklamayla:** izin yalnız "İzin ver" tıklamasıyla verilir. "Her zaman izin ver" yoktur.
-  Düğmeler belirdikten sonraki 600 ms tıklama sayılmaz.
+  Soru ekrana geldikten sonraki 600 ms tıklama sayılmaz; sıradaki soru öne geçince süre baştan başlar.
+  Bekleyen soru varken panel Agent sayfasında açılır.
 - **Tamamı görünmeyen onaylanmaz:** "İzin ver" yalnız `Bash`, `PowerShell`, `WebFetch` ve `Read` için,
-  metin 140 birime sığıyorsa açıktır. Dosya yazan araçlar, uzun komut, korumasız çalıştırma, denetim ya
-  da yön karakteri ve art arda boşluk terminale kalır. Satır sonları görünür işaretle gösterilir; metin
+  metin 140 birime sığıyorsa ve yalnız görünür ASCII ile Latin harflerinden oluşuyorsa açıktır. Dosya
+  yazan araçlar, uzun komut, korumasız çalıştırma, başka karakterler ve art arda boşluk terminale kalır. Satır sonları görünür işaretle gösterilir; metin
   karta sığana kadar küçülür.
 - **Varsayılan terminal:** 55 sn yanıt yoksa, uygulama kapalıysa ya da kanal doluysa hook hiçbir çıktı
   yazmaz; soruyu Claude Code'un kendisi sorar.
 - **Log:** yalnız `ask_allowed`, `ask_denied`, `ask_to_terminal`; komut metni yazılmaz.
+
+## Klavye
+
+İzin düğmeleri notch'ta klavyeyle gezinmeye (V-08) bilerek eklenmedi: yanlışlıkla Enter onay vermesin.
 
 ## Kurulum
 
