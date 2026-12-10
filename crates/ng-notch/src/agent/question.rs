@@ -3,17 +3,15 @@
 //! "Agent — soru (tek seçim)" ve "Agent — soru (çoklu seçim)". Tek seçimde karta tıklamak
 //! yanıttır; çoklu seçimde işaretlenip "Gönder" denir.
 
-use std::time::SystemTime;
-
-use ng_core::{AgentAsk, AgentCommand, AgentOption, AgentQuestion, agent_text_weight};
+use ng_core::{AgentAsk, AgentCommand, AgentLight, AgentOption, AgentQuestion, agent_text_weight};
 use ng_render::{Align, Icon, Painter, RectDip};
 use ng_theme::tokens;
 
-use super::{BUTTON_H, Button, FOOT, LINE_H, badge_ink, button, card, fitted, title};
+use super::{BUTTON_H, Button, FOOT, LINE_H, button, card, countdown, fitted, pages};
 use crate::paint::{Ctx, hover_layer, rounded, style};
 use crate::panel::Hit;
 
-const TEXT_Y: f32 = 86.0;
+const TEXT_Y: f32 = 96.0;
 const GAP: f32 = 8.0;
 const DESCRIPTION_H: f32 = 16.0;
 const MARK: f32 = 16.0;
@@ -23,7 +21,7 @@ fn text_lines(text: &str) -> f32 {
 }
 
 fn options_top(text: &str) -> f32 {
-    TEXT_Y + LINE_H * text_lines(text) + 12.0
+    TEXT_Y + LINE_H * text_lines(text) + 8.0
 }
 
 /// Bir sorunun alt satırının en erken başlayabileceği yer.
@@ -57,7 +55,7 @@ fn foot_y(q: &AgentQuestion) -> f32 {
 fn button_rect(q: &AgentQuestion, b: Button) -> RectDip {
     let y = foot_y(q);
     match b {
-        Button::Send => RectDip::new(20.0, y, 112.0, BUTTON_H),
+        Button::Send => RectDip::new(20.0, y, 140.0, BUTTON_H),
         _ => RectDip::new(230.0, y, 150.0, BUTTON_H),
     }
 }
@@ -101,10 +99,18 @@ fn option(p: &mut Painter<'_>, c: &Ctx<'_>, q: &AgentQuestion, i: usize) {
     } else {
         tokens::color::SURFACE_RAISED
     };
-    card(p, c, r, c.c(fill));
+    let hover = c.ui.hover == Hit::Agent(Button::Option(i as u8));
+    // Üstündeki kart yana biraz büyür; yüksekliği değişmez, kartlar kaymaz.
+    let wide = if hover {
+        RectDip::new(r.x - 6.0, r.y, r.w + 12.0, r.h)
+    } else {
+        r
+    };
+    card(p, c, wide, c.c(fill));
     let primary = c.c(tokens::color::TEXT_PRIMARY);
-    if c.ui.hover == Hit::Agent(Button::Option(i as u8)) {
-        let s = rounded(c.at(r), tokens::radius::CARD.at(c.look));
+    pages::edge(p, c, wide, hover, None);
+    if hover {
+        let s = rounded(c.at(wide), tokens::radius::CARD.at(c.look));
         p.fill_shape(s, hover_layer(primary));
     }
     let mut x = r.x + 12.0;
@@ -154,7 +160,6 @@ fn option(p: &mut Painter<'_>, c: &Ctx<'_>, q: &AgentQuestion, i: usize) {
 
 pub(super) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, q: &AgentQuestion) {
     let t = &c.texts.agent;
-    title(p, c, &a.name, 260.0);
     let label = if q.total > 1 {
         t.question_of
             .replace("{i}", &(q.step + 1).to_string())
@@ -162,7 +167,7 @@ pub(super) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, q: &AgentQue
     } else {
         t.question.clone()
     };
-    badge_ink(p, c, &label, c.look.accent(), c.look.on_accent());
+    pages::head(p, c, &a.project, &a.agent, AgentLight::Waiting, &label);
     fitted(
         p,
         c,
@@ -178,22 +183,7 @@ pub(super) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, q: &AgentQue
     for i in 0..q.options.len() {
         option(p, c, q, i);
     }
-    // Kalan süre: dolunca soru terminalde sorulur.
-    let left = a
-        .deadline
-        .duration_since(SystemTime::now())
-        .map_or(0, |d| d.as_secs());
-    let x = if q.multi { 144.0 } else { 20.0 };
-    p.text(
-        &t.seconds.replace("{n}", &left.to_string()),
-        c.at(RectDip::new(x, foot_y(q) + 6.0, 70.0, 16.0)),
-        style(
-            tokens::r#type::TYPE_12,
-            400,
-            c.c(tokens::color::TEXT_SECONDARY),
-            Align::Start,
-        ),
-    );
+    countdown(p, c, a, if q.multi { 172.0 } else { 20.0 }, foot_y(q));
     if q.multi {
         let n = q.selected.count_ones().to_string();
         button(

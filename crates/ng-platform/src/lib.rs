@@ -48,6 +48,7 @@ pub mod geom;
 pub mod guard;
 pub mod hotkey;
 pub mod http;
+pub mod jump;
 pub mod monitor;
 pub mod open;
 pub mod pipe;

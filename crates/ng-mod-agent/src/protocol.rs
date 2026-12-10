@@ -3,6 +3,7 @@
 //! `{"v":1,"source":"…","session":"…","state":"running|waiting|done|error","title":"…",`
 //! `"detail":"…","ts":<unix ms>}`. Bilinmeyen alanlar yok sayılır; hatalı satır atılır (A-04).
 
+use ng_core::AgentVerb;
 use serde::{Deserialize, Serialize};
 
 /// Bir satırın en büyük boyu (bayt).
@@ -12,6 +13,15 @@ pub const MAX_ID: usize = 128;
 /// Gösterilen metinlerin en büyük karakter sayısı; uzunu kırpılır.
 pub const MAX_TITLE: usize = 80;
 pub const MAX_DETAIL: usize = 200;
+pub const MAX_TARGET: usize = 80;
+
+/// Agent'ın başlattığı iş: `{"verb":"command|edit|read|search|web|task|other","target":"…"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub verb: AgentVerb,
+    #[serde(default)]
+    pub target: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,6 +45,12 @@ pub struct Message {
     /// Gönderenin saati (unix ms); 0: verilmedi.
     #[serde(default)]
     pub ts: u64,
+    /// Doluysa bu mesaj yeni bir işin başladığını bildirir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+    /// Gönderenin üst süreçleri, yakından uzağa ("Agent'a git").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pids: Vec<u32>,
 }
 
 /// Mesajın neden atıldığı (günlüğe yalnızca bu yazılır, içerik yazılmaz).
@@ -86,5 +102,9 @@ pub fn parse_line(line: &str) -> Result<Message, Reject> {
     }
     m.title = clean(&m.title, MAX_TITLE);
     m.detail = clean(&m.detail, MAX_DETAIL);
+    if let Some(a) = &mut m.activity {
+        a.target = clean(&a.target, MAX_TARGET);
+    }
+    m.pids.truncate(ng_platform::jump::MAX_ANCESTORS);
     Ok(m)
 }

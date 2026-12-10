@@ -195,13 +195,45 @@ pub enum AgentLight {
 /// Agent panelindeki bir oturum satırı (ADR 0032). Ad ve ayrıntı veridir, log'a yazılmaz.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentRow {
-    /// "Claude Code · notchglow".
-    pub name: String,
+    /// Oturumun kimliği (süreç boyunca sabit).
+    pub key: u64,
+    /// Proje klasörü; bilinmiyorsa agent'ın adı.
+    pub project: String,
+    /// "Claude Code", "Codex"…; proje yerine yazıldıysa boş.
+    pub agent: String,
     /// Kaynağın bildirdiği ayrıntı; boşsa panel durum adını yazar.
     pub detail: String,
     pub light: AgentLight,
     /// Durumun başladığı an ("4 dk" için).
     pub since: SystemTime,
+    /// Şu an süren iş.
+    pub now: Option<AgentStep>,
+    /// Önceki işler, en yenisi önce.
+    pub past: Vec<AgentStep>,
+    /// Agent'ın penceresi bulunabilir.
+    pub can_go: bool,
+}
+
+/// Agent'ın yaptığı işin türü; metnini notch dile göre kurar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentVerb {
+    Command,
+    Edit,
+    Read,
+    Search,
+    Web,
+    Task,
+    #[serde(other)]
+    Other,
+}
+
+/// Bir iş: türü ve hedefi (komut, dosya adı…). Metin veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentStep {
+    pub verb: AgentVerb,
+    pub target: String,
+    pub at: SystemTime,
 }
 
 /// Agent panelinin verisi: oturumlar öne çıkma sırasıyla (onay bekleyen önce).
@@ -219,8 +251,10 @@ pub struct AgentDetail {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentAsk {
     pub id: u64,
-    /// "Claude Code · notchglow".
-    pub name: String,
+    /// Soran oturum ([`AgentRow::key`]).
+    pub key: u64,
+    pub project: String,
+    pub agent: String,
     pub tool: String,
     /// İsteğin gösterilen biçimi (komut, adres ya da yol).
     pub text: String,
@@ -282,6 +316,8 @@ pub enum AgentCommand {
         step: u8,
         option: u8,
     },
+    /// Oturumun (anahtarıyla) penceresini öne getirir.
+    Go(u64),
     /// Çoklu seçimde işaretlenenleri gönderir.
     Send {
         id: u64,

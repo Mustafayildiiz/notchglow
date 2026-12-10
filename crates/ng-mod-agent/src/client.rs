@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ng_platform::jump::ancestors;
 use ng_platform::pipe::server_exe;
 
 use crate::claude::from_hook;
@@ -102,7 +103,9 @@ pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
         let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
         return permission::hook_output(answer.decision);
     }
-    send(&pipe_name(dev)?, &from_hook(text, ts)?);
+    let mut message = from_hook(text, ts)?;
+    message.pids = ancestors();
+    send(&pipe_name(dev)?, &message);
     None
 }
 

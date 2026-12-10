@@ -6,13 +6,15 @@
 //! Oturumlar `Event::Present` ile notch'a sunulur; sunum kalmadığında geri çekilir.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use ng_core::{
-    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentOption, AgentQuestion, AgentRow, Command,
-    Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass, ViewState, logging,
+    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentOption, AgentQuestion, AgentRow,
+    AgentStep, Command, Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass,
+    ViewState, logging,
 };
 use ng_platform::alarm::Alarm;
 use ng_platform::pipe::{AskServer, PipeServer, Responder, user_sid};
@@ -21,7 +23,7 @@ use crate::client::{ANSWER_WAIT, QUESTION_WAIT};
 use crate::permission::{Answer, Ask, Decision};
 use crate::protocol::{AgentState, MAX_LINE, Message, Reject, parse_line};
 use crate::question::Question;
-use crate::sessions::Tracker;
+use crate::sessions::{Session, Tracker};
 
 pub const ID: ModuleId = "agent";
 
@@ -34,6 +36,8 @@ pub const DONE_LIT: Duration = Duration::from_secs(3);
 fn source_name(source: &str) -> String {
     match source {
         "claude-code" => "Claude Code".to_owned(),
+        "codex" => "Codex".to_owned(),
+        "antigravity" => "Antigravity".to_owned(),
         other => other.to_owned(),
     }
 }
@@ -47,22 +51,51 @@ fn light(s: AgentState) -> AgentLight {
     }
 }
 
+/// Oturumun süreç boyunca sabit kimliği.
+fn key(source: &str, session: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    (source, session).hash(&mut h);
+    h.finish()
+}
+
+/// Proje adı ve agent adı; proje bilinmiyorsa yalnız agent adı.
+fn names(source: &str, title: &str) -> (String, String) {
+    if title.is_empty() {
+        (source_name(source), String::new())
+    } else {
+        (title.to_owned(), source_name(source))
+    }
+}
+
+fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
+    let at = |t: Instant| wall - now.saturating_duration_since(t);
+    let mut steps = s.steps.iter().map(|(a, t)| AgentStep {
+        verb: a.verb,
+        target: a.target.clone(),
+        at: at(*t),
+    });
+    let current = s.busy.then(|| steps.next()).flatten();
+    let (project, agent) = names(&s.source, &s.title);
+    AgentRow {
+        key: key(&s.source, &s.session),
+        project,
+        agent,
+        detail: s.detail.clone(),
+        light: light(s.state),
+        since: at(s.entered),
+        now: current,
+        past: steps.collect(),
+        can_go: !s.pids.is_empty(),
+    }
+}
+
 /// Oturumlardan panel verisi; `now` anında ışığın yanıp yanmadığı da hesaplanır.
 pub fn detail(tracker: &Tracker, now: Instant) -> AgentDetail {
     let wall = SystemTime::now();
     let rows: Vec<AgentRow> = tracker
         .ordered()
         .into_iter()
-        .map(|s| AgentRow {
-            name: if s.title.is_empty() {
-                source_name(&s.source)
-            } else {
-                format!("{} \u{b7} {}", source_name(&s.source), s.title)
-            },
-            detail: s.detail.clone(),
-            light: light(s.state),
-            since: wall - now.saturating_duration_since(s.seen),
-        })
+        .map(|s| row(s, now, wall))
         .collect();
     let lit = tracker
         .ordered()
@@ -199,6 +232,8 @@ fn status(ask: &Ask, state: AgentState, detail: String, ts: u64) -> Message {
         title: ask.title.clone(),
         detail,
         ts,
+        activity: None,
+        pids: Vec::new(),
     }
 }
 
@@ -225,15 +260,7 @@ fn shown_since(head: &mut Option<(Shown, Instant)>, id: Shown, now: Instant) -> 
 }
 
 fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
-    let name = if p.ask.title.is_empty() {
-        source_name(crate::claude::SOURCE)
-    } else {
-        format!(
-            "{} \u{b7} {}",
-            source_name(crate::claude::SOURCE),
-            p.ask.title
-        )
-    };
+    let (project, agent) = names(crate::claude::SOURCE, &p.ask.title);
     let step = p.choices.step();
     let options = |q: &Question| -> Vec<AgentOption> {
         q.options
@@ -261,7 +288,9 @@ fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
     AgentAsk {
         question,
         id: p.id,
-        name,
+        key: key(crate::claude::SOURCE, &p.ask.session),
+        project,
+        agent,
         tool: p.ask.tool.clone(),
         text: p.ask.text.clone(),
         can_allow: p.ask.allow,
@@ -376,9 +405,24 @@ impl AgentModule {
         gone.into_iter().for_each(|p| p.answer(Decision::Terminal));
     }
 
+    /// Oturumun agent penceresini öne getirir.
+    fn go(&self, wanted: u64) {
+        let found = self
+            .tracker
+            .ordered()
+            .into_iter()
+            .find(|s| key(&s.source, &s.session) == wanted);
+        if let Some(s) = found
+            && !ng_platform::jump::focus(&s.pids, &s.title)
+        {
+            logging::warn(ID, "agent_window_not_found");
+        }
+    }
+
     /// Kullanıcının notch'taki yanıtı.
     fn command(&mut self, ctx: &mut Ctx<'_>, c: AgentCommand) {
         let (id, decision) = match c {
+            AgentCommand::Go(key) => return self.go(key),
             AgentCommand::Allow(id) => (id, Decision::Allow),
             AgentCommand::Deny(id) => (id, Decision::Deny),
             AgentCommand::Terminal(id) => (id, Decision::Terminal),

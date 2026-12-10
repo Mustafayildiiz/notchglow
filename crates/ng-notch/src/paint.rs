@@ -178,6 +178,8 @@ pub(crate) struct Ui {
     /// Klavyeyle odaklanan öğe (V-08): halkası çizilir. Fareyle tıklayınca ya da klavye
     /// gezinmesi bitince `None`.
     pub kbd: Option<Hit>,
+    /// Agent panelinde açık sayfa ve hover büyümesi.
+    pub agent: crate::agent::Nav,
 }
 
 /// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,

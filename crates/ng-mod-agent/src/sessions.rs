@@ -4,10 +4,12 @@
 
 use std::time::{Duration, Instant};
 
-use crate::protocol::{AgentState, Message};
+use crate::protocol::{Activity, AgentState, Message};
 
 /// Aynı anda izlenen en çok oturum.
 pub const MAX_SESSIONS: usize = 8;
+/// Oturum başına tutulan en çok iş (süren dahil).
+pub const MAX_STEPS: usize = 5;
 
 /// Haber gelmeyen oturumun ne kadar gösterileceği.
 pub fn lifetime(state: AgentState) -> Duration {
@@ -30,6 +32,28 @@ pub struct Session {
     ts: u64,
     /// Son mesajın geldiği an.
     pub seen: Instant,
+    /// Bu duruma geçilen an.
+    pub entered: Instant,
+    /// Başlayan işler, en yenisi önce.
+    pub steps: Vec<(Activity, Instant)>,
+    /// İlk iş hâlâ sürüyor.
+    pub busy: bool,
+    pub pids: Vec<u32>,
+}
+
+impl Session {
+    fn record(&mut self, activity: Option<Activity>, now: Instant) {
+        match activity {
+            Some(a) => {
+                self.steps.insert(0, (a, now));
+                self.steps.truncate(MAX_STEPS);
+                self.busy = true;
+            }
+            // Onay bildirimi süren işi bitirmez.
+            None if self.state != AgentState::Waiting => self.busy = false,
+            None => {}
+        }
+    }
 }
 
 /// Öne çıkan durum sırası: onay bekleyen, hata, çalışan, biten.
@@ -58,7 +82,7 @@ impl Tracker {
             if self.list.len() >= MAX_SESSIONS {
                 self.evict();
             }
-            self.list.push(Session {
+            let mut s = Session {
                 source: m.source,
                 session: m.session,
                 state: m.state,
@@ -66,7 +90,13 @@ impl Tracker {
                 detail: m.detail,
                 ts: m.ts,
                 seen: now,
-            });
+                entered: now,
+                steps: Vec::new(),
+                busy: false,
+                pids: m.pids,
+            };
+            s.record(m.activity, now);
+            self.list.push(s);
             return true;
         };
         let s = &mut self.list[i];
@@ -79,8 +109,19 @@ impl Tracker {
         } else {
             m.title
         };
-        let changed = s.state != m.state || s.title != title || s.detail != m.detail;
+        let changed = s.state != m.state
+            || s.title != title
+            || s.detail != m.detail
+            || m.activity.is_some()
+            || s.busy;
+        if s.state != m.state {
+            s.entered = now;
+        }
         s.state = m.state;
+        if !m.pids.is_empty() {
+            s.pids = m.pids;
+        }
+        s.record(m.activity, now);
         s.title = title;
         s.detail = m.detail;
         s.ts = m.ts.max(s.ts);
