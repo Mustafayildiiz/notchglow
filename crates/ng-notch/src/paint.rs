@@ -18,7 +18,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{calendar, firefly, focus, pomodoro, update};
+use crate::{agent, calendar, firefly, focus, pomodoro, update};
 
 /// Güncelleme satırı ve bildirimi (S-09).
 #[derive(Debug, Clone, Default)]
@@ -77,6 +77,8 @@ pub struct Texts {
     pub pomodoro: pomodoro::Texts,
     /// Takvim metinleri (C-02).
     pub calendar: calendar::Texts,
+    /// Agent metinleri (A-02).
+    pub agent: agent::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
@@ -139,6 +141,7 @@ impl Texts {
             },
             pomodoro: pomodoro::Texts::from_i18n(i),
             calendar: calendar::Texts::from_i18n(i),
+            agent: agent::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             themes: [
                 "theme-liquid-glass",
@@ -296,7 +299,7 @@ pub(crate) fn rounded(r: RectDip, radius: f32) -> ShapeDip {
 }
 
 /// Kapalı hapın saati ("SS:DD", yerel). Dakika başında yeniden çizilir (runtime).
-fn clock_text() -> String {
+pub(crate) fn clock_text() -> String {
     ng_platform::clock::now().hm()
 }
 
@@ -322,6 +325,14 @@ fn cover(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip) {
 
 /// İçeriği çizer (gövde dolgusundan sonra).
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    if let Some((v, d)) = c.content.and_then(|v| v.agent().map(|d| (v, d))) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        agent::content(p, c, v, d);
+        focus_ring(p, c);
+        return;
+    }
     if let Some((v, d)) = c.content.and_then(|v| v.calendar().map(|d| (v, d))) {
         if c.phase == Phase::Open {
             tabs(p, c);
@@ -360,6 +371,8 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Hit::Volume => (panel::volume_handle(c.shape.rect.h), 7.0),
         Hit::PopOut => (panel::popout(), 12.0),
         Hit::Row(k) => (panel::row(k), 10.0),
+        // Agent düğmeleri üzerine gelmeyi kendileri çizer.
+        Hit::Agent(_) => return,
         Hit::Pomodoro(b) => {
             let Some(d) = c.content.and_then(ViewState::pomodoro) else {
                 return;

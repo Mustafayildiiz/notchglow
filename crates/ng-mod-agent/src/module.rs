@@ -3,16 +3,22 @@
 //!
 //! Kanal iş parçacığı geçerli mesajları sınırlı bir kuyruğa koyar ve `Event::Alarm` yollar;
 //! takip UI iş parçacığındadır. Süre dolumu için tek bir duvar saati alarmı kurulur (NF-04).
-//! Notch gösterimi sonraki dilimde; şimdilik yalnızca öne çıkan durum günlüğe yazılır.
+//! Oturumlar `Event::Present` ile notch'a sunulur; sunum kalmadığında geri çekilir.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
-use ng_core::{Ctx, Event, Module, ModuleError, ModuleId, logging};
+use ng_core::{
+    AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, Command, Ctx, Detail, Event, Module,
+    ModuleError, ModuleId, PriorityClass, ViewState, logging,
+};
 use ng_platform::alarm::Alarm;
-use ng_platform::pipe::{PipeServer, user_sid};
+use ng_platform::pipe::{AskServer, PipeServer, Responder, user_sid};
 
+use crate::client::ANSWER_WAIT;
+use crate::permission::{Answer, Ask, Decision};
 use crate::protocol::{AgentState, MAX_LINE, Message, Reject, parse_line};
 use crate::sessions::Tracker;
 
@@ -20,12 +26,64 @@ pub const ID: ModuleId = "agent";
 
 /// İşlenmeyi bekleyen en çok mesaj; dolarsa en eskisi düşer.
 const QUEUE: usize = 64;
+/// Biten oturumun ışığı bu kadar yanar (A-05, Figma "Bileşen/Agent Işığı").
+pub const DONE_LIT: Duration = Duration::from_secs(3);
+
+/// Kaynağın okunur adı; bilinmeyen kaynak kendi adıyla gösterilir.
+fn source_name(source: &str) -> String {
+    match source {
+        "claude-code" => "Claude Code".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn light(s: AgentState) -> AgentLight {
+    match s {
+        AgentState::Running => AgentLight::Running,
+        AgentState::Waiting => AgentLight::Waiting,
+        AgentState::Done => AgentLight::Done,
+        AgentState::Error => AgentLight::Error,
+    }
+}
+
+/// Oturumlardan panel verisi; `now` anında ışığın yanıp yanmadığı da hesaplanır.
+pub fn detail(tracker: &Tracker, now: Instant) -> AgentDetail {
+    let wall = SystemTime::now();
+    let rows: Vec<AgentRow> = tracker
+        .ordered()
+        .into_iter()
+        .map(|s| AgentRow {
+            name: if s.title.is_empty() {
+                source_name(&s.source)
+            } else {
+                format!("{} \u{b7} {}", source_name(&s.source), s.title)
+            },
+            detail: s.detail.clone(),
+            light: light(s.state),
+            since: wall - now.saturating_duration_since(s.seen),
+        })
+        .collect();
+    let lit = tracker
+        .ordered()
+        .iter()
+        .any(|s| s.state != AgentState::Done || now.saturating_duration_since(s.seen) < DONE_LIT);
+    AgentDetail {
+        rows,
+        lit,
+        ask: None,
+    }
+}
 
 /// Geçerli kullanıcının kanal adı; hook istemcisi de bunu kullanır. `dev` derlemesinin
 /// deneme örneği ayrı ad alır.
 pub fn pipe_name(dev: bool) -> Option<String> {
     let dev = if dev { ".Dev" } else { "" };
     Some(format!(r"\\.\pipe\NotchGlow{dev}.Agent.{}", user_sid()?))
+}
+
+/// Soru-yanıt kanalının adı.
+pub fn ask_name(dev: bool) -> Option<String> {
+    Some(format!("{}.Ask", pipe_name(dev)?))
 }
 
 fn reject_kind(r: Reject) -> &'static str {
@@ -47,54 +105,277 @@ fn state_kind(s: Option<AgentState>) -> &'static str {
     }
 }
 
-type Queue = Arc<Mutex<VecDeque<Message>>>;
+/// Kanal iş parçacıklarından modüle gelenler.
+enum Incoming {
+    Status(Message),
+    Ask(u64, Ask, Responder),
+    /// Soran gitti (terminalde yanıtlandı ya da süresi doldu).
+    Gone(u64),
+}
+
+type Queue = Arc<Mutex<VecDeque<Incoming>>>;
+
+fn push(queue: &Queue, item: Incoming) {
+    if let Ok(mut q) = queue.lock() {
+        if q.len() >= QUEUE {
+            q.pop_front();
+        }
+        q.push_back(item);
+    }
+}
+
+/// Yanıt bekleyen soru.
+struct Pending {
+    id: u64,
+    ask: Ask,
+    responder: Responder,
+    deadline: Instant,
+}
+
+impl Pending {
+    fn answer(self, decision: Decision) {
+        if let Ok(line) = serde_json::to_vec(&Answer { decision }) {
+            self.responder.reply(&line);
+        }
+    }
+}
+
+fn status(ask: &Ask, state: AgentState, detail: String, ts: u64) -> Message {
+    Message {
+        v: 1,
+        source: crate::claude::SOURCE.to_owned(),
+        session: ask.session.clone(),
+        state,
+        title: ask.title.clone(),
+        detail,
+        ts,
+    }
+}
+
+/// Soruyla aynı anda koşan hook'ların (araç öncesi, izin bildirimi) süre payı, ms.
+const ECHO: u64 = 2_000;
+
+fn echoes(ask: &Ask, m: &Message) -> bool {
+    m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
+}
+
+/// Gösterilen sorunun ekrana geldiği an. Yeni bir soru öne geçince sayaç baştan başlar:
+/// yanıtlanan sorunun ardından gelen, çift tıklamayla görülmeden onaylanamaz.
+fn shown_since(head: &mut Option<(u64, Instant)>, id: u64, now: Instant) -> Instant {
+    match *head {
+        Some((shown, since)) if shown == id => since,
+        _ => {
+            *head = Some((id, now));
+            now
+        }
+    }
+}
+
+fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
+    let name = if p.ask.title.is_empty() {
+        source_name(crate::claude::SOURCE)
+    } else {
+        format!(
+            "{} \u{b7} {}",
+            source_name(crate::claude::SOURCE),
+            p.ask.title
+        )
+    };
+    AgentAsk {
+        id: p.id,
+        name,
+        tool: p.ask.tool.clone(),
+        text: p.ask.text.clone(),
+        can_allow: p.ask.allow,
+        asked: SystemTime::now() - now.saturating_duration_since(since),
+        deadline: SystemTime::now() + p.deadline.saturating_duration_since(now),
+    }
+}
 
 pub struct AgentModule {
     name: String,
+    ask_name: String,
     queue: Queue,
     tracker: Tracker,
     server: Option<PipeServer>,
+    askers: Option<AskServer>,
+    pending: Vec<Pending>,
+    /// Gösterilen soru ve ekrana geldiği an.
+    head: Option<(u64, Instant)>,
     alarm: Option<Alarm>,
     headline: Option<AgentState>,
+    /// Notch'ta bir sunum var.
+    shown: bool,
 }
 
 impl AgentModule {
     pub fn new(name: String) -> Self {
         Self {
+            ask_name: format!("{name}.Ask"),
             name,
             queue: Queue::default(),
             tracker: Tracker::default(),
             server: None,
+            askers: None,
+            pending: Vec::new(),
+            head: None,
             alarm: None,
             headline: None,
+            shown: false,
         }
     }
 
-    fn update(&mut self) {
+    fn update(&mut self, ctx: &mut Ctx<'_>) {
         let now = Instant::now();
-        let fresh: Vec<Message> = self
+        let fresh: Vec<Incoming> = self
             .queue
             .lock()
             .map(|mut q| q.drain(..).collect())
             .unwrap_or_default();
-        for m in fresh {
+        let mut asked = false;
+        for item in fresh {
+            match item {
+                Incoming::Status(m) => {
+                    // Aracın kendi hook'ları soruyla aynı anda gelir: durumu bozmasınlar.
+                    if self.pending.iter().any(|p| echoes(&p.ask, &m)) {
+                        continue;
+                    }
+                    // Oturum sorudan sonra ilerlediyse soru başka yerde yanıtlanmıştır.
+                    if m.state != AgentState::Waiting {
+                        self.settle(|p| p.ask.session == m.session);
+                    }
+                    self.tracker.apply(m, now);
+                }
+                Incoming::Ask(id, ask, responder) => {
+                    let detail = format!("{}: {}", ask.tool, ask.text);
+                    let m = status(&ask, AgentState::Waiting, detail, ask.ts);
+                    self.tracker.apply(m, now);
+                    self.pending.push(Pending {
+                        id,
+                        ask,
+                        responder,
+                        deadline: now + ANSWER_WAIT,
+                    });
+                    asked = true;
+                }
+                Incoming::Gone(id) => self.pending.retain(|p| p.id != id),
+            }
+        }
+        self.settle(|p| p.deadline <= now);
+        self.tracker.expire(now);
+        self.publish(ctx, now, asked);
+    }
+
+    /// Koşula uyan soruları terminale bırakır.
+    fn settle(&mut self, done: impl Fn(&Pending) -> bool) {
+        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(done);
+        self.pending = keep;
+        gone.into_iter().for_each(|p| p.answer(Decision::Terminal));
+    }
+
+    /// Kullanıcının notch'taki yanıtı.
+    fn command(&mut self, ctx: &mut Ctx<'_>, c: AgentCommand) {
+        let (id, decision) = match c {
+            AgentCommand::Allow(id) => (id, Decision::Allow),
+            AgentCommand::Deny(id) => (id, Decision::Deny),
+            AgentCommand::Terminal(id) => (id, Decision::Terminal),
+        };
+        let Some(i) = self.pending.iter().position(|p| p.id == id) else {
+            return;
+        };
+        if decision == Decision::Allow && !self.pending[i].ask.allow {
+            return;
+        }
+        let p = self.pending.remove(i);
+        let now = Instant::now();
+        // Terminale bırakılan soru hâlâ bekliyor; yanıtlanan oturum çalışmaya döner.
+        if decision != Decision::Terminal {
+            let m = status(&p.ask, AgentState::Running, String::new(), p.ask.ts);
             self.tracker.apply(m, now);
         }
-        self.tracker.expire(now);
+        logging::info(
+            ID,
+            match decision {
+                Decision::Allow => "ask_allowed",
+                Decision::Deny => "ask_denied",
+                Decision::Terminal => "ask_to_terminal",
+            },
+        );
+        p.answer(decision);
+        self.publish(ctx, now, false);
+    }
+
+    fn publish(&mut self, ctx: &mut Ctx<'_>, now: Instant, asked: bool) {
         let headline = self.tracker.headline();
+        let pulse = asked || headline == Some(AgentState::Waiting) && self.headline != headline;
         if headline != self.headline {
             self.headline = headline;
             logging::info(ID, state_kind(headline));
         }
-        if let Some(a) = &self.alarm {
-            match self.tracker.next_expiry() {
-                Some(at) => {
-                    if !a.set(SystemTime::now() + at.saturating_duration_since(now)) {
-                        logging::warn(ID, "alarm_set_failed");
-                    }
-                }
-                None => a.clear(),
+        self.present(ctx, now, pulse);
+        self.rearm(now);
+    }
+
+    fn present(&mut self, ctx: &mut Ctx<'_>, now: Instant, pulse: bool) {
+        let mut d = detail(&self.tracker, now);
+        d.ask = match self.pending.first() {
+            Some(p) => Some(view_of(p, shown_since(&mut self.head, p.id, now), now)),
+            None => {
+                self.head = None;
+                None
             }
+        };
+        if d.rows.is_empty() {
+            if std::mem::take(&mut self.shown) {
+                let _ = ctx.events.send(Event::Withdraw { module: ID });
+            }
+            return;
+        }
+        let class = match d.light() {
+            _ if d.ask.is_some() => PriorityClass::AgentApproval,
+            Some(AgentLight::Waiting | AgentLight::Error) => PriorityClass::AgentApproval,
+            _ => PriorityClass::Info,
+        };
+        let view = ViewState {
+            icon: ID,
+            live: d.lit && d.light() == Some(AgentLight::Running),
+            detail: Some(Box::new(Detail::Agent(d))),
+            ..ViewState::default()
+        };
+        self.shown = true;
+        let _ = ctx.events.send(Event::Present {
+            module: ID,
+            class,
+            view: Box::new(view.clone()),
+        });
+        if pulse {
+            let _ = ctx.events.send(Event::Pulse {
+                module: ID,
+                view: Box::new(view),
+            });
+        }
+    }
+
+    /// Tek alarm: ilk süre dolumu ya da biten bir oturumun ışığının sönmesi.
+    fn rearm(&self, now: Instant) {
+        let Some(a) = &self.alarm else { return };
+        let off = self
+            .tracker
+            .ordered()
+            .into_iter()
+            .filter(|s| s.state == AgentState::Done)
+            .map(|s| s.seen + DONE_LIT)
+            .filter(|t| *t > now);
+        let off = off.chain(self.pending.iter().map(|p| p.deadline));
+        match self.tracker.next_expiry().into_iter().chain(off).min() {
+            Some(at) => {
+                if !a.set(SystemTime::now() + at.saturating_duration_since(now)) {
+                    logging::warn(ID, "alarm_set_failed");
+                }
+            }
+            None => a.clear(),
         }
     }
 }
@@ -120,12 +401,7 @@ impl Module for AgentModule {
                 .and_then(parse_line);
             match parsed {
                 Ok(m) => {
-                    if let Ok(mut q) = queue.lock() {
-                        if q.len() >= QUEUE {
-                            q.pop_front();
-                        }
-                        q.push_back(m);
-                    }
+                    push(&queue, Incoming::Status(m));
                     let _ = events.send(Event::Alarm { module: ID });
                 }
                 // İçerik asla yazılmaz (NF-09): yalnızca red nedeni.
@@ -133,17 +409,66 @@ impl Module for AgentModule {
             }
         });
         self.server = Some(server.ok_or(ModuleError::new("pipe_unavailable"))?);
+        let events = ctx.events.clone();
+        let queue = Arc::clone(&self.queue);
+        let next = AtomicU64::new(1);
+        let askers = AskServer::new(&self.ask_name, MAX_LINE, move |line, responder| {
+            let id = next.fetch_add(1, Ordering::Relaxed);
+            let ask = serde_json::from_slice::<Ask>(line)
+                .ok()
+                .and_then(Ask::checked);
+            match ask {
+                Some(ask) => {
+                    push(&queue, Incoming::Ask(id, ask, responder));
+                    let _ = events.send(Event::Alarm { module: ID });
+                }
+                None => logging::warn(ID, "ask_malformed"),
+            }
+            let (queue, events) = (Arc::clone(&queue), events.clone());
+            Box::new(move || {
+                push(&queue, Incoming::Gone(id));
+                let _ = events.send(Event::Alarm { module: ID });
+            })
+        });
+        // Soru kanalı kurulamazsa durum gösterimi çalışmaya devam eder.
+        if askers.is_none() {
+            logging::warn(ID, "ask_pipe_unavailable");
+        }
+        self.askers = askers;
         Ok(())
     }
 
-    fn on_event(&mut self, ev: &Event, _ctx: &mut Ctx<'_>) {
-        if matches!(ev, Event::Alarm { module } if *module == ID) {
-            self.update();
+    fn on_event(&mut self, ev: &Event, ctx: &mut Ctx<'_>) {
+        match ev {
+            Event::Alarm { module } if *module == ID => self.update(ctx),
+            Event::Command {
+                module,
+                command: Command::Agent(c),
+            } if *module == ID => self.command(ctx, *c),
+            _ => {}
         }
     }
 
     fn shutdown(&mut self) {
+        self.pending.clear();
+        self.askers = None;
         self.server = None;
         self.alarm = None;
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_head_question_restarts_the_arm_clock() {
+        let t = Instant::now();
+        let later = t + std::time::Duration::from_secs(5);
+        let mut head = None;
+        assert_eq!(shown_since(&mut head, 1, t), t);
+        assert_eq!(shown_since(&mut head, 1, later), t);
+        // İkinci soru beklerken birinci yanıtlandı: ikincinin sayacı şimdi başlar.
+        assert_eq!(shown_since(&mut head, 2, later), later);
     }
 }

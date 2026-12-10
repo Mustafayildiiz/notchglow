@@ -219,6 +219,18 @@ fn instance_lock() -> &'static str {
 }
 
 fn main() {
+    // Claude Code hook'u (ADR 0033): girdiyi kanala iletip çıkar; pencere, kilit ve günlük yok.
+    // `--agent-hook-dev` geliştirme örneğinin kanalına yazar.
+    if let Some(arg) = std::env::args().nth(1)
+        && (arg == "--agent-hook" || arg == "--agent-hook-dev")
+    {
+        let output = ng_mod_agent::run_hook(std::io::stdin().lock(), arg == "--agent-hook-dev");
+        if let Some(text) = output {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(text.as_bytes());
+        }
+        return;
+    }
     let Some(instance) = SingleInstance::acquire(instance_lock()) else {
         return;
     };

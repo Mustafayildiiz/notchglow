@@ -104,6 +104,31 @@ pub(crate) fn measure(
     exact().unwrap_or_else(|_| text.chars().count() as f32 * size * 0.6)
 }
 
+/// `width` genişliğe sarılan metnin yüksekliği (DIP). Ölçülemezse sonsuz: sığmaz sayılır.
+pub(crate) fn wrapped_height(
+    dwrite: &IDWriteFactory,
+    fonts: Option<&IDWriteFontCollection>,
+    text: &str,
+    width: f32,
+    size: f32,
+    weight: u16,
+) -> f32 {
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let exact = || -> Result<f32> {
+        let format = crate::painter::text_format(dwrite, fonts, size, weight)?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // SAFETY: Biçim geçerli; metin ve çıkış yapısı çağrı boyunca yaşar.
+        unsafe {
+            let layout = dwrite
+                .CreateTextLayout(&wide, &format, width, 10_000.0)
+                .map_err(e("dwrite_layout"))?;
+            layout.GetMetrics(&mut m).map_err(e("dwrite_layout"))?;
+        }
+        Ok(m.height)
+    };
+    exact().unwrap_or(f32::INFINITY)
+}
+
 impl Gpu {
     pub fn new() -> Result<Rc<Self>> {
         // SAFETY: Fabrika ve bağdaştırıcı sorguları; dönen COM nesneleri sahiplenilir.

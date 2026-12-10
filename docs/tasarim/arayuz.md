@@ -252,6 +252,14 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Çubuğa tıklayınca pencere 93 DIP alta uzar (ekran altına taşacaksa yukarı kayar), kontroller çubuğun üstünde açılır; yine tıklayınca kapanır. Açılıp kapanma aşımsız yayla, compositor'da oynar; kapanışta kontroller hemen kaybolur ve yay daha hızlıdır. Saklanan boyut kapalı boyuttur.
 - Ayarlar › Medya: "Medya butonlarını küçült" (kapalıyken eski görünüm) ve "Süzülen pencerede söz hizası" (Sola, Ortala, Sağa).
 
+### Agent (A-02, A-03, A-05; ADR 0032; Figma `246:5170`, `248:20103`, `248:20125`, `248:20147`, `248:20331`, `17:225`)
+- Kapalı hap: solda ışık ve durum yazısı, sağda saat; Işıl açıksa solda Işıl, sağda durum ve ışık. Çalışıyor yazısı ikincil renk, onay bekliyor `warning`, bitti `success`.
+- Işık 16×16: çalışıyor `accent`, halo opaklığı 0,3↔0, 1,2 sn; onay bekliyor `warning`, 2 sn; bitti `success` onay işareti, 3 sn sonra söner. Nabız 8 kaba adımla çizilir, yalnızca durum sürerken ve görünürken zamanlayıcı kurulur (NF-13); "hareketi azalt"ta halo sabit.
+- Onay bekleyen oturum kapalı notch'ta öne geçer (öncelik sınıfı Agent onayı) ve kısa genişleme yapar; çalışan ve biten en düşük sınıftadır.
+- Panel (9 sekmenin 8.'si): "N oturum" ve "Pipe bağlı" rozeti; oturum başına 52 yüksekliğinde kart, adım 64, en çok 4 satır. Onay bekleyen satır `surface-pressed`, ayrıntısı `warning`. "· N dk" son haberden geçen tam dakikadır.
+- İzin isteği (ADR 0034, taslak `349:38233`): başlık ve `warning` "İzin istiyor" rozeti, araç ve isteğin tamamı kartta, "İzin ver" (birincil), "Reddet" (ikincil), "Terminalde yanıtla" (hayalet), altında geri sayım. Tamamı görünmüyorsa "İzin ver" soluk ve tıklanmaz. Kart köşesi `radius/card`, düğme köşesi `radius/control`; Yüksek Kontrast'ta kartlar çizgili.
+- Agent türetti (Figma'da yok): hata durumu (`danger` ışık, Işıl "başarısız" duruşu, "Hata" yazısı). Ertelendi: "Terminale git" düğmesi (kaynak terminali bulmak istemci tarafı ister) ve "Agent bağlı değil" ekranı (`248:22051`).
+
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)
 
 - Açık notch'ta fare tekerleği Medya ve Pomodoro sayfaları arasında gezdirir: aşağı sonraki, yukarı önceki sayfa. Söz görünümünde tekerlek sözleri, ses çubuğunun üstünde sesi ayarlar.

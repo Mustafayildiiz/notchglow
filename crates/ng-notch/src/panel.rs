@@ -36,6 +36,7 @@ pub const TAB_COUNT: usize = 9;
 pub const TAB_MEDIA: usize = 0;
 pub const TAB_POMODORO: usize = 1;
 pub const TAB_CALENDAR: usize = 2;
+pub const TAB_AGENT: usize = 7;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
@@ -74,6 +75,7 @@ pub enum Hit {
     Sync,
     /// Pomodoro panelinin düğmesi.
     Pomodoro(crate::pomodoro::Button),
+    Agent(crate::agent::Button),
 }
 
 impl Hit {
@@ -156,6 +158,7 @@ pub fn tab_of(content: Option<&ng_core::ViewState>) -> usize {
     match content {
         Some(v) if v.pomodoro().is_some() => TAB_POMODORO,
         Some(v) if v.calendar().is_some() => TAB_CALENDAR,
+        Some(v) if v.agent().is_some() => TAB_AGENT,
         _ => TAB_MEDIA,
     }
 }

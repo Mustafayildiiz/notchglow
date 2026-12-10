@@ -161,6 +161,15 @@ impl ViewState {
     pub fn idle(&self) -> bool {
         matches!(self.pomodoro(), Some(PomodoroDetail::Setup { .. }))
             || self.calendar().is_some_and(|c| !c.pill)
+            || self.agent().is_some_and(|a| !a.lit)
+    }
+
+    /// Agent ayrıntısı varsa.
+    pub fn agent(&self) -> Option<&AgentDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Agent(a)) => Some(a),
+            _ => None,
+        }
     }
 }
 
@@ -171,6 +180,85 @@ pub enum Detail {
     Media(MediaDetail),
     Pomodoro(PomodoroDetail),
     Calendar(CalendarDetail),
+    Agent(AgentDetail),
+}
+
+/// Agent ışığının durumu (A-02, A-05); bir oturumun ya da öne çıkan durumun görünümü.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentLight {
+    Running,
+    Waiting,
+    Done,
+    Error,
+}
+
+/// Agent panelindeki bir oturum satırı (ADR 0032). Ad ve ayrıntı veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentRow {
+    /// "Claude Code · notchglow".
+    pub name: String,
+    /// Kaynağın bildirdiği ayrıntı; boşsa panel durum adını yazar.
+    pub detail: String,
+    pub light: AgentLight,
+    /// Durumun başladığı an ("4 dk" için).
+    pub since: SystemTime,
+}
+
+/// Agent panelinin verisi: oturumlar öne çıkma sırasıyla (onay bekleyen önce).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentDetail {
+    pub rows: Vec<AgentRow>,
+    /// Kapalı notch'ta ışık yansın mı: çalışıyor, onay bekliyor ya da hata; biten yalnızca
+    /// kısa süre (3 sn) yanar. Sönükken yalnızca agent sekmesinde görünür.
+    pub lit: bool,
+    /// Notch'tan yanıtlanabilen bekleyen izin isteği (ADR 0034).
+    pub ask: Option<AgentAsk>,
+}
+
+/// Bekleyen izin isteği. Metin veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentAsk {
+    pub id: u64,
+    /// "Claude Code · notchglow".
+    pub name: String,
+    pub tool: String,
+    /// İsteğin gösterilen biçimi (komut, adres ya da yol).
+    pub text: String,
+    /// İsteğin tamamı görünüyor: notch'tan izin verilebilir.
+    pub can_allow: bool,
+    /// Sorunun geldiği an: düğmeler belirir belirmez tıklama sayılmaz.
+    pub asked: SystemTime,
+    /// Bu andan sonra yalnızca terminalde yanıtlanır.
+    pub deadline: SystemTime,
+}
+
+/// Metnin izin panelinde kapladığı yer: geniş ve ASCII dışı karakterler iki sayılır.
+pub fn agent_text_weight(text: &str) -> usize {
+    text.chars()
+        .map(|c| {
+            if !c.is_ascii() || matches!(c, 'W' | 'M' | 'm' | '@' | '%') {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+/// Notch'tan agent modülüne yanıt; `id` [`AgentAsk::id`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentCommand {
+    Allow(u64),
+    Deny(u64),
+    /// Notch karışmaz: soru terminalde yanıtlanır.
+    Terminal(u64),
+}
+
+impl AgentDetail {
+    /// Işığın göstereceği durum: ilk (en önemli) satır.
+    pub fn light(&self) -> Option<AgentLight> {
+        self.rows.first().map(|r| r.light)
+    }
 }
 
 /// Takvim panelinin verisi (C-02, ADR 0029). Saatler yerel saattir; metinleri notch dile göre
@@ -383,6 +471,7 @@ pub enum Command {
     Update(UpdateCommand),
     /// Pomodoro modülüne (P-01..P-04).
     Pomodoro(PomodoroCommand),
+    Agent(AgentCommand),
     /// Takvim modülüne (C-03).
     Calendar(CalendarCommand),
 }
