@@ -18,6 +18,8 @@ struct Hook {
     message: String,
     #[serde(default)]
     notification_type: String,
+    #[serde(default)]
+    tool_name: String,
 }
 
 /// Gösterilecek bir durum değilse (ör. boşta hatırlatması) `None`.
@@ -25,6 +27,10 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Message> {
     let h: Hook = serde_json::from_str(json).ok()?;
     let (state, detail) = match h.hook_event_name.as_str() {
         // `PostToolUse`: onaylanan araç bitti, bekleme durumu kalkar.
+        // Claude soru soruyor: yanıt gelene kadar (`PostToolUse`) bekleniyor.
+        "PreToolUse" if h.tool_name == crate::question::TOOL => {
+            (AgentState::Waiting, String::new())
+        }
         "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => (AgentState::Running, String::new()),
         "Stop" => (AgentState::Done, String::new()),
         "Notification" => {

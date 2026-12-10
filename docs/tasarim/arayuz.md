@@ -258,6 +258,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Onay bekleyen oturum kapalı notch'ta öne geçer (öncelik sınıfı Agent onayı) ve kısa genişleme yapar; çalışan ve biten en düşük sınıftadır.
 - Panel (9 sekmenin 8.'si): "N oturum" ve "Pipe bağlı" rozeti; oturum başına 52 yüksekliğinde kart, adım 64, en çok 4 satır. Onay bekleyen satır `surface-pressed`, ayrıntısı `warning`. "· N dk" son haberden geçen tam dakikadır.
 - İzin isteği (ADR 0034, taslak `349:38233`): başlık ve `warning` "İzin istiyor" rozeti, araç ve isteğin tamamı kartta, "İzin ver" (birincil), "Reddet" (ikincil), "Terminalde yanıtla" (hayalet), altında geri sayım. Tamamı görünmüyorsa "İzin ver" soluk ve tıklanmaz. Kart köşesi `radius/card`, düğme köşesi `radius/control`; Yüksek Kontrast'ta kartlar çizgili.
+- Soru (ADR 0035): başlık ve vurgu renginde "Soru 1/2" rozeti, soru metni, en çok dört seçenek kartı (ad ve en çok iki satır açıklama). Tek seçimde karta tıklamak yanıttır; çoklu seçimde işaretlenir ve "Gönder (n)" denir. Altta kalan saniye ve "Terminalde yanıtla". Panel en çok 540 yüksekliğe çıkar.
 - Agent türetti (Figma'da yok): hata durumu (`danger` ışık, Işıl "başarısız" duruşu, "Hata" yazısı). Ertelendi: "Terminale git" düğmesi (kaynak terminali bulmak istemci tarafı ister) ve "Agent bağlı değil" ekranı (`248:22051`).
 
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)

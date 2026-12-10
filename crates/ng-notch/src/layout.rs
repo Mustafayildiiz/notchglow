@@ -120,7 +120,8 @@ impl Layout {
             sh(tokens::shape::OPEN_HEIGHT),
         );
         let win_w = open_w + 2.0 * OPEN_MARGIN;
-        let win_h = top + open_h.max(crate::panel::OPEN_MAX_H) + OPEN_MARGIN;
+        let tallest = crate::panel::OPEN_MAX_H.max(crate::agent::OPEN_MAX_H);
+        let win_h = top + open_h.max(tallest) + OPEN_MARGIN;
         let scale = mon.scale() * look.size_scale();
         let w_px = (win_w * scale).round() as i32;
         let h_px = (win_h * scale).round() as i32;
@@ -283,7 +284,7 @@ mod tests {
     #[test]
     fn open_height_follows_content_and_window_fits_largest() {
         let mut l = Layout::new(look(Shape::YuzenAda), &mon(0, 96));
-        assert_eq!(l.win_h, 8.0 + 374.0 + OPEN_MARGIN);
+        assert_eq!(l.win_h, 8.0 + crate::agent::OPEN_MAX_H + OPEN_MARGIN);
         l.set_open_height(230.0);
         assert_eq!(l.shape(Phase::Open).rect.h, 230.0);
         l.set_open_height(374.0);
@@ -292,7 +293,7 @@ mod tests {
         l.set_open_height(10.0);
         assert_eq!(l.shape(Phase::Open).rect.h, 168.0, "token en küçük");
         l.set_open_height(9999.0);
-        assert_eq!(l.shape(Phase::Open).rect.h, 374.0);
+        assert_eq!(l.shape(Phase::Open).rect.h, crate::agent::OPEN_MAX_H);
     }
 
     #[test]

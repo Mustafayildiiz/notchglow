@@ -372,3 +372,7 @@ agent-deny = Deny
 agent-terminal = Answer in terminal
 agent-countdown = Goes back to the terminal in { $n } s
 agent-hidden = Not fully shown: allow it in the terminal
+agent-question = Question
+agent-question-of = Question { $i }/{ $n }
+agent-send = Send ({ $n })
+agent-seconds = { $n } s

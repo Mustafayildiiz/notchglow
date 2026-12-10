@@ -231,6 +231,17 @@ fn main() {
         }
         return;
     }
+    // Claude'un çoktan seçmeli sorusu (ADR 0035): notch'ta seçilirse yanıt hook çıktısıdır.
+    if let Some(arg) = std::env::args().nth(1)
+        && (arg == "--agent-ask" || arg == "--agent-ask-dev")
+    {
+        let output = ng_mod_agent::run_question(std::io::stdin().lock(), arg == "--agent-ask-dev");
+        if let Some(text) = output {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(text.as_bytes());
+        }
+        return;
+    }
     let Some(instance) = SingleInstance::acquire(instance_lock()) else {
         return;
     };

@@ -12,12 +12,14 @@ use ng_core::{
     AgentAsk, AgentCommand, AgentDetail, AgentLight, AgentRow, ModuleId, ViewState,
     agent_text_weight,
 };
-use ng_render::{Align, Icon, Painter, RectDip};
+use ng_render::{Align, Icon, Painter, RectDip, TextStyle};
 use ng_theme::{Color, Theme, tokens};
 
 use crate::paint::{Ctx, clock_text, hover_layer, rounded, style};
 use crate::panel::Hit;
 use crate::state::Phase;
+
+mod question;
 
 pub(crate) const ID: ModuleId = "agent";
 
@@ -52,12 +54,20 @@ const LINE_H: f32 = 18.0;
 /// belirirse yanlışlıkla onay verilmesin.
 const ARM_DELAY: Duration = Duration::from_millis(600);
 
-/// İzin ekranının düğmeleri.
+/// Agent panelinin en büyük yüksekliği: beş satırlık soru ve iki satır açıklamalı dört
+/// seçenek (pencere buna göre ölçülür).
+pub(crate) const OPEN_MAX_H: f32 = 540.0;
+
+/// İzin ve soru ekranının düğmeleri.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Allow,
     Deny,
     Terminal,
+    /// Sorunun seçeneği.
+    Option(u8),
+    /// Çoklu seçimi gönderir.
+    Send,
 }
 
 impl Button {
@@ -66,7 +76,11 @@ impl Button {
         if now.duration_since(a.asked).unwrap_or_default() < ARM_DELAY {
             return None;
         }
+        if let Some(q) = &a.question {
+            return question::command(self, a.id, q);
+        }
         Some(match self {
+            Button::Option(_) | Button::Send => return None,
             Button::Allow if !a.can_allow => return None,
             Button::Allow => AgentCommand::Allow(a.id),
             Button::Deny => AgentCommand::Deny(a.id),
@@ -99,11 +113,16 @@ fn button_rect(a: &AgentAsk, b: Button) -> RectDip {
         Button::Allow => RectDip::new(20.0, y, 96.0, BUTTON_H),
         Button::Deny => RectDip::new(124.0, y, 80.0, BUTTON_H),
         Button::Terminal => RectDip::new(230.0, y, 150.0, BUTTON_H),
+        // Soru düğmeleri `question` modülünde.
+        Button::Option(_) | Button::Send => RectDip::new(0.0, 0.0, 0.0, 0.0),
     }
 }
 
 /// Fare hangi düğmenin üstünde; kapalı "İzin ver" tıklanmaz.
 pub(crate) fn hit(x: f32, y: f32, a: &AgentAsk) -> Option<Button> {
+    if let Some(q) = &a.question {
+        return question::hit(x, y, q);
+    }
     [Button::Allow, Button::Deny, Button::Terminal]
         .into_iter()
         .filter(|&b| b != Button::Allow || a.can_allow)
@@ -116,7 +135,10 @@ pub(crate) fn hit(x: f32, y: f32, a: &AgentAsk) -> Option<Button> {
 /// Açık panelin yüksekliği: izin ekranı ya da başlık ve satırlar.
 pub(crate) fn open_height(d: &AgentDetail) -> f32 {
     if let Some(a) = &d.ask {
-        return buttons_y(a) + BUTTON_H + 12.0 + 16.0 + FOOT;
+        return match &a.question {
+            Some(q) => question::height(q),
+            None => buttons_y(a) + BUTTON_H + 12.0 + 16.0 + FOOT,
+        };
     }
     let n = d.rows.len().clamp(1, MAX_ROWS) as f32;
     ROWS_Y + ROW_STEP * (n - 1.0) + ROW_H + FOOT
@@ -183,6 +205,10 @@ pub struct Texts {
     pub terminal: String,
     pub countdown: String,
     pub hidden: String,
+    pub question: String,
+    pub question_of: String,
+    pub send: String,
+    pub seconds: String,
 }
 
 impl Texts {
@@ -190,6 +216,7 @@ impl Texts {
         let mut args = FluentArgs::new();
         args.set("n", "{n}".to_owned());
         args.set("tool", "{tool}".to_owned());
+        args.set("i", "{i}".to_owned());
         let t = |key: &str| i.t_args(key, Some(&args));
         Self {
             running: t("agent-running"),
@@ -206,6 +233,10 @@ impl Texts {
             terminal: t("agent-terminal"),
             countdown: t("agent-countdown"),
             hidden: t("agent-hidden"),
+            question: t("agent-question"),
+            question_of: t("agent-question-of"),
+            send: t("agent-send"),
+            seconds: t("agent-seconds"),
         }
     }
 
@@ -320,6 +351,10 @@ fn pill(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
 
 /// Başlık rozeti (Bileşen/Rozet), sağa yaslı.
 fn badge(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, fill: Color) {
+    badge_ink(p, c, text, fill, c.c(tokens::color::ON_ACCENT));
+}
+
+fn badge_ink(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, fill: Color, ink: Color) {
     let w = p.text_width(text, 11.0, 500).ceil() + 12.0;
     p.fill_shape(
         rounded(c.at(RectDip::new(380.0 - w, 57.0, w, 16.0)), 8.0),
@@ -328,7 +363,7 @@ fn badge(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, fill: Color) {
     p.text(
         text,
         c.at(RectDip::new(380.0 - w, 58.0, w, 14.0)),
-        style(11.0, 500, c.c(tokens::color::ON_ACCENT), Align::Center),
+        style(11.0, 500, ink, Align::Center),
     );
 }
 
@@ -346,15 +381,14 @@ fn title(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, width: f32) {
 }
 
 /// Temalı yazılı düğme (Figma "Bileşen/Düğme"): birincil, ikincil, hayalet.
-fn button(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, b: Button, label: &str) {
-    let enabled = b != Button::Allow || a.can_allow;
+fn button(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip, b: Button, enabled: bool, label: &str) {
     let k = if enabled { 1.0 } else { 0.4 };
     let faded = |x: Color| Color { a: x.a * k, ..x };
-    let r = c.at(button_rect(a, b));
+    let r = c.at(rect);
     let s = rounded(r, tokens::radius::CONTROL.at(c.look).min(r.h / 2.0));
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     let ink = match b {
-        Button::Allow => {
+        Button::Allow | Button::Send => {
             p.fill_shape(s, faded(c.look.accent()));
             c.look.on_accent()
         }
@@ -363,7 +397,7 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, b: Button, label: &str
             p.stroke_shape(s, c.c(tokens::color::STROKE), 1.0);
             primary
         }
-        Button::Terminal => primary,
+        Button::Terminal | Button::Option(_) => primary,
     };
     if enabled && c.ui.hover == Hit::Agent(b) {
         p.fill_shape(s, hover_layer(ink));
@@ -392,28 +426,18 @@ fn permission(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk) {
         c.at(RectDip::new(32.0, CARD_Y + 8.0, 336.0, 16.0)),
         style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
     );
-    // İstek metni karta sığana kadar küçülür: sistem metin ölçeği büyükken de hiçbir
-    // parçası kırpılmaz. Üstten başlar.
-    let room = LINE_H * lines(&a.text);
-    let mut size = tokens::r#type::TYPE_13;
-    let mut height = p.wrapped_height(&a.text, 336.0, size, 600);
-    while height > room && size > 5.0 {
-        size -= 0.5;
-        height = p.wrapped_height(&a.text, 336.0, size, 600);
+    let room = RectDip::new(32.0, CARD_Y + 28.0, 336.0, LINE_H * lines(&a.text));
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    let text_style = style(tokens::r#type::TYPE_13, 600, primary, Align::Start);
+    fitted(p, c, &a.text, room, text_style);
+    for (b, label) in [
+        (Button::Allow, &t.allow),
+        (Button::Deny, &t.deny),
+        (Button::Terminal, &t.terminal),
+    ] {
+        let enabled = b != Button::Allow || a.can_allow;
+        button(p, c, button_rect(a, b), b, enabled, label);
     }
-    p.text_wrapped(
-        &a.text,
-        c.at(RectDip::new(
-            32.0,
-            CARD_Y + 28.0,
-            336.0,
-            height.ceil().min(room),
-        )),
-        style(size, 600, c.c(tokens::color::TEXT_PRIMARY), Align::Start),
-    );
-    button(p, c, a, Button::Allow, &t.allow);
-    button(p, c, a, Button::Deny, &t.deny);
-    button(p, c, a, Button::Terminal, &t.terminal);
     let left = a
         .deadline
         .duration_since(SystemTime::now())
@@ -435,9 +459,24 @@ fn permission(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk) {
     );
 }
 
+/// Metni `room` alanına sığana kadar küçültüp sararak yazar (üstten başlar): sistem metin
+/// ölçeği büyükken de hiçbir parçası kırpılmaz.
+fn fitted(p: &mut Painter<'_>, c: &Ctx<'_>, text: &str, room: RectDip, mut s: TextStyle) {
+    let mut height = p.wrapped_height(text, room.w, s.size, s.weight);
+    while height > room.h && s.size > 5.0 {
+        s.size -= 0.5;
+        height = p.wrapped_height(text, room.w, s.size, s.weight);
+    }
+    let h = height.ceil().min(room.h);
+    p.text_wrapped(text, c.at(RectDip::new(room.x, room.y, room.w, h)), s);
+}
+
 fn panel(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     if let Some(a) = &d.ask {
-        permission(p, c, a);
+        match &a.question {
+            Some(q) => question::paint(p, c, a, q),
+            None => permission(p, c, a),
+        }
         return;
     }
     let t = &c.texts.agent;
@@ -566,6 +605,7 @@ mod tests {
             can_allow,
             asked: SystemTime::UNIX_EPOCH,
             deadline: SystemTime::UNIX_EPOCH + Duration::from_secs(55),
+            question: None,
         }
     }
 

@@ -372,3 +372,7 @@ agent-deny = Reddet
 agent-terminal = Terminalde yanıtla
 agent-countdown = { $n } sn içinde yanıtlamazsan soru terminale döner
 agent-hidden = Tamamı görünmüyor: izin için terminalde yanıtla
+agent-question = Soru
+agent-question-of = Soru { $i }/{ $n }
+agent-send = Gönder ({ $n })
+agent-seconds = { $n } sn

@@ -15,6 +15,7 @@ use crate::claude::from_hook;
 use crate::module::{ask_name, pipe_name};
 use crate::permission::{self, Answer, Ask, Decision};
 use crate::protocol::Message;
+use crate::question;
 
 /// Girdiden okunan en çok bayt (araç girdisi büyük dosya içerebilir).
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
@@ -24,9 +25,11 @@ const BUSY_WAIT: Duration = Duration::from_secs(1);
 const PIPE_BUSY: i32 = 231;
 /// Notch'tan yanıt bu kadar beklenir; sonra soru terminale kalır.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(55);
+/// Çoktan seçmeli soru okunup yanıtlanacağı için daha uzun beklenir (en çok dört soru).
+pub const QUESTION_WAIT: Duration = Duration::from_secs(90);
 
-/// Soruyu yollar ve kararı bekler. Karşıdaki süreç bu exe değilse yanıtına güvenilmez.
-fn ask(name: &str, question: &Ask, wait: Duration) -> Option<Decision> {
+/// Soruyu yollar ve yanıtı bekler. Karşıdaki süreç bu exe değilse yanıtına güvenilmez.
+fn ask(name: &str, question: &Ask, wait: Duration) -> Option<Answer> {
     let mut line = serde_json::to_vec(question).ok()?;
     line.push(b'\n');
     let mut pipe = OpenOptions::new().read(true).write(true).open(name).ok()?;
@@ -46,7 +49,7 @@ fn ask(name: &str, question: &Ask, wait: Duration) -> Option<Decision> {
     let reply = rx.recv_timeout(wait).ok()?;
     let answer: Answer = serde_json::from_str(reply.trim()).ok()?;
     // İkinci savunma: tamamı görünmeyen istek için "izin" kabul edilmez.
-    (question.allow || answer.decision != Decision::Allow).then_some(answer.decision)
+    (question.allow || answer.decision != Decision::Allow).then_some(answer)
 }
 
 /// Mesajı kanala yazar. Kanal yoksa hemen `false`.
@@ -67,19 +70,37 @@ pub fn send(name: &str, message: &Message) -> bool {
     }
 }
 
-/// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
-/// standart çıktısıdır.
-pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
+fn read_input(input: impl Read) -> Option<(String, u64)> {
     let mut text = String::new();
     input.take(MAX_INPUT).read_to_string(&mut text).ok()?;
     // Bazı kabuklar girdinin başına BOM ekler.
-    let text = text.trim_start_matches('\u{feff}');
+    let text = text.trim_start_matches('\u{feff}').to_owned();
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+    Some((text, ts))
+}
+
+/// Soru hook'u (`--agent-ask`): notch'ta yanıtlanırsa seçimleri taşıyan çıktıyı döner.
+/// Durum hook'undan ayrıdır: yalnızca çıktısı beklenen (eşzamanlı) hook soru sorar.
+pub fn run_question(input: impl Read, dev: bool) -> Option<String> {
+    let (text, ts) = read_input(input)?;
+    let (question, original) = question::from_hook(&text, ts)?;
+    let answer = ask(&ask_name(dev)?, &question, QUESTION_WAIT)?;
+    if answer.decision != Decision::Answer {
+        return None;
+    }
+    question::hook_output(&original, &answer.picks)
+}
+
+/// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
+/// standart çıktısıdır.
+pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
+    let (text, ts) = read_input(input)?;
+    let text = text.as_str();
     if let Some(question) = permission::from_hook(text, ts) {
-        let decision = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
-        return permission::hook_output(decision);
+        let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
+        return permission::hook_output(answer.decision);
     }
     send(&pipe_name(dev)?, &from_hook(text, ts)?);
     None

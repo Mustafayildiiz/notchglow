@@ -230,6 +230,27 @@ pub struct AgentAsk {
     pub asked: SystemTime,
     /// Bu andan sonra yalnızca terminalde yanıtlanır.
     pub deadline: SystemTime,
+    /// Doluysa izin isteği değil, Claude'un çoktan seçmeli sorusu (ADR 0035).
+    pub question: Option<AgentQuestion>,
+}
+
+/// Sorulardan ekrandaki.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentQuestion {
+    /// 0'dan başlayan sıra ve toplam soru sayısı.
+    pub step: u8,
+    pub total: u8,
+    pub text: String,
+    pub options: Vec<AgentOption>,
+    pub multi: bool,
+    /// Çoklu seçimde işaretli seçenekler (bit maskesi).
+    pub selected: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentOption {
+    pub label: String,
+    pub description: String,
 }
 
 /// Metnin izin panelinde kapladığı yer: geniş ve ASCII dışı karakterler iki sayılır.
@@ -252,6 +273,17 @@ pub enum AgentCommand {
     Deny(u64),
     /// Notch karışmaz: soru terminalde yanıtlanır.
     Terminal(u64),
+    /// Sorunun `step` sırasında seçenek: tek seçimde yanıttır, çokluda işareti değiştirir.
+    Pick {
+        id: u64,
+        step: u8,
+        option: u8,
+    },
+    /// Çoklu seçimde işaretlenenleri gönderir.
+    Send {
+        id: u64,
+        step: u8,
+    },
 }
 
 impl AgentDetail {

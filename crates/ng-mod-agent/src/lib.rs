@@ -7,9 +7,10 @@ pub mod client;
 pub mod module;
 pub mod permission;
 pub mod protocol;
+pub mod question;
 pub mod sessions;
 
-pub use client::run_hook;
+pub use client::{run_hook, run_question};
 pub use module::{AgentModule, ask_name, pipe_name};
 pub use protocol::{AgentState, Message, Reject, parse_line};
 pub use sessions::{Session, Tracker};
