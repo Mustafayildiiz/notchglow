@@ -72,14 +72,16 @@ pub fn send(name: &str, message: &Message) -> bool {
 pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
     let mut text = String::new();
     input.take(MAX_INPUT).read_to_string(&mut text).ok()?;
+    // Bazı kabuklar girdinin başına BOM ekler.
+    let text = text.trim_start_matches('\u{feff}');
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
-    if let Some(question) = permission::from_hook(&text, ts) {
+    if let Some(question) = permission::from_hook(text, ts) {
         let decision = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
         return permission::hook_output(decision);
     }
-    send(&pipe_name(dev)?, &from_hook(&text, ts)?);
+    send(&pipe_name(dev)?, &from_hook(text, ts)?);
     None
 }
 
