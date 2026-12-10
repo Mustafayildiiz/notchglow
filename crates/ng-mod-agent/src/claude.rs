@@ -24,7 +24,8 @@ struct Hook {
 pub fn from_hook(json: &str, ts: u64) -> Option<Message> {
     let h: Hook = serde_json::from_str(json).ok()?;
     let (state, detail) = match h.hook_event_name.as_str() {
-        "UserPromptSubmit" | "PreToolUse" => (AgentState::Running, String::new()),
+        // `PostToolUse`: onaylanan araç bitti, bekleme durumu kalkar.
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" => (AgentState::Running, String::new()),
         "Stop" => (AgentState::Done, String::new()),
         "Notification" => {
             let permission = h.notification_type == "permission_prompt"
