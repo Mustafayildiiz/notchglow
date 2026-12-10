@@ -235,17 +235,25 @@ fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
         )
     };
     let step = p.choices.step();
-    let question = p.ask.questions.get(step).map(|q| AgentQuestion {
-        step: step as u8,
-        total: p.ask.questions.len() as u8,
-        text: q.text.clone(),
-        options: q
-            .options
+    let options = |q: &Question| -> Vec<AgentOption> {
+        q.options
             .iter()
             .map(|o| AgentOption {
                 label: o.label.clone(),
                 description: o.description.clone(),
             })
+            .collect()
+    };
+    let question = p.ask.questions.get(step).map(|q| AgentQuestion {
+        step: step as u8,
+        total: p.ask.questions.len() as u8,
+        text: q.text.clone(),
+        options: options(q),
+        set: p
+            .ask
+            .questions
+            .iter()
+            .map(|q| (q.text.clone(), options(q)))
             .collect(),
         multi: q.multi,
         selected: p.choices.marked,

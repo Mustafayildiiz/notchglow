@@ -24,6 +24,10 @@ Claude Code'un `AskUserQuestion` aracı en çok dört çoktan seçmeli soru sora
   tıklama sayılmaz; komut soru sırasını taşır, eski soruya ait tıklama işlenmez.
 - **Süre:** tüm sorular için toplam 90 sn; dolunca hook çıktısız biter ve Claude Code kendisi sorar.
   "Terminalde yanıtla" bunu hemen yapar.
+- **Görünürlük:** yanıt bekleyen soru ya da izin isteği varken, notch bir pencerenin altında kalsa da (akıllı
+  ve göz atma modları) gösterilir. Tam ekranda ya da kullanıcı gizlediyse gösterilmez, soru hemen terminale
+  bırakılır.
+- **Sabit yükseklik:** panel, kümedeki en uzun soruya göre açılır; sorular arasında kısalmaz.
 - **Log:** `ask_answered`; soru ve yanıt metni yazılmaz.
 
 ## Kurulum
@@ -36,4 +40,3 @@ Ayar dosyasına kullanıcı kendisi ekler.
 - Hook beklerken terminalde soru görünmez: bilgisayar başında yanıtı terminalden vermek isteyen
   "Terminalde yanıtla"ya basar ya da süreyi bekler.
 - "Diğer" (serbest metin) notch'tan verilemez; terminale bırakılır.
-- Panel her soruda yükseklik değiştirir; fare dışarıda kalırsa kapanır, yeniden açınca sıradaki soru durur.

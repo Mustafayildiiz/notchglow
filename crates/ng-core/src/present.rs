@@ -245,6 +245,9 @@ pub struct AgentQuestion {
     pub multi: bool,
     /// Çoklu seçimde işaretli seçenekler (bit maskesi).
     pub selected: u8,
+    /// Kümedeki tüm soruların metni ve seçenekleri: panel küme boyunca aynı yükseklikte
+    /// kalır, yoksa kısalan panel farenin altından kayıp kapanır.
+    pub set: Vec<(String, Vec<AgentOption>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

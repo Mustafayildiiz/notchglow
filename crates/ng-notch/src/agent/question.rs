@@ -18,8 +18,18 @@ const GAP: f32 = 8.0;
 const DESCRIPTION_H: f32 = 16.0;
 const MARK: f32 = 16.0;
 
-fn text_lines(q: &AgentQuestion) -> f32 {
-    agent_text_weight(&q.text).div_ceil(48).clamp(1, 5) as f32
+fn text_lines(text: &str) -> f32 {
+    agent_text_weight(text).div_ceil(48).clamp(1, 5) as f32
+}
+
+fn options_top(text: &str) -> f32 {
+    TEXT_Y + LINE_H * text_lines(text) + 12.0
+}
+
+/// Bir sorunun alt satırının en erken başlayabileceği yer.
+fn natural_foot(text: &str, options: &[AgentOption]) -> f32 {
+    let cards: f32 = options.iter().map(|o| option_height(o) + GAP).sum();
+    options_top(text) + cards - GAP + 12.0
 }
 
 fn option_height(o: &AgentOption) -> f32 {
@@ -32,12 +42,16 @@ fn option_height(o: &AgentOption) -> f32 {
 
 fn option_rect(q: &AgentQuestion, i: usize) -> RectDip {
     let above: f32 = q.options[..i].iter().map(|o| option_height(o) + GAP).sum();
-    let top = TEXT_Y + LINE_H * text_lines(q) + 12.0;
+    let top = options_top(&q.text);
     RectDip::new(20.0, top + above, 360.0, option_height(&q.options[i]))
 }
 
+/// Alt satır kümedeki en uzun soruya göre durur: sorular arasında panel boyu değişmez.
 fn foot_y(q: &AgentQuestion) -> f32 {
-    option_rect(q, q.options.len() - 1).bottom() + 12.0
+    q.set
+        .iter()
+        .map(|(text, options)| natural_foot(text, options))
+        .fold(natural_foot(&q.text, &q.options), f32::max)
 }
 
 fn button_rect(q: &AgentQuestion, b: Button) -> RectDip {
@@ -153,7 +167,7 @@ pub(super) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, a: &AgentAsk, q: &AgentQue
         p,
         c,
         &q.text,
-        RectDip::new(20.0, TEXT_Y, 360.0, LINE_H * text_lines(q)),
+        RectDip::new(20.0, TEXT_Y, 360.0, LINE_H * text_lines(&q.text)),
         style(
             tokens::r#type::TYPE_13,
             600,
@@ -219,7 +233,24 @@ mod tests {
                 .collect(),
             multi,
             selected: 0,
+            set: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_panel_keeps_one_height_across_a_set() {
+        let long = "ş".repeat(45);
+        let mut tall = question(false, &[&long, &long, &long, &long]);
+        let mut short = question(false, &["", ""]);
+        let set = vec![
+            (tall.text.clone(), tall.options.clone()),
+            (short.text.clone(), short.options.clone()),
+        ];
+        let alone = height(&short);
+        tall.set = set.clone();
+        short.set = set;
+        assert_eq!(height(&tall), height(&short));
+        assert!(height(&short) > alone);
     }
 
     #[test]

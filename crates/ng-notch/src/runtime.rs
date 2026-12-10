@@ -670,18 +670,32 @@ impl Notch {
         }
     }
 
+    /// Notch'tan yanıt bekleyen agent sorusunun kimliği.
+    fn pending_ask(&self) -> Option<u64> {
+        let d = self.selector.get(AGENT)?.view.agent()?;
+        d.ask.as_ref().map(|a| a.id)
+    }
+
+    /// Soru gelince ya da yanıtlanınca görünürlük yeniden değerlendirilir. Notch yine de
+    /// gösterilemiyorsa (tam ekran, kullanıcı gizledi) soru hemen terminale bırakılır.
+    fn agent_visibility(&mut self) {
+        self.reevaluate_all();
+        let hidden = self.views.iter().all(|v| v.machine.is_hidden());
+        if let Some(id) = self.pending_ask().filter(|_| hidden) {
+            let _ = self.events.send(Event::Command {
+                module: AGENT,
+                command: Command::Agent(ng_core::AgentCommand::Terminal(id)),
+            });
+        }
+    }
+
     /// Açık panelde gösterilen modül (N-11 açılış ekranı).
     fn open_module(&self) -> Option<ModuleId> {
         if let Some(m) = self.tab {
             return Some(m);
         }
         // Yanıt bekleyen izin isteği açılış ekranı kuralının önüne geçer (ADR 0034).
-        let asking = self
-            .selector
-            .get(AGENT)
-            .and_then(|p| p.view.agent())
-            .is_some_and(|d| d.ask.is_some());
-        if asking {
+        if self.pending_ask().is_some() {
             return Some(AGENT);
         }
         let sel = self.selector.select(&self.cfg.priority).primary;
@@ -1625,6 +1639,7 @@ impl Notch {
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
             engaged: v.machine.engaged() || v.animating,
             dismissed: self.dismissed,
+            asked: self.pending_ask().is_some(),
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
@@ -2048,6 +2063,9 @@ impl Notch {
                     self.last_track = track;
                 }
                 self.selector.present(module, *class, (**view).clone());
+                if *module == AGENT {
+                    self.agent_visibility();
+                }
                 if *module == POMODORO {
                     self.focus_stage(view.pomodoro());
                 }
