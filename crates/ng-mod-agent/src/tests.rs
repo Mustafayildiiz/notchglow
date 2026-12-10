@@ -60,9 +60,9 @@ fn tracks_sessions_and_ignores_late_messages() {
     let now = Instant::now();
     assert!(t.apply(msg("a", AgentState::Running, 10), now));
     assert!(t.apply(msg("b", AgentState::Done, 10), now));
-    assert_eq!(t.headline(), Some(AgentState::Running));
+    assert_eq!(t.headline(now), Some(AgentState::Running));
     assert!(t.apply(msg("b", AgentState::Waiting, 20), now));
-    assert_eq!(t.headline(), Some(AgentState::Waiting));
+    assert_eq!(t.headline(now), Some(AgentState::Waiting));
     assert!(
         !t.apply(msg("b", AgentState::Running, 15), now),
         "eski mesaj"
@@ -71,7 +71,7 @@ fn tracks_sessions_and_ignores_late_messages() {
         !t.apply(msg("a", AgentState::Running, 30), now),
         "değişiklik yok"
     );
-    assert_eq!(t.ordered().len(), 2);
+    assert_eq!(t.ordered(now).len(), 2);
 }
 
 #[test]
@@ -84,13 +84,13 @@ fn finished_sessions_stay_until_dismissed_or_stale() {
     assert!(!t.dismiss(|s| s.session == "a"), "çalışan kaldırılamaz");
     // Sessiz kalan çalışan oturum düşer, biten bir saat sonra da durur.
     assert!(t.expire(now + hour));
-    assert_eq!(t.headline(), Some(AgentState::Done));
+    assert_eq!(t.headline(now), Some(AgentState::Done));
     assert_eq!(t.next_expiry(), Some(now + lifetime(AgentState::Done)));
     assert!(t.expire(now + lifetime(AgentState::Done)));
-    assert_eq!((t.headline(), t.next_expiry()), (None, None));
+    assert_eq!((t.headline(now), t.next_expiry()), (None, None));
     t.apply(msg("c", AgentState::Done, 0), now);
     assert!(t.dismiss(|s| s.session == "c"));
-    assert_eq!(t.headline(), None);
+    assert_eq!(t.headline(now), None);
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn full_list_drops_the_least_important() {
         t.apply(msg(&i.to_string(), AgentState::Running, 0), now);
     }
     t.apply(msg("yeni", AgentState::Waiting, 0), now);
-    let ids: Vec<_> = t.ordered().iter().map(|s| s.session.clone()).collect();
+    let ids: Vec<_> = t.ordered(now).iter().map(|s| s.session.clone()).collect();
     assert_eq!(ids.len(), MAX_SESSIONS);
     assert!(!ids.contains(&"bitti".to_owned()));
 }
@@ -174,7 +174,19 @@ fn tool_calls_are_summarised_and_kept_as_history() {
     let now = Instant::now();
     t.apply(edit, now);
     t.apply(run, now);
-    let s = t.ordered()[0];
+    let s = t.ordered(now)[0];
     assert!(s.busy);
     assert_eq!(s.steps[0].0.target, "cargo test");
+}
+
+#[test]
+fn an_old_error_stops_leading() {
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    t.apply(msg("a", AgentState::Running, 0), now);
+    t.apply(msg("b", AgentState::Error, 0), now);
+    assert_eq!(t.headline(now), Some(AgentState::Error));
+    let later = now + crate::sessions::ERROR_LIT;
+    assert_eq!(t.headline(later), Some(AgentState::Running));
+    assert_eq!(t.ordered(later).len(), 2, "listede kalır");
 }

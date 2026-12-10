@@ -23,6 +23,8 @@ const EXTRA: f32 = 32.0;
 /// Düğme taşıyan (biten) kartın büyümesi.
 const EXTRA_BUTTONS: f32 = 40.0;
 const SMALL_H: f32 = 26.0;
+/// Büyümenin bu oranından sonra düğmeler çizilir ve tıklanır.
+const BUTTONS_AT: f32 = 0.75;
 const WIDER: f32 = 6.0;
 pub(super) const BACK: RectDip = RectDip {
     x: 20.0,
@@ -93,7 +95,8 @@ pub(super) fn list_height(d: &AgentDetail) -> f32 {
 pub(super) fn hit_list(x: f32, y: f32, d: &AgentDetail, nav: Nav) -> Option<Button> {
     let (i, card, f) =
         rows(d, |i| f32::from(u8::from(nav.grow == Some(i)))).find(|(_, r, _)| inside(x, y, *r))?;
-    let button = (f > 0.0)
+    // Düğmeler görünmeden tıklanmaz: hızlı tıklama karta gider.
+    let button = (f > 0.0 && nav.factor(i as u8, Instant::now()) > BUTTONS_AT)
         .then(|| row_buttons(card, &d.rows[i], i as u8))
         .and_then(|b| b.into_iter().find(|(_, r)| inside(x, y, *r)));
     Some(button.map_or(Button::Row(i as u8), |(b, _)| b))
@@ -253,7 +256,7 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
             );
             if removable(r) {
                 // Düğmeler kart yeterince büyüyünce belirir (dışına taşmaz).
-                if f > 0.75 {
+                if f > BUTTONS_AT {
                     let t = &c.texts.agent;
                     for (b, at) in row_buttons(rect, r, i as u8) {
                         let label = match b {

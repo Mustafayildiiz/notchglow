@@ -731,6 +731,13 @@ mod tests {
         // Büyümeden düğme yok: kartın kendisi tıklanır.
         assert_eq!(hit(100.0, 150.0, &d, nav), Some(Button::Row(1)));
         nav.hover(Some(1), Instant::now());
+        assert_eq!(
+            hit(100.0, 186.0, &d, nav),
+            Some(Button::Row(1)),
+            "henüz görünmüyor"
+        );
+        nav.hover(None, Instant::now());
+        nav.hover(Some(1), Instant::now() - Duration::from_secs(1));
         assert_eq!(hit(100.0, 186.0, &d, nav), Some(Button::RowGo(1)));
         assert_eq!(hit(300.0, 186.0, &d, nav), Some(Button::RowRemove(1)));
         assert_eq!(

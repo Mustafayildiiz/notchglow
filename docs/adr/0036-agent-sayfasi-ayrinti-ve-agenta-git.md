@@ -27,9 +27,11 @@ aynı protokolle bağlanabilmeli.
   kendiliğinden bırakılan soru pencere getirmez (odak çalınmaz).
 - **Biten oturum:** "Bitti" ve hata veren oturum 2 saat kalır (önceden 1 ve 5 dk; kullanıcı isteği
   2026-12-10, taslak `355:42612`). Kullanıcı büyüyen kartta ya da ayrıntıda "Kaldır" ile atar; süren
-  oturum kaldırılamaz, bir sonraki haberde yeniden belirirdi.
+  oturum kaldırılamaz, bir sonraki haberde yeniden belirirdi. Hata yalnız ilk 5 dk kapalı notch'u tutar
+  ve süren işin önünde sıralanır; biten eskisi gibi 3 sn sonra söner.
 - **Açık pencere:** "Agent'a git" yalnız pencere açıkken görünür. Pencereler her sunumda ve agent sayfası
-  açılırken yeniden aranır.
+  açılırken yeniden aranır. Süreç numaraları yeniden kullanıldığı için her numara doğum anıyla birlikte
+  tutulur; eşleşmeyen süreç yok sayılır.
 - **Bağlı değil:** oturum yokken de agent sekmesi açılır ve "Agent bağlı değil" yazar.
 
 ## Bilinen sınırlar

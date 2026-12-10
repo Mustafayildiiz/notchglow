@@ -11,6 +11,9 @@ pub const MAX_SESSIONS: usize = 8;
 /// Oturum başına tutulan en çok iş (süren dahil).
 pub const MAX_STEPS: usize = 5;
 
+/// Hatanın kapalı notch'u tuttuğu süre; sonrasında yalnız listede durur.
+pub const ERROR_LIT: Duration = Duration::from_secs(5 * 60);
+
 /// Haber gelmeyen oturumun ne kadar gösterileceği.
 pub fn lifetime(state: AgentState) -> Duration {
     Duration::from_secs(match state {
@@ -38,7 +41,8 @@ pub struct Session {
     pub steps: Vec<(Activity, Instant)>,
     /// İlk iş hâlâ sürüyor.
     pub busy: bool,
-    pub pids: Vec<u32>,
+    /// Agent penceresini arayacağımız süreçler.
+    pub owners: Vec<ng_platform::jump::Owner>,
 }
 
 impl Session {
@@ -93,7 +97,7 @@ impl Tracker {
                 entered: now,
                 steps: Vec::new(),
                 busy: false,
-                pids: m.pids,
+                owners: Vec::new(),
             };
             s.record(m.activity, now);
             self.list.push(s);
@@ -118,9 +122,6 @@ impl Tracker {
             s.entered = now;
         }
         s.state = m.state;
-        if !m.pids.is_empty() {
-            s.pids = m.pids;
-        }
         s.record(m.activity, now);
         s.title = title;
         s.detail = m.detail;
@@ -138,6 +139,17 @@ impl Tracker {
             )
         }) {
             self.list.remove(i);
+        }
+    }
+
+    /// Oturumun süreç kimliklerini yazar (mesajdaki numaralardan, geldiği anda alınır).
+    pub fn own(&mut self, source: &str, session: &str, owners: Vec<ng_platform::jump::Owner>) {
+        let found = self
+            .list
+            .iter_mut()
+            .find(|s| s.source == source && s.session == session);
+        if let Some(s) = found.filter(|_| !owners.is_empty()) {
+            s.owners = owners;
         }
     }
 
@@ -162,14 +174,20 @@ impl Tracker {
     }
 
     /// Gösterim sırasıyla (önemli durum önce, aynı durumda en yeni önce).
-    pub fn ordered(&self) -> Vec<&Session> {
+    pub fn ordered(&self, now: Instant) -> Vec<&Session> {
         let mut v: Vec<&Session> = self.list.iter().collect();
-        v.sort_by_key(|s| (rank(s.state), std::cmp::Reverse(s.seen)));
+        // Eskiyen hata, süren işin önüne geçmez: biten gibi sıralanır.
+        let place = |s: &Session| {
+            let stale =
+                s.state == AgentState::Error && now.saturating_duration_since(s.seen) >= ERROR_LIT;
+            rank(if stale { AgentState::Done } else { s.state })
+        };
+        v.sort_by_key(|s| (place(s), std::cmp::Reverse(s.seen)));
         v
     }
 
     /// Işığın göstereceği durum (A-05).
-    pub fn headline(&self) -> Option<AgentState> {
-        self.ordered().first().map(|s| s.state)
+    pub fn headline(&self, now: Instant) -> Option<AgentState> {
+        self.ordered(now).first().map(|s| s.state)
     }
 }
