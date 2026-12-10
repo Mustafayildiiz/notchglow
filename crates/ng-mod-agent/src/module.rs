@@ -85,7 +85,7 @@ fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
         since: at(s.entered),
         now: current,
         past: steps.collect(),
-        can_go: !s.pids.is_empty(),
+        can_go: ng_platform::jump::has_window(&s.pids),
     }
 }
 
@@ -422,7 +422,21 @@ impl AgentModule {
     /// Kullanıcının notch'taki yanıtı.
     fn command(&mut self, ctx: &mut Ctx<'_>, c: AgentCommand) {
         let (id, decision) = match c {
-            AgentCommand::Go(key) => return self.go(key),
+            AgentCommand::Go(key) => {
+                self.go(key);
+                // Pencere kapanmışsa düğme de kalksın.
+                return self.publish(ctx, Instant::now(), false);
+            }
+            AgentCommand::Remove(wanted) => {
+                if self
+                    .tracker
+                    .dismiss(|s| key(&s.source, &s.session) == wanted)
+                {
+                    self.publish(ctx, Instant::now(), false);
+                }
+                return;
+            }
+            AgentCommand::Refresh => return self.publish(ctx, Instant::now(), false),
             AgentCommand::Allow(id) => (id, Decision::Allow),
             AgentCommand::Deny(id) => (id, Decision::Deny),
             AgentCommand::Terminal(id) => (id, Decision::Terminal),

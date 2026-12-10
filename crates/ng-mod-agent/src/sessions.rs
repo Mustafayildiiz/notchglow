@@ -17,8 +17,8 @@ pub fn lifetime(state: AgentState) -> Duration {
         // Agent çökerse ışık sonsuza dek yanmasın.
         AgentState::Running => 30 * 60,
         AgentState::Waiting => 2 * 60 * 60,
-        AgentState::Done => 60,
-        AgentState::Error => 5 * 60,
+        // Biten iş görülsün: kullanıcı kaldırmazsa uzun süre kalır.
+        AgentState::Done | AgentState::Error => 2 * 60 * 60,
     })
 }
 
@@ -139,6 +139,14 @@ impl Tracker {
         }) {
             self.list.remove(i);
         }
+    }
+
+    /// Seçilen biten ya da hata veren oturumu atar; atıldıysa `true`.
+    pub fn dismiss(&mut self, wanted: impl Fn(&Session) -> bool) -> bool {
+        let before = self.list.len();
+        self.list
+            .retain(|s| !(matches!(s.state, AgentState::Done | AgentState::Error) && wanted(s)));
+        self.list.len() != before
     }
 
     /// Süresi dolanları atar; atılan olduysa `true`.

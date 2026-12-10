@@ -10,6 +10,7 @@ use ng_theme::{Color, Theme, tokens};
 
 use super::{
     BUTTON_H, Button, FOOT, LIGHT, MAX_ROWS, Nav, button, card, inside, light, light_color,
+    removable,
 };
 use crate::paint::{Ctx, hover_layer, rounded, style};
 use crate::panel::Hit;
@@ -19,6 +20,9 @@ const ROW_H: f32 = 54.0;
 const GAP: f32 = 8.0;
 /// Üstündeki kartın büyüdüğü yükseklik ve her yana genişlik.
 const EXTRA: f32 = 32.0;
+/// Düğme taşıyan (biten) kartın büyümesi.
+const EXTRA_BUTTONS: f32 = 40.0;
+const SMALL_H: f32 = 26.0;
 const WIDER: f32 = 6.0;
 pub(super) const BACK: RectDip = RectDip {
     x: 20.0,
@@ -33,6 +37,29 @@ const STEP: f32 = 30.0;
 const MAX_PAST: usize = 4;
 
 /// Kartların yerleşimi; `factor` her kartın büyüme oranı.
+fn extra(r: &AgentRow) -> f32 {
+    if removable(r) { EXTRA_BUTTONS } else { EXTRA }
+}
+
+/// Büyümüş biten kartın düğmeleri; pencere kapalıysa yalnız "Kaldır".
+fn row_buttons(card: RectDip, r: &AgentRow, i: u8) -> Vec<(Button, RectDip)> {
+    if !removable(r) {
+        return Vec::new();
+    }
+    let (x, y, w) = (card.x + 18.0, card.y + ROW_H + 6.0, card.w - 36.0);
+    if !r.can_go {
+        return vec![(Button::RowRemove(i), RectDip::new(x, y, w, SMALL_H))];
+    }
+    let half = (w - 8.0) / 2.0;
+    vec![
+        (Button::RowGo(i), RectDip::new(x, y, half, SMALL_H)),
+        (
+            Button::RowRemove(i),
+            RectDip::new(x + half + 8.0, y, half, SMALL_H),
+        ),
+    ]
+}
+
 fn rows(
     d: &AgentDetail,
     factor: impl Fn(u8) -> f32,
@@ -44,7 +71,7 @@ fn rows(
             20.0 - WIDER * f,
             y,
             360.0 + 2.0 * WIDER * f,
-            ROW_H + EXTRA * f,
+            ROW_H + extra(&d.rows[i]) * f,
         );
         y += r.h + GAP;
         (i, r, f)
@@ -54,13 +81,22 @@ fn rows(
 /// Bir kartın büyüme payı hep ayrılır: panel hover'da boy değiştirmez.
 pub(super) fn list_height(d: &AgentDetail) -> f32 {
     let n = d.rows.len().clamp(1, MAX_ROWS) as f32;
-    ROWS_Y + n * ROW_H + (n - 1.0) * GAP + EXTRA + FOOT
+    let grow = d
+        .rows
+        .iter()
+        .take(MAX_ROWS)
+        .map(extra)
+        .fold(EXTRA, f32::max);
+    ROWS_Y + n * ROW_H + (n - 1.0) * GAP + grow + FOOT
 }
 
 pub(super) fn hit_list(x: f32, y: f32, d: &AgentDetail, nav: Nav) -> Option<Button> {
-    rows(d, |i| f32::from(u8::from(nav.grow == Some(i))))
-        .find(|(_, r, _)| inside(x, y, *r))
-        .map(|(i, _, _)| Button::Row(i as u8))
+    let (i, card, f) =
+        rows(d, |i| f32::from(u8::from(nav.grow == Some(i)))).find(|(_, r, _)| inside(x, y, *r))?;
+    let button = (f > 0.0)
+        .then(|| row_buttons(card, &d.rows[i], i as u8))
+        .and_then(|b| b.into_iter().find(|(_, r)| inside(x, y, *r)));
+    Some(button.map_or(Button::Row(i as u8), |(b, _)| b))
 }
 
 /// Tıklanabilir kartın çizgisi: ince, üstündeyken belirgin; bekleyen oturumda uyarı rengi.
@@ -154,7 +190,7 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     for (i, rect, f) in rows(d, factor) {
         let r = &d.rows[i];
         let waiting = r.light == AgentLight::Waiting;
-        let hover = c.ui.hover == Hit::Agent(Button::Row(i as u8));
+        let hover = matches!(c.ui.hover, Hit::Agent(b) if b.row() == Some(i as u8));
         card(p, c, rect, c.c(tokens::color::SURFACE_RAISED));
         if hover {
             let s = rounded(c.at(rect), tokens::radius::CARD.at(c.look));
@@ -215,6 +251,20 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
                     ..secondary
                 }),
             );
+            if removable(r) {
+                // Düğmeler kart yeterince büyüyünce belirir (dışına taşmaz).
+                if f > 0.75 {
+                    let t = &c.texts.agent;
+                    for (b, at) in row_buttons(rect, r, i as u8) {
+                        let label = match b {
+                            Button::RowGo(_) => &t.go,
+                            _ => &t.remove,
+                        };
+                        button(p, c, at, b, true, label);
+                    }
+                }
+                continue;
+            }
             let more = RectDip::new(x, rect.y + ROW_H + 6.0, rect.right() - 18.0 - x, 18.0);
             text(
                 p,
@@ -291,23 +341,44 @@ fn past_height(r: &AgentRow) -> f32 {
     }
 }
 
-fn go_rect(r: &AgentRow) -> RectDip {
-    let y = match past_height(r) {
+/// Ayrıntının alt düğmeleri: pencere açıksa "Agent'a git", biten oturumda "Kaldır".
+fn foot_buttons(r: &AgentRow) -> Vec<(Button, RectDip)> {
+    let y = foot_y(r);
+    let at = |x: f32, w: f32| RectDip::new(x, y, w, BUTTON_H);
+    match (r.can_go, removable(r)) {
+        (true, true) => vec![
+            (Button::Go, at(20.0, 232.0)),
+            (Button::Remove, at(260.0, 120.0)),
+        ],
+        (true, false) => vec![(Button::Go, at(20.0, 360.0))],
+        (false, true) => vec![(Button::Remove, at(20.0, 360.0))],
+        (false, false) => Vec::new(),
+    }
+}
+
+fn foot_y(r: &AgentRow) -> f32 {
+    match past_height(r) {
         0.0 => PAST_Y + 4.0,
         h => PAST_Y + h + 12.0,
-    };
-    RectDip::new(20.0, y, 360.0, BUTTON_H)
+    }
 }
 
 pub(super) fn detail_height(r: &AgentRow) -> f32 {
-    go_rect(r).bottom() + FOOT
+    if foot_buttons(r).is_empty() {
+        foot_y(r) - 12.0 + FOOT
+    } else {
+        foot_y(r) + BUTTON_H + FOOT
+    }
 }
 
 pub(super) fn hit_detail(x: f32, y: f32, r: &AgentRow) -> Option<Button> {
     if inside(x, y, BACK) {
         return Some(Button::Back);
     }
-    (r.can_go && inside(x, y, go_rect(r))).then_some(Button::Go)
+    foot_buttons(r)
+        .into_iter()
+        .find(|(_, at)| inside(x, y, *at))
+        .map(|(b, _)| b)
 }
 
 pub(super) fn detail(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow) {
@@ -382,7 +453,10 @@ pub(super) fn detail(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow) {
             secondary,
         );
     }
-    button(p, c, go_rect(r), Button::Go, r.can_go, &t.go);
+    for (b, at) in foot_buttons(r) {
+        let label = if b == Button::Go { &t.go } else { &t.remove };
+        button(p, c, at, b, true, label);
+    }
 }
 
 pub(super) fn empty(p: &mut Painter<'_>, c: &Ctx<'_>) {

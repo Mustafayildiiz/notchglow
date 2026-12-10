@@ -379,6 +379,7 @@ agent-now = Şu an
 agent-past = Az önce
 agent-thinking = Düşünüyor
 agent-go = Agent'a git
+agent-remove = Kaldır
 agent-disconnected = Agent bağlı değil
 agent-disconnected-hint = Bir agent bağlanınca oturumları burada görünür
 agent-doing-command = Komut çalıştırıyor

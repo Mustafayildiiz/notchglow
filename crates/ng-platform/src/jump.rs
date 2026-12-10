@@ -95,11 +95,16 @@ unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
     }
 }
 
-/// Süreçlerden (yakından uzağa) birinin penceresini öne getirir; `hint` başlıkta geçen
-/// pencere yeğlenir (aynı uygulamada birden çok proje açıkken).
-pub fn focus(pids: &[u32], hint: &str) -> bool {
+/// Süreçlerden birinin öne getirilebilecek bir penceresi var mı.
+pub fn has_window(pids: &[u32]) -> bool {
+    find(pids, "").is_some()
+}
+
+/// Süreçlerden (yakından uzağa) birinin penceresi; `hint` başlıkta geçen pencere yeğlenir
+/// (aynı uygulamada birden çok proje açıkken).
+fn find(pids: &[u32], hint: &str) -> Option<HWND> {
     if pids.is_empty() {
-        return false;
+        return None;
     }
     let mut found = Found {
         pids: pids.to_vec(),
@@ -109,9 +114,17 @@ pub fn focus(pids: &[u32], hint: &str) -> bool {
     // SAFETY: Geri çağrım yalnızca bu çağrı süresince `found`'a erişir.
     unsafe {
         let _ = EnumWindows(Some(visit), LPARAM(&mut found as *mut Found as isize));
-        let Some((_, _, hwnd)) = found.best else {
-            return false;
-        };
+    }
+    found.best.map(|(_, _, hwnd)| hwnd)
+}
+
+/// Pencereyi öne getirir; bulunamazsa ya da Windows izin vermezse `false`.
+pub fn focus(pids: &[u32], hint: &str) -> bool {
+    let Some(hwnd) = find(pids, hint) else {
+        return false;
+    };
+    // SAFETY: Geçersizleşmiş tanıtıcıda çağrılar yalnızca başarısız olur.
+    unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }

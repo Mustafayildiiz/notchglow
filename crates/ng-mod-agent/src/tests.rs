@@ -75,17 +75,22 @@ fn tracks_sessions_and_ignores_late_messages() {
 }
 
 #[test]
-fn finished_sessions_expire_first() {
+fn finished_sessions_stay_until_dismissed_or_stale() {
     let mut t = Tracker::default();
     let now = Instant::now();
     t.apply(msg("a", AgentState::Running, 0), now);
     t.apply(msg("b", AgentState::Done, 0), now);
+    let hour = Duration::from_secs(60 * 60);
+    assert!(!t.dismiss(|s| s.session == "a"), "çalışan kaldırılamaz");
+    // Sessiz kalan çalışan oturum düşer, biten bir saat sonra da durur.
+    assert!(t.expire(now + hour));
+    assert_eq!(t.headline(), Some(AgentState::Done));
     assert_eq!(t.next_expiry(), Some(now + lifetime(AgentState::Done)));
-    assert!(!t.expire(now + Duration::from_secs(59)));
     assert!(t.expire(now + lifetime(AgentState::Done)));
-    assert_eq!(t.headline(), Some(AgentState::Running));
-    assert!(t.expire(now + lifetime(AgentState::Running)));
     assert_eq!((t.headline(), t.next_expiry()), (None, None));
+    t.apply(msg("c", AgentState::Done, 0), now);
+    assert!(t.dismiss(|s| s.session == "c"));
+    assert_eq!(t.headline(), None);
 }
 
 #[test]

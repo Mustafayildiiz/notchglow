@@ -72,9 +72,23 @@ pub enum Button {
     Back,
     /// "Agent'a git".
     Go,
+    /// Ayrıntıdaki "Kaldır".
+    Remove,
+    /// Listede büyüyen kartın "Agent'a git"i.
+    RowGo(u8),
+    /// Listede büyüyen kartın "Kaldır"ı.
+    RowRemove(u8),
 }
 
 impl Button {
+    /// Listede ait olduğu kart.
+    pub(crate) fn row(self) -> Option<u8> {
+        match self {
+            Button::Row(i) | Button::RowGo(i) | Button::RowRemove(i) => Some(i),
+            _ => None,
+        }
+    }
+
     /// Yanıt düğmesinin komutu; düğmeler henüz yeni belirdiyse `None`.
     pub(crate) fn command(self, a: &AgentAsk, now: SystemTime) -> Option<AgentCommand> {
         if now.duration_since(a.asked).unwrap_or_default() < ARM_DELAY {
@@ -205,9 +219,23 @@ pub(crate) fn press(
             None
         }
         (Button::Go, Page::Detail(r)) => r.can_go.then_some(AgentCommand::Go(r.key)),
+        (Button::Remove, Page::Detail(r)) => removable(r).then_some(AgentCommand::Remove(r.key)),
+        (Button::RowGo(i), Page::List) => {
+            let r = d.rows.get(usize::from(i))?;
+            r.can_go.then_some(AgentCommand::Go(r.key))
+        }
+        (Button::RowRemove(i), Page::List) => {
+            let r = d.rows.get(usize::from(i))?;
+            removable(r).then_some(AgentCommand::Remove(r.key))
+        }
         (b, Page::Ask(a)) => b.command(a, now),
         _ => None,
     }
+}
+
+/// Yalnız biten ya da hata veren oturum kaldırılır; süren zaten yeniden belirirdi.
+fn removable(r: &AgentRow) -> bool {
+    matches!(r.light, AgentLight::Done | AgentLight::Error)
 }
 
 /// İstek metnine ayrılan satır: bol tutulur, izin verilen metnin tamamı görünür.
@@ -349,6 +377,7 @@ pub struct Texts {
     pub past: String,
     pub thinking: String,
     pub go: String,
+    pub remove: String,
     pub disconnected: String,
     pub hint: String,
     /// [`AgentVerb`] sırasıyla: süren ve biten iş adları.
@@ -398,6 +427,7 @@ impl Texts {
             past: t("agent-past"),
             thinking: t("agent-thinking"),
             go: t("agent-go"),
+            remove: t("agent-remove"),
             disconnected: t("agent-disconnected"),
             hint: t("agent-disconnected-hint"),
             doing: verbs.map(|v| t(&format!("agent-doing-{v}"))),
@@ -544,12 +574,12 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip, b: Button, enabled: b
             p.fill_shape(s, faded(c.look.accent()));
             c.look.on_accent()
         }
-        Button::Deny => {
+        Button::Deny | Button::Remove | Button::RowRemove(_) => {
             p.fill_shape(s, c.c(tokens::color::SURFACE_RAISED));
             p.stroke_shape(s, c.c(tokens::color::STROKE), 1.0);
             primary
         }
-        Button::Go => {
+        Button::Go | Button::RowGo(_) => {
             p.fill_shape(s, faded(c.look.accent()));
             c.look.on_accent()
         }
@@ -560,7 +590,7 @@ fn button(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip, b: Button, enabled: b
     }
     p.text(
         label,
-        RectDip::new(r.x, r.y + 5.0, r.w, 18.0),
+        RectDip::new(r.x, r.y + (r.h - 18.0) / 2.0, r.w, 18.0),
         style(tokens::r#type::TYPE_13, 600, faded(ink), Align::Center),
     );
 }
@@ -690,6 +720,27 @@ mod tests {
         assert_eq!(h(vec![r()]), 158.0);
         assert_eq!(h(vec![r(), r(), r()]), 282.0);
         assert_eq!(h(vec![r(); 8]), 344.0, "en çok 4 kart");
+        assert_eq!(h(vec![row(AgentLight::Done, 0)]), 166.0, "düğmeli büyüme");
+    }
+
+    #[test]
+    fn a_finished_card_offers_go_and_remove() {
+        let d = detail(vec![row(AgentLight::Running, 1), row(AgentLight::Done, 2)]);
+        let mut nav = Nav::default();
+        let now = SystemTime::UNIX_EPOCH;
+        // Büyümeden düğme yok: kartın kendisi tıklanır.
+        assert_eq!(hit(100.0, 150.0, &d, nav), Some(Button::Row(1)));
+        nav.hover(Some(1), Instant::now());
+        assert_eq!(hit(100.0, 186.0, &d, nav), Some(Button::RowGo(1)));
+        assert_eq!(hit(300.0, 186.0, &d, nav), Some(Button::RowRemove(1)));
+        assert_eq!(
+            press(Button::RowRemove(1), &d, &mut nav, now),
+            Some(AgentCommand::Remove(2))
+        );
+        assert_eq!(press(Button::RowRemove(0), &d, &mut nav, now), None);
+        // Çalışan kartta düğme çıkmaz.
+        nav.hover(Some(0), Instant::now());
+        assert_eq!(hit(100.0, 124.0, &d, nav), Some(Button::Row(0)));
     }
 
     #[test]
