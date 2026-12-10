@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use ng_core::i18n::{FluentArgs, I18n};
 use ng_core::{AgentDetail, AgentLight, AgentRow, ModuleId, ViewState};
 use ng_render::{Align, Icon, Painter, RectDip};
-use ng_theme::{Color, tokens};
+use ng_theme::{Color, Theme, tokens};
 
 use crate::paint::{Ctx, clock_text, rounded, style};
 use crate::state::Phase;
@@ -23,7 +23,6 @@ const ROWS_Y: f32 = 86.0;
 const ROW_H: f32 = 52.0;
 const ROW_STEP: f32 = 64.0;
 const FOOT: f32 = 16.0;
-const CARD_RADIUS: f32 = 14.0;
 const LIGHT: f32 = 16.0;
 const INSET: f32 = 16.0;
 /// Nabız, bir dönemde bu kadar adımla çizilir (kaba adım: işlemci yükü düşük kalır, NF-13).
@@ -131,6 +130,10 @@ impl Texts {
 }
 
 fn light_color(c: &Ctx<'_>, l: AgentLight) -> Color {
+    // Çalışıyor: vurgu rengi (kullanıcının özel vurgusu dahil, V-06).
+    if l == AgentLight::Running {
+        return c.look.accent();
+    }
     c.c(match l {
         AgentLight::Running => tokens::color::ACCENT,
         AgentLight::Waiting => tokens::color::WARNING,
@@ -254,6 +257,16 @@ fn panel(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     }
 }
 
+/// Tema kartı: köşe `radius/card`; Yüksek Kontrast'ta kart zeminden ayrılmadığı için
+/// çizgiyle çevrelenir.
+fn card(p: &mut Painter<'_>, c: &Ctx<'_>, b: RectDip, fill: Color) {
+    let s = rounded(c.at(b), tokens::radius::CARD.at(c.look));
+    p.fill_shape(s, fill);
+    if c.look.theme == Theme::YuksekKontrast {
+        p.stroke_shape(s, c.c(tokens::color::STROKE), 1.0);
+    }
+}
+
 fn row(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow, y: f32, now: SystemTime) {
     let t = &c.texts.agent;
     // Onay bekleyen oturum vurgulu (surface-pressed).
@@ -262,10 +275,7 @@ fn row(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow, y: f32, now: SystemTime) 
     } else {
         tokens::color::SURFACE_RAISED
     };
-    p.fill_shape(
-        rounded(c.at(RectDip::new(20.0, y, 360.0, ROW_H)), CARD_RADIUS),
-        c.c(fill),
-    );
+    card(p, c, RectDip::new(20.0, y, 360.0, ROW_H), c.c(fill));
     light(p, c, r.light, 32.0, y + (ROW_H - LIGHT) / 2.0);
     p.text(
         &r.name,
