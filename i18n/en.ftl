@@ -379,6 +379,7 @@ agent-now = Now
 agent-past = Earlier
 agent-thinking = Thinking
 agent-go = Go to agent
+agent-remove = Remove
 agent-disconnected = No agent connected
 agent-disconnected-hint = Sessions appear here once an agent connects
 agent-doing-command = Running a command

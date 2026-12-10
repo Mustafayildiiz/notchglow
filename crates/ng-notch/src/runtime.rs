@@ -235,6 +235,8 @@ pub struct Notch {
     lyrics: Option<(TrackKey, LyricsState)>,
     /// Açık panel söz görünümünde (oturum boyunca hatırlanır; medya gidince sıfırlanır).
     lyrics_view: bool,
+    /// Açık bir panel agent sayfasını gösteriyor.
+    agent_open: bool,
     /// Sözlerde tekerlekle gezilen yer.
     lyrics_scroll: Scroll,
     /// Işıl'ın gözü kapalı (göz kırpma anı).
@@ -374,6 +376,7 @@ impl Notch {
             kbd_float: false,
             kbd_prev: None,
             tab: None,
+            agent_open: false,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
             dismissed: false,
@@ -964,7 +967,22 @@ impl Notch {
 
     /// Süre etiketi zamanlayıcısı yalnızca panel açık, yerleşmiş, süre görünür ve medya
     /// çalarken kurulur.
+    /// Agent sayfası yeni açıldıysa modülden pencerelerin güncel durumunu ister.
+    fn watch_agent_page(&mut self) {
+        let open = (0..self.views.len()).any(|i| {
+            self.views[i].machine.phase() == Phase::Open
+                && self.content_for(i).is_some_and(|c| c.agent().is_some())
+        });
+        if std::mem::replace(&mut self.agent_open, open) != open && open {
+            let _ = self.events.send(Event::Command {
+                module: AGENT,
+                command: Command::Agent(ng_core::AgentCommand::Refresh),
+            });
+        }
+    }
+
     fn update_clock(&mut self, i: usize) {
+        self.watch_agent_page();
         let v = &self.views[i];
         let c = self.content_for(i);
         let phase = v.machine.phase();
@@ -1439,8 +1457,9 @@ impl Notch {
             return;
         };
         let old = self.views[i].ui.hover;
+        // Kartın düğmesindeyken kart küçülmez.
         let card = match h {
-            Hit::Agent(agent::Button::Row(k)) => Some(k),
+            Hit::Agent(b) => b.row(),
             _ => None,
         };
         let grows = self.views[i].ui.agent.hover(card, Instant::now());

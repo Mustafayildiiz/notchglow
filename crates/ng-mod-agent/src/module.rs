@@ -23,7 +23,7 @@ use crate::client::{ANSWER_WAIT, QUESTION_WAIT};
 use crate::permission::{Answer, Ask, Decision};
 use crate::protocol::{AgentState, MAX_LINE, Message, Reject, parse_line};
 use crate::question::Question;
-use crate::sessions::{Session, Tracker};
+use crate::sessions::{ERROR_LIT, Session, Tracker};
 
 pub const ID: ModuleId = "agent";
 
@@ -85,7 +85,16 @@ fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
         since: at(s.entered),
         now: current,
         past: steps.collect(),
-        can_go: !s.pids.is_empty(),
+        can_go: ng_platform::jump::has_window(&s.owners),
+    }
+}
+
+/// Durumun ışığı ne kadar yanar; `None`: durum sürdükçe.
+fn lit_for(state: AgentState) -> Option<Duration> {
+    match state {
+        AgentState::Done => Some(DONE_LIT),
+        AgentState::Error => Some(ERROR_LIT),
+        AgentState::Running | AgentState::Waiting => None,
     }
 }
 
@@ -93,14 +102,14 @@ fn row(s: &Session, now: Instant, wall: SystemTime) -> AgentRow {
 pub fn detail(tracker: &Tracker, now: Instant) -> AgentDetail {
     let wall = SystemTime::now();
     let rows: Vec<AgentRow> = tracker
-        .ordered()
+        .ordered(now)
         .into_iter()
         .map(|s| row(s, now, wall))
         .collect();
-    let lit = tracker
-        .ordered()
-        .iter()
-        .any(|s| s.state != AgentState::Done || now.saturating_duration_since(s.seen) < DONE_LIT);
+    let lit = tracker.ordered(now).iter().any(|s| match lit_for(s.state) {
+        Some(time) => now.saturating_duration_since(s.seen) < time,
+        None => true,
+    });
     AgentDetail {
         rows,
         lit,
@@ -364,7 +373,10 @@ impl AgentModule {
                     {
                         continue;
                     }
+                    let owners = ng_platform::jump::identify(&m.pids);
+                    let (source, session) = (m.source.clone(), m.session.clone());
                     self.tracker.apply(m, now);
+                    self.tracker.own(&source, &session, owners);
                 }
                 Incoming::Ask(id, ask, responder) => {
                     let detail = if ask.questions.is_empty() {
@@ -409,11 +421,11 @@ impl AgentModule {
     fn go(&self, wanted: u64) {
         let found = self
             .tracker
-            .ordered()
+            .ordered(Instant::now())
             .into_iter()
             .find(|s| key(&s.source, &s.session) == wanted);
         if let Some(s) = found
-            && !ng_platform::jump::focus(&s.pids, &s.title)
+            && !ng_platform::jump::focus(&s.owners, &s.title)
         {
             logging::warn(ID, "agent_window_not_found");
         }
@@ -422,7 +434,21 @@ impl AgentModule {
     /// Kullanıcının notch'taki yanıtı.
     fn command(&mut self, ctx: &mut Ctx<'_>, c: AgentCommand) {
         let (id, decision) = match c {
-            AgentCommand::Go(key) => return self.go(key),
+            AgentCommand::Go(key) => {
+                self.go(key);
+                // Pencere kapanmışsa düğme de kalksın.
+                return self.publish(ctx, Instant::now(), false);
+            }
+            AgentCommand::Remove(wanted) => {
+                if self
+                    .tracker
+                    .dismiss(|s| key(&s.source, &s.session) == wanted)
+                {
+                    self.publish(ctx, Instant::now(), false);
+                }
+                return;
+            }
+            AgentCommand::Refresh => return self.publish(ctx, Instant::now(), false),
             AgentCommand::Allow(id) => (id, Decision::Allow),
             AgentCommand::Deny(id) => (id, Decision::Deny),
             AgentCommand::Terminal(id) => (id, Decision::Terminal),
@@ -469,7 +495,7 @@ impl AgentModule {
     }
 
     fn publish(&mut self, ctx: &mut Ctx<'_>, now: Instant, asked: bool) {
-        let headline = self.tracker.headline();
+        let headline = self.tracker.headline(now);
         let pulse = asked || headline == Some(AgentState::Waiting) && self.headline != headline;
         if headline != self.headline {
             self.headline = headline;
@@ -527,10 +553,9 @@ impl AgentModule {
         let Some(a) = &self.alarm else { return };
         let off = self
             .tracker
-            .ordered()
+            .ordered(now)
             .into_iter()
-            .filter(|s| s.state == AgentState::Done)
-            .map(|s| s.seen + DONE_LIT)
+            .filter_map(|s| lit_for(s.state).map(|time| s.seen + time))
             .filter(|t| *t > now);
         let off = off.chain(self.pending.iter().map(|p| p.deadline));
         match self.tracker.next_expiry().into_iter().chain(off).min() {

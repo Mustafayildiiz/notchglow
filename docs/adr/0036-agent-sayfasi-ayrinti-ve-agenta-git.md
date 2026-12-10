@@ -22,9 +22,16 @@ aynı protokolle bağlanabilmeli.
   yalnız komutun ilk satırını (baştaki `cd … &&` atılır), dosya adını, arama kalıbını ya da sunucu adını alır. Oturum başına son 5 iş
   yalnızca bellekte tutulur; log'a ve diske yazılmaz. İstek (prompt) metni alınmaz.
 - **Agent'a git:** istemci üst süreçlerini (kabuğa kadar, en çok 12) gönderir; uygulama en yakın üst sürecin
-  görünen penceresini öne getirir, başlığında proje adı geçeni yeğler. Süreç bilgisi yoksa düğme kapalıdır.
+  görünen penceresini öne getirir, başlığında proje adı geçeni yeğler. Pencere yoksa düğme gösterilmez.
 - **"Agent'ta yanıtla":** soruyu bırakır ve pencereyi öne getirir. Tam ekran ya da gizli notch yüzünden
   kendiliğinden bırakılan soru pencere getirmez (odak çalınmaz).
+- **Biten oturum:** "Bitti" ve hata veren oturum 2 saat kalır (önceden 1 ve 5 dk; kullanıcı isteği
+  2026-12-10, taslak `355:42612`). Kullanıcı büyüyen kartta ya da ayrıntıda "Kaldır" ile atar; süren
+  oturum kaldırılamaz, bir sonraki haberde yeniden belirirdi. Hata yalnız ilk 5 dk kapalı notch'u tutar
+  ve süren işin önünde sıralanır; biten eskisi gibi 3 sn sonra söner.
+- **Açık pencere:** "Agent'a git" yalnız pencere açıkken görünür. Pencereler her sunumda ve agent sayfası
+  açılırken yeniden aranır. Süreç numaraları yeniden kullanıldığı için her numara doğum anıyla birlikte
+  tutulur; eşleşmeyen süreç yok sayılır.
 - **Bağlı değil:** oturum yokken de agent sekmesi açılır ve "Agent bağlı değil" yazar.
 
 ## Bilinen sınırlar

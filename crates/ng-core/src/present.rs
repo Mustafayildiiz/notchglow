@@ -210,7 +210,7 @@ pub struct AgentRow {
     pub now: Option<AgentStep>,
     /// Önceki işler, en yenisi önce.
     pub past: Vec<AgentStep>,
-    /// Agent'ın penceresi bulunabilir.
+    /// Agent'ın penceresi açık.
     pub can_go: bool,
 }
 
@@ -318,6 +318,10 @@ pub enum AgentCommand {
     },
     /// Oturumun (anahtarıyla) penceresini öne getirir.
     Go(u64),
+    /// Biten ya da hata veren oturumu listeden kaldırır.
+    Remove(u64),
+    /// Agent sayfası açıldı: pencerelerin hâlâ açık olup olmadığı yeniden bakılır.
+    Refresh,
     /// Çoklu seçimde işaretlenenleri gönderir.
     Send {
         id: u64,
