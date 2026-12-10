@@ -257,6 +257,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Işık 16×16: çalışıyor `accent`, halo opaklığı 0,3↔0, 1,2 sn; onay bekliyor `warning`, 2 sn; bitti `success` onay işareti, 3 sn sonra söner. Nabız 8 kaba adımla çizilir, yalnızca durum sürerken ve görünürken zamanlayıcı kurulur (NF-13); "hareketi azalt"ta halo sabit.
 - Onay bekleyen oturum kapalı notch'ta öne geçer (öncelik sınıfı Agent onayı) ve kısa genişleme yapar; çalışan ve biten en düşük sınıftadır.
 - Panel (9 sekmenin 8.'si): "N oturum" ve "Pipe bağlı" rozeti; oturum başına 52 yüksekliğinde kart, adım 64, en çok 4 satır. Onay bekleyen satır `surface-pressed`, ayrıntısı `warning`. "· N dk" son haberden geçen tam dakikadır.
+- İzin isteği (ADR 0034, taslak `349:38233`): başlık ve `warning` "İzin istiyor" rozeti, araç ve isteğin tamamı kartta, "İzin ver" (birincil), "Reddet" (ikincil), "Terminalde yanıtla" (hayalet), altında geri sayım. Tamamı görünmüyorsa "İzin ver" soluk ve tıklanmaz. Kart köşesi `radius/card`, düğme köşesi `radius/control`; Yüksek Kontrast'ta kartlar çizgili.
 - Agent türetti (Figma'da yok): hata durumu (`danger` ışık, Işıl "başarısız" duruşu, "Hata" yazısı). Ertelendi: "Terminale git" düğmesi (kaynak terminali bulmak istemci tarafı ister) ve "Agent bağlı değil" ekranı (`248:22051`).
 
 ### Tekerlekle sayfa gezinmesi (N-11; kullanıcı isteği 2026-12-06)

@@ -4,12 +4,16 @@
 //! kapalıysa ya da girdi tanınmıyorsa sessizce vazgeçer.
 
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ng_platform::pipe::server_exe;
+
 use crate::claude::from_hook;
-use crate::module::pipe_name;
+use crate::module::{ask_name, pipe_name};
+use crate::permission::{self, Answer, Ask, Decision};
 use crate::protocol::Message;
 
 /// Girdiden okunan en çok bayt (araç girdisi büyük dosya içerebilir).
@@ -18,6 +22,32 @@ const MAX_INPUT: u64 = 8 * 1024 * 1024;
 const BUSY_WAIT: Duration = Duration::from_secs(1);
 /// `ERROR_PIPE_BUSY`.
 const PIPE_BUSY: i32 = 231;
+/// Notch'tan yanıt bu kadar beklenir; sonra soru terminale kalır.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(55);
+
+/// Soruyu yollar ve kararı bekler. Karşıdaki süreç bu exe değilse yanıtına güvenilmez.
+fn ask(name: &str, question: &Ask, wait: Duration) -> Option<Decision> {
+    let mut line = serde_json::to_vec(question).ok()?;
+    line.push(b'\n');
+    let mut pipe = OpenOptions::new().read(true).write(true).open(name).ok()?;
+    let ours = std::env::current_exe().ok()?;
+    let theirs = server_exe(&pipe)?;
+    if !theirs.as_os_str().eq_ignore_ascii_case(ours.as_os_str()) {
+        return None;
+    }
+    pipe.write_all(&line).ok()?;
+    let (tx, rx) = mpsc::channel();
+    // Süre dolarsa okuma iş parçacığı sürecin çıkışıyla biter.
+    thread::spawn(move || {
+        let mut reply = String::new();
+        let _ = BufReader::new(pipe).read_line(&mut reply);
+        let _ = tx.send(reply);
+    });
+    let reply = rx.recv_timeout(wait).ok()?;
+    let answer: Answer = serde_json::from_str(reply.trim()).ok()?;
+    // İkinci savunma: tamamı görünmeyen istek için "izin" kabul edilmez.
+    (question.allow || answer.decision != Decision::Allow).then_some(answer.decision)
+}
 
 /// Mesajı kanala yazar. Kanal yoksa hemen `false`.
 pub fn send(name: &str, message: &Message) -> bool {
@@ -37,19 +67,20 @@ pub fn send(name: &str, message: &Message) -> bool {
     }
 }
 
-/// Hook girdisini okur ve gösterilecek bir durumsa yollar.
-pub fn run_hook(input: impl Read, dev: bool) -> bool {
+/// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
+/// standart çıktısıdır.
+pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
     let mut text = String::new();
-    if input.take(MAX_INPUT).read_to_string(&mut text).is_err() {
-        return false;
-    }
+    input.take(MAX_INPUT).read_to_string(&mut text).ok()?;
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
-    match (from_hook(&text, ts), pipe_name(dev)) {
-        (Some(m), Some(name)) => send(&name, &m),
-        _ => false,
+    if let Some(question) = permission::from_hook(&text, ts) {
+        let decision = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
+        return permission::hook_output(decision);
     }
+    send(&pipe_name(dev)?, &from_hook(&text, ts)?);
+    None
 }
 
 #[cfg(test)]
@@ -86,6 +117,6 @@ mod tests {
         let name = r"\\.\pipe\NotchGlow.Test.Yok";
         let m = from_hook(r#"{"hook_event_name":"Stop","session_id":"s"}"#, 1).unwrap();
         assert!(!send(name, &m));
-        assert!(!run_hook("bozuk".as_bytes(), true));
+        assert!(run_hook("bozuk".as_bytes(), true).is_none());
     }
 }

@@ -75,6 +75,7 @@ pub enum Hit {
     Sync,
     /// Pomodoro panelinin düğmesi.
     Pomodoro(crate::pomodoro::Button),
+    Agent(crate::agent::Button),
 }
 
 impl Hit {

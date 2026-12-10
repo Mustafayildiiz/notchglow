@@ -5,11 +5,12 @@
 pub mod claude;
 pub mod client;
 pub mod module;
+pub mod permission;
 pub mod protocol;
 pub mod sessions;
 
 pub use client::run_hook;
-pub use module::{AgentModule, pipe_name};
+pub use module::{AgentModule, ask_name, pipe_name};
 pub use protocol::{AgentState, Message, Reject, parse_line};
 pub use sessions::{Session, Tracker};
 

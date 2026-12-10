@@ -980,8 +980,10 @@ impl Notch {
             let age = (phase == Phase::Open)
                 .then(|| agent::age_wait(d, std::time::SystemTime::now()))
                 .flatten();
+            // İzin ekranında kalan saniye.
+            let count = (phase == Phase::Open && d.ask.is_some()).then_some(CLOCK_TICK);
             shown
-                .then(|| [pulse, age].into_iter().flatten().min())
+                .then(|| [pulse, age, count].into_iter().flatten().min())
                 .flatten()
         } else if pomodoro {
             // Kalan süre: gösterilen saniye değişeceği ana tek atımlık (NF-04).
@@ -1281,11 +1283,17 @@ impl Notch {
         {
             // Takvim ve agent panelinde yalnızca sekmeler tıklanır.
             let h = panel::hit_test(dx, dy, false, None);
-            return Some(if matches!(h, Hit::Tab(_)) {
-                h
-            } else {
-                Hit::None
-            });
+            if matches!(h, Hit::Tab(_)) {
+                return Some(h);
+            }
+            let ask = c
+                .as_ref()
+                .and_then(|c| c.agent())
+                .and_then(|d| d.ask.as_ref());
+            return Some(
+                ask.and_then(|a| agent::hit(dx, dy, a))
+                    .map_or(Hit::None, Hit::Agent),
+            );
         }
         if let Some(pane) = self.pane(c.as_ref()) {
             let unsynced = pane.unsynced(c.as_ref().and_then(|c| c.progress), Instant::now());
@@ -1445,14 +1453,31 @@ impl Notch {
             }
             return true;
         }
+        if let Hit::Agent(b) = hit {
+            let ask = content
+                .as_ref()
+                .and_then(|c| c.agent())
+                .and_then(|d| d.ask.as_ref());
+            if let Some(c) = ask.and_then(|a| b.command(a, std::time::SystemTime::now())) {
+                self.tab = Some(AGENT);
+                self.last_opened = Some(AGENT);
+                let _ = self.events.send(Event::Command {
+                    module: AGENT,
+                    command: Command::Agent(c),
+                });
+            }
+            return true;
+        }
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
             return false;
         };
         let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
-            // Bildirim düğmesi, sekmeler ve Pomodoro düğmeleri yukarıda işlendi.
-            Hit::None | Hit::Notice | Hit::Tab(_) | Hit::Pomodoro(_) => return false,
+            // Bildirim düğmesi, sekmeler, Pomodoro ve agent düğmeleri yukarıda işlendi.
+            Hit::None | Hit::Notice | Hit::Tab(_) | Hit::Pomodoro(_) | Hit::Agent(_) => {
+                return false;
+            }
             // M-08: varsayılan yer pencereyse sözler süzülen pencerede açılır.
             Hit::Lyrics if !lyrics_on && self.lyrics_go_window() => {
                 self.open_float();

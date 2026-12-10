@@ -690,6 +690,18 @@ impl Painter<'_> {
         )
     }
 
+    /// [`Painter::text_wrapped`] ile çizilecek metnin kaplayacağı yükseklik (DIP).
+    pub fn wrapped_height(&self, text: &str, width: f32, size: f32, weight: u16) -> f32 {
+        crate::gpu::wrapped_height(
+            self.dwrite,
+            self.fonts,
+            text,
+            width,
+            size * self.text_scale,
+            weight,
+        )
+    }
+
     /// Tek satır metin; sığmazsa üç noktayla kısaltılır, dikeyde ortalanır.
     pub fn text(&mut self, text: &str, rect: RectDip, style: TextStyle) {
         if self.err.is_some() || text.is_empty() || style.color.a <= 0.0 {

@@ -371,6 +371,8 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Hit::Volume => (panel::volume_handle(c.shape.rect.h), 7.0),
         Hit::PopOut => (panel::popout(), 12.0),
         Hit::Row(k) => (panel::row(k), 10.0),
+        // Agent düğmeleri üzerine gelmeyi kendileri çizer.
+        Hit::Agent(_) => return,
         Hit::Pomodoro(b) => {
             let Some(d) = c.content.and_then(ViewState::pomodoro) else {
                 return;

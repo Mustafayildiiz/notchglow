@@ -5,6 +5,10 @@
 //! başkası daha önce aldıysa kurulmaz. İstemciler sırayla karşılanır; susan istemci süre
 //! dolunca bırakılır. İş parçacığı bağlantı beklerken uyur (polling yok, NF-04).
 
+use std::fs::File;
+use std::os::windows::io::AsRawHandle;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -20,15 +24,18 @@ use windows::Win32::Security::{
     TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_INBOUND, ReadFile,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES,
+    PIPE_ACCESS_DUPLEX, PIPE_ACCESS_INBOUND, ReadFile, WriteFile,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, SetEvent, WaitForMultipleObjects,
+    CreateEventW, GetCurrentProcess, INFINITE, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SetEvent,
+    WaitForMultipleObjects,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -73,6 +80,17 @@ pub fn user_sid() -> Option<String> {
 
 /// Yalnızca `sid`'e tam yetki veren, kalıtıma kapalı erişim listesiyle kanal açar.
 fn create(name: &str, sid: &str) -> Option<HANDLE> {
+    open_instance(name, sid, PIPE_ACCESS_INBOUND, 1, true)
+}
+
+/// Bir kanal örneği. `first`: adı başkası almışsa kurulmaz.
+fn open_instance(
+    name: &str,
+    sid: &str,
+    access: FILE_FLAGS_AND_ATTRIBUTES,
+    instances: u32,
+    first: bool,
+) -> Option<HANDLE> {
     let sddl = wide(&format!("D:P(A;;GA;;;{sid})"));
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: Metin sıfırla biter; `sd` çıktı olarak yaşar ve aşağıda bırakılır.
@@ -95,10 +113,14 @@ fn create(name: &str, sid: &str) -> Option<HANDLE> {
     let pipe = unsafe {
         CreateNamedPipeW(
             PCWSTR(name.as_ptr()),
-            PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            if first {
+                access | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE
+            } else {
+                access | FILE_FLAG_OVERLAPPED
+            },
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
-            0,
+            instances,
+            16 * 1024,
             16 * 1024,
             0,
             Some(&attributes),
@@ -332,6 +354,238 @@ impl Drop for PipeServer {
     }
 }
 
+/// Soru-yanıt kanalında aynı anda bekleyebilen istemci sayısı.
+const ASKERS: u32 = 4;
+/// Yanıt için en uzun bekleme; istemci kendi süresini daha kısa tutar.
+const ANSWER_TIME: Duration = Duration::from_secs(120);
+
+struct Reply {
+    event: Raw,
+    line: Mutex<Option<Vec<u8>>>,
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        self.event.close();
+    }
+}
+
+/// Bekleyen bir istemciye yanıt yazma hakkı. Yanıtsız bırakılırsa bağlantı kapanır.
+pub struct Responder(Arc<Reply>);
+
+impl Responder {
+    pub fn reply(self, line: &[u8]) {
+        if let Ok(mut slot) = self.0.line.lock() {
+            *slot = Some(line.to_vec());
+        }
+    }
+}
+
+impl Drop for Responder {
+    fn drop(&mut self) {
+        // SAFETY: Olay `Reply` yaşadıkça açıktır.
+        let _ = unsafe { SetEvent(self.0.event.handle()) };
+    }
+}
+
+/// Yanıt beklenmeden istemci giderse (ya da süre dolarsa) çağrılır.
+pub type Gone = Box<dyn FnOnce() + Send>;
+type OnAsk = dyn Fn(&[u8], Responder) -> Gone + Send + Sync;
+
+impl Server {
+    /// İlk satırı okur. `None`: istemci sustu, koptu ya da sunucu duruyor.
+    fn first_line(&self, max_line: usize) -> Option<Vec<u8>> {
+        let deadline = Instant::now() + CLIENT_TIME;
+        let mut line = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || line.len() > max_line {
+                return None;
+            }
+            let mut ov = self.overlapped();
+            // SAFETY: `chunk` ve `ov` işlem bitene kadar yaşar (`wait` bunu bekler).
+            let started =
+                unsafe { ReadFile(self.pipe.handle(), Some(&mut chunk), None, Some(&mut ov)) };
+            if started.is_err_and(|e| e.code() != ERROR_IO_PENDING.to_hresult()) {
+                return None;
+            }
+            match self.wait(&ov, u32::try_from(left.as_millis()).unwrap_or(0)) {
+                Io::Done(n) => {
+                    let data = &chunk[..n];
+                    match data.iter().position(|&b| b == b'\n') {
+                        Some(end) => {
+                            line.extend_from_slice(&data[..end]);
+                            return (line.len() <= max_line).then_some(line);
+                        }
+                        None => line.extend_from_slice(data),
+                    }
+                }
+                Io::Over | Io::Stop => return None,
+            }
+        }
+    }
+
+    /// Sorusunu okur, yanıtı ya da istemcinin gidişini bekler. `false`: sunucu durmalı.
+    fn answer(&self, max_line: usize, on_ask: &OnAsk) -> bool {
+        let Some(line) = self.first_line(max_line) else {
+            return true;
+        };
+        // SAFETY: Adsız, varsayılan güvenlikli, elle sıfırlanan olay.
+        let Ok(event) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else {
+            return true;
+        };
+        let reply = Arc::new(Reply {
+            event: Raw::of(event),
+            line: Mutex::new(None),
+        });
+        let gone = on_ask(&line, Responder(Arc::clone(&reply)));
+        // Bekleyen okuma istemcinin kopuşunu haber verir.
+        let mut byte = [0u8; 1];
+        let mut ov = self.overlapped();
+        // SAFETY: `byte` ve `ov` aşağıda işlem bitirilene kadar yaşar.
+        let started = unsafe { ReadFile(self.pipe.handle(), Some(&mut byte), None, Some(&mut ov)) };
+        if started.is_err_and(|e| e.code() != ERROR_IO_PENDING.to_hresult()) {
+            gone();
+            return true;
+        }
+        let handles = [self.stop.handle(), reply.event.handle(), self.io.handle()];
+        let limit = u32::try_from(ANSWER_TIME.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: Üç tanıtıcı da bu çağrı boyunca açıktır.
+        let r = unsafe { WaitForMultipleObjects(&handles, false, limit) }.0;
+        // SAFETY: `ov` bu kanalda bekleyen okumanın yapısıdır.
+        let _ = unsafe { CancelIoEx(self.pipe.handle(), Some(&ov)) };
+        let mut n = 0u32;
+        // SAFETY: Okumanın bitmesi beklenir; sonra tampon serbesttir.
+        let _ = unsafe { GetOverlappedResult(self.pipe.handle(), &ov, &mut n, true) };
+        if r != WAIT_OBJECT_0.0 + 1 {
+            gone();
+            return r != WAIT_OBJECT_0.0;
+        }
+        let answer = reply.line.lock().ok().and_then(|mut l| l.take());
+        let Some(mut answer) = answer else {
+            return true;
+        };
+        answer.push(b'\n');
+        let mut ov = self.overlapped();
+        // SAFETY: `answer` ve `ov` işlem bitene kadar yaşar (`wait` bunu bekler).
+        let started = unsafe { WriteFile(self.pipe.handle(), Some(&answer), None, Some(&mut ov)) };
+        if started.is_err_and(|e| e.code() != ERROR_IO_PENDING.to_hresult()) {
+            return true;
+        }
+        let millis = u32::try_from(CLIENT_TIME.as_millis()).unwrap_or(0);
+        if matches!(self.wait(&ov, millis), Io::Stop) {
+            return false;
+        }
+        // İstemci yanıtı okuyup kapatsın: erken `Disconnect` tamponu atar.
+        let mut ov = self.overlapped();
+        // SAFETY: `byte` ve `ov` işlem bitene kadar yaşar.
+        let started = unsafe { ReadFile(self.pipe.handle(), Some(&mut byte), None, Some(&mut ov)) };
+        if started.is_err_and(|e| e.code() != ERROR_IO_PENDING.to_hresult()) {
+            return true;
+        }
+        !matches!(self.wait(&ov, millis), Io::Stop)
+    }
+
+    fn run_ask(&self, max_line: usize, on_ask: &OnAsk) {
+        while self.accept() {
+            let go = self.answer(max_line, on_ask);
+            // SAFETY: Kanal açık; bu istemciyle iş bitti.
+            let _ = unsafe { DisconnectNamedPipe(self.pipe.handle()) };
+            if !go {
+                break;
+            }
+        }
+    }
+}
+
+/// Soru-yanıt kanalı: her istemci bir satır yazar ve tek satırlık yanıtı bekler.
+/// Erişim kuralları [`PipeServer`] ile aynıdır.
+pub struct AskServer {
+    stop: Raw,
+    handles: Vec<Raw>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+impl AskServer {
+    pub fn new(
+        name: &str,
+        max_line: usize,
+        on_ask: impl Fn(&[u8], Responder) -> Gone + Send + Sync + 'static,
+    ) -> Option<Self> {
+        let sid = user_sid()?;
+        // SAFETY: Adsız, varsayılan güvenlikli, elle sıfırlanan olaylar.
+        let event = || unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok();
+        let stop = Raw::of(event()?);
+        let mut this = Self {
+            stop,
+            handles: Vec::new(),
+            threads: Vec::new(),
+        };
+        let on_ask: Arc<OnAsk> = Arc::new(on_ask);
+        for k in 0..ASKERS {
+            let pipe = Raw::of(open_instance(
+                name,
+                &sid,
+                PIPE_ACCESS_DUPLEX,
+                ASKERS,
+                k == 0,
+            )?);
+            this.handles.push(pipe);
+            let io = Raw::of(event()?);
+            this.handles.push(io);
+            let on_ask = Arc::clone(&on_ask);
+            this.threads.push(
+                thread::Builder::new()
+                    .name("ng-ask".into())
+                    .spawn(move || Server { pipe, stop, io }.run_ask(max_line, on_ask.as_ref()))
+                    .ok()?,
+            );
+        }
+        Some(this)
+    }
+}
+
+impl Drop for AskServer {
+    fn drop(&mut self) {
+        // SAFETY: `stop` bu yapıya ait, açık bir olay tanıtıcısıdır.
+        if unsafe { SetEvent(self.stop.handle()) }.is_ok() {
+            for t in self.threads.drain(..) {
+                let _ = t.join();
+            }
+            self.handles.drain(..).for_each(Raw::close);
+            self.stop.close();
+        }
+    }
+}
+
+/// İstemci tarafı: bağlanılan kanalı açan sürecin exe yolu. Yanıta güvenmeden önce
+/// sunucunun gerçekten bu uygulama olduğunu doğrulamak için.
+pub fn server_exe(pipe: &File) -> Option<PathBuf> {
+    let mut pid = 0u32;
+    // SAFETY: Tanıtıcı açık dosyaya aittir; `pid` çıktı olarak yaşar.
+    unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid) }.ok()?;
+    // SAFETY: Yalnızca sorgu yetkisi istenir; tanıtıcı aşağıda kapatılır.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: Tampon `len` karakter yazılabilir; süreç tanıtıcısı açıktır.
+    let got = unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    // SAFETY: Tanıtıcı yukarıda açıldı ve bir daha kullanılmaz.
+    let _ = unsafe { CloseHandle(process) };
+    got.ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(
+        &buf[..len as usize],
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,5 +709,39 @@ mod tests {
         }
         assert_eq!(got, want);
         assert_eq!(got.matches('(').count(), 1, "{got}");
+    }
+
+    #[test]
+    fn asker_gets_the_reply_and_a_leaver_is_reported() {
+        use std::io::{BufRead, BufReader};
+        let n = name("ask");
+        let (tx, rx) = mpsc::channel::<(String, Responder)>();
+        let (gone_tx, gone_rx) = mpsc::channel();
+        let server = AskServer::new(&n, 64, move |l, r| {
+            let _ = tx.send((String::from_utf8_lossy(l).into_owned(), r));
+            let gone_tx = gone_tx.clone();
+            Box::new(move || {
+                let _ = gone_tx.send(());
+            })
+        })
+        .unwrap();
+        let open = || OpenOptions::new().read(true).write(true).open(&n).unwrap();
+        let mut first = open();
+        assert_eq!(server_exe(&first), std::env::current_exe().ok());
+        first.write_all(b"soru\n").unwrap();
+        let (line, responder) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(line, "soru");
+        // Biri beklerken ikinci istemci de sorabilir.
+        let mut second = open();
+        second.write_all(b"ikinci\n").unwrap();
+        let (_, other) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        responder.reply(b"yanit");
+        let mut got = String::new();
+        BufReader::new(first).read_line(&mut got).unwrap();
+        assert_eq!(got, "yanit\n");
+        drop(second);
+        gone_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        drop(other);
+        drop(server);
     }
 }

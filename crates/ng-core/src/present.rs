@@ -211,6 +211,47 @@ pub struct AgentDetail {
     /// Kapalı notch'ta ışık yansın mı: çalışıyor, onay bekliyor ya da hata; biten yalnızca
     /// kısa süre (3 sn) yanar. Sönükken yalnızca agent sekmesinde görünür.
     pub lit: bool,
+    /// Notch'tan yanıtlanabilen bekleyen izin isteği (ADR 0034).
+    pub ask: Option<AgentAsk>,
+}
+
+/// Bekleyen izin isteği. Metin veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentAsk {
+    pub id: u64,
+    /// "Claude Code · notchglow".
+    pub name: String,
+    pub tool: String,
+    /// İsteğin gösterilen biçimi (komut, adres ya da yol).
+    pub text: String,
+    /// İsteğin tamamı görünüyor: notch'tan izin verilebilir.
+    pub can_allow: bool,
+    /// Sorunun geldiği an: düğmeler belirir belirmez tıklama sayılmaz.
+    pub asked: SystemTime,
+    /// Bu andan sonra yalnızca terminalde yanıtlanır.
+    pub deadline: SystemTime,
+}
+
+/// Metnin izin panelinde kapladığı yer: geniş ve ASCII dışı karakterler iki sayılır.
+pub fn agent_text_weight(text: &str) -> usize {
+    text.chars()
+        .map(|c| {
+            if !c.is_ascii() || matches!(c, 'W' | 'M' | 'm' | '@' | '%') {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+/// Notch'tan agent modülüne yanıt; `id` [`AgentAsk::id`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentCommand {
+    Allow(u64),
+    Deny(u64),
+    /// Notch karışmaz: soru terminalde yanıtlanır.
+    Terminal(u64),
 }
 
 impl AgentDetail {
@@ -430,6 +471,7 @@ pub enum Command {
     Update(UpdateCommand),
     /// Pomodoro modülüne (P-01..P-04).
     Pomodoro(PomodoroCommand),
+    Agent(AgentCommand),
     /// Takvim modülüne (C-03).
     Calendar(CalendarCommand),
 }
