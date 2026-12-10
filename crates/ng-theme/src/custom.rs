@@ -65,6 +65,9 @@ pub fn contrast(a: Color, b: Color) -> f32 {
 /// Açık tonda yüzey rengi çarpanı (saf beyaz 1,0 → %92).
 pub const LIGHT_SOFTEN: f32 = 0.92;
 
+/// Teması parıltısız (Liquid Glass, Yüksek Kontrast) olana açılan kenar ışığı yüzdesi.
+const OPT_IN_LIGHT: f32 = 28.0;
+
 impl Look {
     pub fn accent(self) -> Color {
         match self.custom.accent {
@@ -133,8 +136,22 @@ impl Look {
             .unwrap_or_else(|| tokens::fx::SHADOW.at(self))
     }
 
+    /// Kenar ışığı: müzik çalarken notch'un arkasındaki yumuşak parıltı (X-01).
+    /// Varsayılanı temanın parıltısı olmasıdır.
     pub fn rim(self) -> bool {
-        self.custom.rim.unwrap_or_else(|| tokens::fx::RIM.at(self))
+        self.custom
+            .rim
+            .unwrap_or_else(|| tokens::fx::GLOW_STRENGTH.at(self) > 0.0)
+    }
+
+    /// Kenar ışığının opaklığı (0–1); 0: ışık yok. Parıltısı olmayan temada kullanıcı
+    /// açarsa [`OPT_IN_LIGHT`] kullanılır.
+    pub fn rim_strength(self) -> f32 {
+        if !self.rim() {
+            return 0.0;
+        }
+        let own = tokens::fx::GLOW_STRENGTH.at(self);
+        (if own > 0.0 { own } else { OPT_IN_LIGHT }) / 100.0
     }
 
     /// Gren opaklığı yüzdesi; 0: gren yok.

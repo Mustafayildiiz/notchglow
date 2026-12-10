@@ -32,17 +32,6 @@ use crate::state::{Machine, Phase, SpringKind, Triggers};
 
 /// Kenar çizgisi kalınlığı (DIP; Figma `stroke/hairline`).
 const HAIRLINE: f32 = tokens::stroke::HAIRLINE;
-/// Figma "Kenar ışığı" (`fx/rim`): 1,2 DIP dikey gradyan kenar. Figma'daki beyaz iç gölge
-/// (r2, y+1, %35) şimdilik yok: kenar WinRT katmanında şekli izliyor, iç gölge ince ayarda
-/// (kullanıcı 2026-11-28: önce mekanik, güzelleştirme sonra). Efekt değerleridir.
-const RIM_WIDTH: f32 = 1.2;
-/// Kullanıcı isteği 2026-11-29: kenar sırıtmasın, hafif bir üst parlama kalsın (Figma
-/// "Kenar ışığı" gradyanı da güncellendi).
-const RIM_STOPS: [(f32, Color); 3] = [
-    (0.0, Color::rgba(1.0, 1.0, 1.0, 0.28)),
-    (0.45, Color::rgba(1.0, 1.0, 1.0, 0.02)),
-    (1.0, Color::rgba(1.0, 1.0, 1.0, 0.06)),
-];
 /// X-01 parıltısı: Figma 02 "parıltı açık" 22 px bulanık.
 const GLOW_RADIUS: f32 = 22.0;
 /// Figma kapalı notch DROP_SHADOW: yarıçap 24, y +8 (efekt değeri).
@@ -672,7 +661,7 @@ impl View {
         g.surface.set_decor_opacity(1.0)?;
         g.surface.set_clip(shape)?;
         g.surface.set_opacity(1.0)?;
-        let glow = paint::glow(look, content, style.glow);
+        let glow = paint::glow(look, content);
         // Tasarım v2: üst kenara yapışık notch'un iki yanında iç bükey kulaklar; gövde
         // rengiyle (medya çalarken albüm tonu). Gölgeyle birlikte yerleşince belirir.
         let ears = attached(shape).then(|| style.body(content).fill);
@@ -791,8 +780,7 @@ impl View {
         let look = self.layout.look;
         if let Some(b) = &self.backdrop {
             b.set_visible(glass_on)?;
-            let rim = look.rim().then_some((&RIM_STOPS[..], RIM_WIDTH));
-            b.set_edges(tokens::color::STROKE.at(look), HAIRLINE, rim)?;
+            b.set_edges(tokens::color::STROKE.at(look), HAIRLINE)?;
             b.set_shape(self.layout.shape(self.machine.phase()))?;
         }
         Ok(())
