@@ -127,7 +127,7 @@ pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
 mod tests {
     use std::sync::mpsc;
 
-    use ng_platform::pipe::PipeServer;
+    use ng_platform::pipe::{AskServer, PipeServer};
 
     use super::*;
     use crate::protocol::{AgentState, MAX_LINE, parse_line};
@@ -150,6 +150,23 @@ mod tests {
             (got.state, got.title.as_str()),
             (AgentState::Running, "proje")
         );
+    }
+
+    #[test]
+    fn a_reply_comes_back_through_the_ask_pipe() {
+        let name = format!(r"\\.\pipe\NotchGlow.Test.Reply.{}", std::process::id());
+        let _server = AskServer::new(&name, MAX_LINE, move |line, responder| {
+            assert!(String::from_utf8_lossy(line).contains("\"reply\":true"));
+            responder.reply(br#"{"decision":"reply","text":"devam et"}"#);
+            Box::new(|| {})
+        })
+        .unwrap();
+        let hook = r#"{"hook_event_name":"Stop","session_id":"s1"}"#;
+        let offer = reply::from_hook(hook, 7).unwrap();
+        let answer = ask(&name, &offer, Duration::from_secs(10)).unwrap();
+        assert_eq!(answer.decision, Decision::Reply);
+        let out = reply::hook_output(&answer.text).unwrap();
+        assert!(out.contains("block") && out.contains("devam et"));
     }
 
     #[test]

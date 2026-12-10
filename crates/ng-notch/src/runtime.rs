@@ -687,6 +687,11 @@ impl Notch {
         d.ask.as_ref().map(|a| a.id)
     }
 
+    /// Notch'tan bir şey bekleniyor: soru, izin isteği ya da yanıt teklifi.
+    fn awaiting(&self) -> bool {
+        self.pending_ask().is_some() || !self.pending_offers().is_empty()
+    }
+
     /// Soru gelince ya da yanıtlanınca görünürlük yeniden değerlendirilir. Notch yine de
     /// gösterilemiyorsa (tam ekran, kullanıcı gizledi) soru hemen terminale bırakılır.
     fn agent_visibility(&mut self) {
@@ -707,7 +712,7 @@ impl Notch {
             return Some(m);
         }
         // Yanıt bekleyen izin isteği açılış ekranı kuralının önüne geçer (ADR 0034).
-        if self.pending_ask().is_some() {
+        if self.awaiting() {
             return Some(AGENT);
         }
         let sel = self.selector.select(&self.cfg.priority).primary;
@@ -1701,7 +1706,7 @@ impl Notch {
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
             engaged: v.machine.engaged() || v.animating,
             dismissed: self.dismissed,
-            asked: self.pending_ask().is_some(),
+            asked: self.awaiting(),
         };
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {

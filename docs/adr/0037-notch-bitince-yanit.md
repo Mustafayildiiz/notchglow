@@ -16,6 +16,8 @@ tek doğrudan yolu "channels"dır; araştırma önizlemesindedir ve geliştirici
   değişmez ve hiçbir zaman bekletmez.
 - **Aynı kanal:** teklif soru-yanıt kanalından gider (ADR 0034, sunucu doğrulaması dahil).
 - **Süre:** 20 sn teklif; "Yanıtla"ya basınca durur, üst sınır 10 dk. Hook `timeout`'u bunun üstünde (630).
+- **Görünürlük:** teklif sürerken, sorulardaki gibi, bir pencerenin altında kalan notch görünür ve açılışta
+  Agent sayfası gelir.
 - **Beklemeden geçer:** NotchGlow kapalıysa, notch gizliyse, ayar kapalıysa, agent'ın penceresi zaten
   öndeyse ya da "Gerek yok" / "Vazgeç" denirse hook çıktısız biter.
 - **Taslak modülde:** yazım durumu ve düzenleme agent modülündedir (saf, testli); notch yalnız tuş iletir.
@@ -28,7 +30,7 @@ tek doğrudan yolu "channels"dır; araştırma önizlemesindedir ve geliştirici
 
 ## Kurulum
 
-`Stop`, komut `notchglow.exe --agent-reply`, eşzamanlı, `timeout` 630. Ayar dosyasına kullanıcı kendisi ekler.
+`Stop`, komut `notchglow.exe --agent-reply`, eşzamanlı, `timeout` 630, `statusMessage` "NotchGlow'da yanıt bekleniyor". Ayar dosyasına kullanıcı kendisi ekler.
 
 ## Bilinen sınırlar
 
