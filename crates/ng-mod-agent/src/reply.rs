@@ -60,6 +60,7 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Ask> {
         .unwrap_or_default();
     Some(Ask {
         v: 1,
+        source: crate::claude::SOURCE.to_owned(),
         session: h.session_id,
         title: clean(folder, MAX_TITLE),
         tool: String::new(),

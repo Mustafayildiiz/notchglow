@@ -185,7 +185,7 @@ struct Pending {
 impl Pending {
     /// Oturumun satır kimliği.
     fn key(&self) -> u64 {
-        key(crate::claude::SOURCE, &self.ask.session)
+        key(&self.ask.source, &self.ask.session)
     }
 
     fn offer(&self, now: Instant) -> AgentReply {
@@ -265,7 +265,7 @@ impl Choices {
 fn status(ask: &Ask, state: AgentState, detail: String, ts: u64) -> Message {
     Message {
         v: 1,
-        source: crate::claude::SOURCE.to_owned(),
+        source: ask.source.clone(),
         session: ask.session.clone(),
         state,
         title: ask.title.clone(),
@@ -280,7 +280,7 @@ fn status(ask: &Ask, state: AgentState, detail: String, ts: u64) -> Message {
 const ECHO: u64 = 2_000;
 
 fn echoes(ask: &Ask, m: &Message) -> bool {
-    m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
+    m.source == ask.source && m.session == ask.session && m.ts <= ask.ts.saturating_add(ECHO)
 }
 
 /// Oturumun yeni durumu bekleyen isteği geçersiz kılıyor mu.
@@ -309,7 +309,7 @@ fn shown_since(head: &mut Option<(Shown, Instant)>, id: Shown, now: Instant) -> 
 }
 
 fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
-    let (project, agent) = names(crate::claude::SOURCE, &p.ask.title);
+    let (project, agent) = names(&p.ask.source, &p.ask.title);
     let step = p.choices.step();
     let options = |q: &Question| -> Vec<AgentOption> {
         q.options
@@ -337,7 +337,7 @@ fn view_of(p: &Pending, since: Instant, now: Instant) -> AgentAsk {
     AgentAsk {
         question,
         id: p.id,
-        key: key(crate::claude::SOURCE, &p.ask.session),
+        key: key(&p.ask.source, &p.ask.session),
         project,
         agent,
         tool: p.ask.tool.clone(),
@@ -406,13 +406,18 @@ impl AgentModule {
                     // Çoktan seçmeli soru terminalde henüz sorulmadığı için yalnızca oturum
                     // bitince düşer: aynı oturumun başka araçları çalışmaya devam edebilir.
                     if m.state != AgentState::Waiting {
-                        self.settle(|p| p.ask.session == m.session && overtaken(&p.ask, m.state));
+                        self.settle(|p| {
+                            p.ask.source == m.source
+                                && p.ask.session == m.session
+                                && overtaken(&p.ask, m.state)
+                        });
                     }
                     if m.state == AgentState::Running
-                        && self
-                            .pending
-                            .iter()
-                            .any(|p| p.ask.session == m.session && !p.ask.questions.is_empty())
+                        && self.pending.iter().any(|p| {
+                            p.ask.source == m.source
+                                && p.ask.session == m.session
+                                && !p.ask.questions.is_empty()
+                        })
                     {
                         continue;
                     }
@@ -427,7 +432,9 @@ impl AgentModule {
                 }
                 Incoming::Ask(id, ask, responder) if ask.reply => {
                     // Önceki teklif eskidi.
-                    self.settle(|p| p.ask.reply && p.ask.session == ask.session);
+                    self.settle(|p| {
+                        p.ask.reply && p.ask.source == ask.source && p.ask.session == ask.session
+                    });
                     let owners = ng_platform::jump::identify(&ask.pids);
                     let offer = Pending {
                         id,
@@ -446,7 +453,7 @@ impl AgentModule {
                     self.sent.remove(&offer.key());
                     self.tracker.apply(m, now);
                     self.tracker
-                        .own(crate::claude::SOURCE, &offer.ask.session, owners);
+                        .own(&offer.ask.source, &offer.ask.session, owners);
                     self.pending.push(offer);
                     asked = true;
                 }
@@ -627,7 +634,7 @@ impl AgentModule {
         self.tracker.collapse(|s| {
             pending
                 .iter()
-                .any(|p| p.ask.session == s.session && s.source == crate::claude::SOURCE)
+                .any(|p| p.ask.session == s.session && s.source == p.ask.source)
         });
         let headline = self.tracker.headline(now);
         let pulse = asked || headline == Some(AgentState::Waiting) && self.headline != headline;

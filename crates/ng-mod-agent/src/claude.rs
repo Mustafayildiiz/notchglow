@@ -30,12 +30,18 @@ struct Hook {
 }
 
 /// Komutun ilk satırı; baştaki "cd … &&" asıl komutu gizlemesin.
-fn command_line(command: &str) -> &str {
+pub(crate) fn command_line(command: &str) -> &str {
     let line = command.trim().lines().next().unwrap_or("");
-    match line.split_once(" && ") {
+    match line.split_once(" && ").or_else(|| line.split_once(" ; ")) {
         Some((first, rest)) if first.starts_with("cd ") => rest,
         _ => line,
     }
+}
+
+pub(crate) fn folder_name(path: &str) -> &str {
+    path.rsplit(['/', '\\'])
+        .find(|p| !p.is_empty())
+        .unwrap_or_default()
 }
 
 /// Araç çağrısının notch'ta gösterilen özeti: tür ve komut, dosya adı ya da aranan.

@@ -59,10 +59,10 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | R-04 | O | 4 | planlandı |  |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
-| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`); ADR 0034 notch'tan izin onayı (permission.rs, soru kanalı); ADR 0035 soruları yanıtlama (question.rs, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, reply.rs) |
-| A-02 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart |
+| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033, 0039; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code ve Antigravity); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
+| A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
 | A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
-| A-04 | Z | 3 | yapılıyor | ADR 0030, 0031; crates/ng-mod-agent protokol, oturum takibi ve Claude Code eşlemesi, yerel kanal |
+| A-04 | Z | 3 | yapılıyor | ADR 0030, 0031, 0039; crates/ng-mod-agent protokol, oturum takibi, Claude Code ve Antigravity (`antigravity.rs`) eşlemesi, yerel kanal |
 | E-01 | Z | 3 | planlandı |  |
 | E-02 | O | 3 | planlandı |  |
 | E-03 | O | 3 | planlandı |  |
@@ -136,4 +136,4 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
 | NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | yapıldı | Tek taşınabilir exe, kurulum yok; ayar ve durum kullanıcı klasöründe (ADR 0007, ADR 0016). Bildirim kimlik paketi isteğe bağlı kalır |
-| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu); agent ışığı yalnızca durum sürerken, kaba adımlı (ADR 0032); işlemci ölçümü yapılmadı |
+| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu); agent ışığı yalnızca durum sürerken, kaba adımlı (ADR 0032); Antigravity `PreToolUse` nabzı ölçüldü (`docs/olcumler.md`: CPU %0,052, Private WS 2,62 MB, 30 s) |

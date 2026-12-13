@@ -24,7 +24,7 @@ const EXTRA: f32 = 32.0;
 const EXTRA_BUTTONS: f32 = 40.0;
 const SMALL_H: f32 = 26.0;
 /// Büyümenin bu oranından sonra düğmeler çizilir ve tıklanır.
-const BUTTONS_AT: f32 = 0.75;
+pub(super) const BUTTONS_AT: f32 = 0.75;
 const WIDER: f32 = 6.0;
 pub(super) const BACK: RectDip = RectDip {
     x: 20.0,
@@ -44,7 +44,7 @@ fn extra(r: &AgentRow) -> f32 {
 }
 
 /// Büyümüş biten kartın düğmeleri; pencere kapalıysa yalnız "Kaldır".
-fn row_buttons(card: RectDip, r: &AgentRow, i: u8) -> Vec<(Button, RectDip)> {
+pub(super) fn row_buttons(card: RectDip, r: &AgentRow, i: u8) -> Vec<(Button, RectDip)> {
     if !removable(r) {
         return Vec::new();
     }
@@ -62,7 +62,7 @@ fn row_buttons(card: RectDip, r: &AgentRow, i: u8) -> Vec<(Button, RectDip)> {
     ]
 }
 
-fn rows(
+pub(super) fn rows(
     d: &AgentDetail,
     factor: impl Fn(u8) -> f32,
 ) -> impl Iterator<Item = (usize, RectDip, f32)> {
@@ -348,7 +348,7 @@ fn past_height(r: &AgentRow) -> f32 {
 }
 
 /// Ayrıntının alt düğmeleri: pencere açıksa "Agent'a git", biten oturumda "Kaldır".
-fn foot_buttons(r: &AgentRow) -> Vec<(Button, RectDip)> {
+pub(super) fn foot_buttons(r: &AgentRow) -> Vec<(Button, RectDip)> {
     let y = foot_y(r);
     let at = |x: f32, w: f32| RectDip::new(x, y, w, BUTTON_H);
     match (r.can_go, removable(r)) {

@@ -38,7 +38,7 @@ fn option_height(o: &AgentOption) -> f32 {
     }
 }
 
-fn option_rect(q: &AgentQuestion, i: usize) -> RectDip {
+pub(super) fn option_rect(q: &AgentQuestion, i: usize) -> RectDip {
     let above: f32 = q.options[..i].iter().map(|o| option_height(o) + GAP).sum();
     let top = options_top(&q.text);
     RectDip::new(20.0, top + above, 360.0, option_height(&q.options[i]))
@@ -52,7 +52,7 @@ fn foot_y(q: &AgentQuestion) -> f32 {
         .fold(natural_foot(&q.text, &q.options), f32::max)
 }
 
-fn button_rect(q: &AgentQuestion, b: Button) -> RectDip {
+pub(super) fn button_rect(q: &AgentQuestion, b: Button) -> RectDip {
     let y = foot_y(q);
     match b {
         Button::Send => RectDip::new(20.0, y, 140.0, BUTTON_H),

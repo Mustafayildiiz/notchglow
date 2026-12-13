@@ -13,7 +13,7 @@ use ng_core::{
     ReplyKey, ViewState, agent_text_weight,
 };
 use ng_render::{Align, Icon, Painter, RectDip, TextStyle};
-use ng_theme::{Color, Theme, tokens};
+use ng_theme::{Color, Look, Theme, tokens};
 
 use crate::paint::{Ctx, clock_text, hover_layer, rounded, style};
 use crate::panel::Hit;
@@ -145,6 +145,11 @@ impl Nav {
     pub(crate) fn growing(&self, now: Instant) -> bool {
         self.since
             .is_some_and(|t| now.saturating_duration_since(t) < GROW)
+    }
+
+    /// Klavye düğmeye geçince kart animasyonunu beklemeden tam açık konuma sabitler.
+    pub(crate) fn snap(&mut self) {
+        self.since = None;
     }
 
     /// Kartın büyüme oranı (0..=1).
@@ -324,6 +329,147 @@ pub(crate) fn hit(x: f32, y: f32, d: &AgentDetail, nav: Nav) -> Option<Button> {
                 .into_iter()
                 .filter(|&b| b != Button::Allow || a.can_allow)
                 .find(|&b| inside(x, y, button_rect(a, b)))
+        }
+    }
+}
+
+/// Agent panelinin şu anki sayfasındaki klavyeyle gezilebilir öğeler (V-08, A-02).
+pub(crate) fn kbd_items(d: &AgentDetail, nav: Nav) -> Vec<Button> {
+    match page(d, nav) {
+        Page::Empty => Vec::new(),
+        Page::List => {
+            let mut out = Vec::new();
+            for (i, r) in d.rows.iter().take(MAX_ROWS).enumerate() {
+                let row = i as u8;
+                out.push(Button::Row(row));
+                if nav.grow == Some(row) && removable(r) {
+                    if r.can_go {
+                        out.push(Button::RowGo(row));
+                    }
+                    out.push(Button::RowRemove(row));
+                }
+            }
+            out
+        }
+        Page::Detail(r) => {
+            let mut out = vec![Button::Back];
+            if let Some(o) = &r.reply {
+                if let Some((text, _)) = &o.draft {
+                    out.push(Button::ReplyBox);
+                    if !text.trim().is_empty() {
+                        out.push(Button::ReplySend);
+                    }
+                    out.push(Button::Skip);
+                } else {
+                    out.push(Button::Write);
+                    out.push(Button::Skip);
+                }
+            } else {
+                out.extend(pages::foot_buttons(r).into_iter().map(|(b, _)| b));
+            }
+            out
+        }
+        Page::Ask(a) => {
+            let mut out = vec![Button::Back];
+            if let Some(q) = &a.question {
+                out.extend((0..q.options.len()).map(|i| Button::Option(i as u8)));
+                if q.multi && q.selected != 0 {
+                    out.push(Button::Send);
+                }
+                out.push(Button::Terminal);
+            } else {
+                if a.can_allow {
+                    out.push(Button::Allow);
+                }
+                out.push(Button::Deny);
+                out.push(Button::Terminal);
+            }
+            out
+        }
+    }
+}
+
+/// Odaktaki Agent öğesinin `color/focus-ring` dikdörtgeni ve köşe yarıçapı (DIP).
+pub(crate) fn focus_rect(
+    b: Button,
+    d: &AgentDetail,
+    nav: Nav,
+    look: Look,
+    now: Instant,
+) -> Option<(RectDip, f32)> {
+    let card_r = tokens::radius::CARD.at(look);
+    let ctrl_r = |r: RectDip| tokens::radius::CONTROL.at(look).min(r.h / 2.0);
+    match page(d, nav) {
+        Page::Empty => None,
+        Page::List => {
+            let wanted = b.row()?;
+            let factor = |i: u8| {
+                if look.custom.reduce_motion {
+                    f32::from(u8::from(nav.grow == Some(i)))
+                } else {
+                    nav.factor(i, now)
+                }
+            };
+            let (i, rect, f) = pages::rows(d, factor).find(|(i, _, _)| *i as u8 == wanted)?;
+            match b {
+                Button::Row(_) => Some((rect, card_r)),
+                Button::RowGo(_) | Button::RowRemove(_) if f > pages::BUTTONS_AT => {
+                    let (_, r) = pages::row_buttons(rect, &d.rows[i], wanted)
+                        .into_iter()
+                        .find(|(btn, _)| *btn == b)?;
+                    Some((r, ctrl_r(r)))
+                }
+                _ => None,
+            }
+        }
+        Page::Detail(r) => {
+            if b == Button::Back {
+                return Some((pages::BACK, tokens::radius::CONTROL.at(look).min(14.0)));
+            }
+            if let Some(o) = &r.reply {
+                if b == Button::ReplyBox {
+                    let (text, _) = o.draft.as_ref()?;
+                    return Some((reply::input_box(o, text), card_r));
+                }
+                let (_, rect) = reply::buttons(o).into_iter().find(|(btn, _)| *btn == b)?;
+                return Some((rect, ctrl_r(rect)));
+            }
+            let (_, rect) = pages::foot_buttons(r)
+                .into_iter()
+                .find(|(btn, _)| *btn == b)?;
+            Some((rect, ctrl_r(rect)))
+        }
+        Page::Ask(a) => {
+            if b == Button::Back {
+                return Some((pages::BACK, tokens::radius::CONTROL.at(look).min(14.0)));
+            }
+            if let Some(q) = &a.question {
+                return match b {
+                    Button::Option(i) if usize::from(i) < q.options.len() => {
+                        Some((question::option_rect(q, usize::from(i)), card_r))
+                    }
+                    Button::Send if q.multi && q.selected != 0 => {
+                        let rect = question::button_rect(q, Button::Send);
+                        Some((rect, ctrl_r(rect)))
+                    }
+                    Button::Terminal => {
+                        let rect = question::button_rect(q, Button::Terminal);
+                        Some((rect, ctrl_r(rect)))
+                    }
+                    _ => None,
+                };
+            }
+            match b {
+                Button::Allow if a.can_allow => {
+                    let rect = button_rect(a, Button::Allow);
+                    Some((rect, ctrl_r(rect)))
+                }
+                Button::Deny | Button::Terminal => {
+                    let rect = button_rect(a, b);
+                    Some((rect, ctrl_r(rect)))
+                }
+                _ => None,
+            }
         }
     }
 }
@@ -957,5 +1103,115 @@ mod tests {
         let d = detail(vec![row(AgentLight::Done, 0)]);
         let w = age_wait(&d, at(90)).unwrap();
         assert!((w.as_secs_f64() - 30.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn keyboard_items_and_focus_rects_cover_all_agent_pages() {
+        let look = Look::default();
+        let now = Instant::now();
+        // Boş sayfa.
+        assert!(kbd_items(&detail(vec![]), Nav::default()).is_empty());
+
+        // Liste: normal ve büyümüş biten kart (Go + Remove).
+        let mut d = detail(vec![row(AgentLight::Running, 1), row(AgentLight::Done, 2)]);
+        let mut nav = Nav::default();
+        assert_eq!(kbd_items(&d, nav), [Button::Row(0), Button::Row(1)]);
+        nav.hover(Some(1), now);
+        nav.snap();
+        let items = kbd_items(&d, nav);
+        assert_eq!(
+            items,
+            [
+                Button::Row(0),
+                Button::Row(1),
+                Button::RowGo(1),
+                Button::RowRemove(1),
+            ]
+        );
+        for b in items {
+            assert!(focus_rect(b, &d, nav, look, now).is_some(), "{b:?}");
+        }
+
+        // Ayrıntı sayfası.
+        let mut nav_detail = Nav::default();
+        press(Button::Row(1), &d, &mut nav_detail, SystemTime::UNIX_EPOCH);
+        let detail_items = kbd_items(&d, nav_detail);
+        assert_eq!(detail_items, [Button::Back, Button::Go, Button::Remove]);
+        for b in detail_items {
+            assert!(focus_rect(b, &d, nav_detail, look, now).is_some(), "{b:?}");
+        }
+
+        // Yanıt teklifi ve yazım kutusu.
+        d.rows[1].reply = Some(ng_core::AgentReply {
+            id: 5,
+            said: "bitti".into(),
+            draft: Some(("evet".into(), 4)),
+            deadline: SystemTime::UNIX_EPOCH,
+        });
+        let reply_items = kbd_items(&d, nav_detail);
+        assert_eq!(
+            reply_items,
+            [
+                Button::Back,
+                Button::ReplyBox,
+                Button::ReplySend,
+                Button::Skip,
+            ]
+        );
+        for b in reply_items {
+            assert!(focus_rect(b, &d, nav_detail, look, now).is_some(), "{b:?}");
+        }
+
+        // İzin ve çoktan seçmeli soru sayfaları.
+        d.ask = Some(ask("cargo test", true));
+        let ask_items = kbd_items(&d, Nav::default());
+        assert_eq!(
+            ask_items,
+            [Button::Back, Button::Allow, Button::Deny, Button::Terminal]
+        );
+        for b in ask_items {
+            assert!(
+                focus_rect(b, &d, Nav::default(), look, now).is_some(),
+                "{b:?}"
+            );
+        }
+
+        let mut q_ask = ask("Soru?", false);
+        q_ask.question = Some(ng_core::AgentQuestion {
+            step: 0,
+            total: 1,
+            text: "Sec?".into(),
+            options: vec![
+                ng_core::AgentOption {
+                    label: "A".into(),
+                    description: String::new(),
+                },
+                ng_core::AgentOption {
+                    label: "B".into(),
+                    description: String::new(),
+                },
+            ],
+            multi: true,
+            selected: 0b01,
+            set: Vec::new(),
+        });
+        d.ask = Some(q_ask);
+        let q_items = kbd_items(&d, Nav::default());
+        assert_eq!(
+            q_items,
+            [
+                Button::Back,
+                Button::Option(0),
+                Button::Option(1),
+                Button::Send,
+                Button::Terminal,
+            ]
+        );
+        for b in q_items {
+            assert!(
+                focus_rect(b, &d, Nav::default(), look, now).is_some(),
+                "{b:?}"
+            );
+        }
     }
 }

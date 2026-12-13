@@ -14,7 +14,7 @@ use ng_platform::window::MenuKey;
 use super::Notch;
 use crate::panel::{self, Hit};
 use crate::state::{Input, Phase};
-use crate::{paint, pomodoro};
+use crate::{agent, paint, pomodoro};
 
 /// Açık panelde gezinme sırası; her öğe `Hit` olarak panelin fare yolundaki karşılığıdır.
 pub(crate) fn order(tabs: &[usize], body: &[Hit]) -> Vec<Hit> {
@@ -66,7 +66,7 @@ pub(crate) fn step(cur: Option<usize>, n: usize, forward: bool) -> usize {
 
 impl Notch {
     /// Panelin şu anki gezinme sırası.
-    fn kbd_order(&self, i: usize) -> Vec<Hit> {
+    pub(super) fn kbd_order(&self, i: usize) -> Vec<Hit> {
         let tab = self.tab_pages();
         let content = self.content_for(i);
         if let Some(d) = content.as_ref().and_then(|c| c.pomodoro()) {
@@ -82,6 +82,13 @@ impl Notch {
                         .map(|p| Hit::Pomodoro(p.button)),
                 );
             }
+            return order(&tab, &body);
+        }
+        if let Some(d) = content.as_ref().and_then(|c| c.agent()) {
+            let body: Vec<Hit> = agent::kbd_items(d, self.views[i].ui.agent)
+                .into_iter()
+                .map(Hit::Agent)
+                .collect();
             return order(&tab, &body);
         }
         let Some(m) = content.as_ref().and_then(|c| c.media()) else {
@@ -144,6 +151,14 @@ impl Notch {
             && self.views.get(i).is_some_and(|v| v.ui.kbd.is_some())
         {
             self.views[i].ui.kbd = None;
+            if !matches!(self.views[i].ui.hover, Hit::Agent(_))
+                && self.views[i]
+                    .ui
+                    .agent
+                    .hover(None, std::time::Instant::now())
+            {
+                self.update_clock(i);
+            }
             self.redraw(i);
         }
         if float {
@@ -175,6 +190,9 @@ impl Notch {
             return;
         }
         let order = self.kbd_order(i);
+        if order.is_empty() {
+            return;
+        }
         let cur = self.views[i]
             .ui
             .kbd
@@ -211,6 +229,21 @@ impl Notch {
             }
         };
         self.views[i].ui.kbd = Some(order[to]);
+        let card = match order[to] {
+            Hit::Agent(b) => b.row(),
+            _ => None,
+        };
+        let now = std::time::Instant::now();
+        let grows = self.views[i].ui.agent.hover(card, now);
+        if matches!(
+            order[to],
+            Hit::Agent(agent::Button::RowGo(_) | agent::Button::RowRemove(_))
+        ) {
+            self.views[i].ui.agent.snap();
+        }
+        if grows {
+            self.update_clock(i);
+        }
         self.redraw(i);
     }
 }

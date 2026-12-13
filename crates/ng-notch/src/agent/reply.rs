@@ -35,12 +35,12 @@ fn draft_lines(text: &str) -> usize {
         .clamp(MIN_LINES, MAX_LINES)
 }
 
-fn input_box(r: &AgentReply, text: &str) -> RectDip {
+pub(super) fn input_box(r: &AgentReply, text: &str) -> RectDip {
     let h = 14.0 + LINE_H * draft_lines(text) as f32;
     RectDip::new(20.0, said_card(r).bottom() + 8.0, 360.0, h)
 }
 
-fn buttons(r: &AgentReply) -> [(Button, RectDip); 2] {
+pub(super) fn buttons(r: &AgentReply) -> [(Button, RectDip); 2] {
     let (first, y) = match &r.draft {
         Some((text, _)) => (Button::ReplySend, input_box(r, text).bottom() + 10.0),
         None => (Button::Write, said_card(r).bottom() + 12.0),

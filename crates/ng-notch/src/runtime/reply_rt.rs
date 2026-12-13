@@ -70,7 +70,11 @@ impl Notch {
     }
 
     pub(super) fn start_typing(&mut self, i: usize, id: u64) {
-        let front = Self::kbd_foreground();
+        let front = self.kbd_prev.take().or_else(Self::kbd_foreground);
+        if self.kbd_view == Some(i) {
+            self.kbd_view = None;
+            self.views[i].ui.kbd = None;
+        }
         // Sistem öne almayı reddederse kutu "yazmak için tıkla" der.
         let focused = self.views[i].window.activate();
         if !focused {
