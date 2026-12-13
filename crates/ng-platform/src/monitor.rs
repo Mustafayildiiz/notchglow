@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Monitör bilgisi (N-05, N-06).
 
 use std::mem::size_of;

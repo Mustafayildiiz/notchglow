@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Bağımlılıksız UTC tarih biçimlendirme (log ve ölçüm satırları için).
 
 use std::time::{SystemTime, UNIX_EPOCH};

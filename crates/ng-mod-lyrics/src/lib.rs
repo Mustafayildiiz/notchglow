@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow söz modülü (M-06, SRS 8.1 #13, ADR 0013).
 //!
 //! - [`lrc`]: LRC ayrıştırma (saf)

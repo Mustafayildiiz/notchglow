@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Çizgi ikonları (Figma "İkon/*", ADR 0012). SVG kaynakları `icons/` klasöründedir ve
 //! exe'ye gömülür; `Painter::icon` bunları D2D'nin SVG belgesiyle
 //! (`ID2D1DeviceContext5::CreateSvgDocument`) çizer.

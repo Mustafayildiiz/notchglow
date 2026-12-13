@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Ayarlar penceresinin uygulama tarafı (S-01..S-05): açma, durum besleme ve pencerenin
 //! istekleri. Pencere yalnızca açıkken vardır (S-04); kapanınca GPU kaynakları da gider.
 //! Ayar yazımı burada değil, `main`'deki tek yoldadır (ADR 0019).

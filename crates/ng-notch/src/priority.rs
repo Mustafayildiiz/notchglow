@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Öncelik seçici (N-09, 8.1 #11, 8.1 #12; ADR 0008).
 //!
 //! Modüllerin sunumlarından kapalı notch'ta gösterilecek tek ana öğeyi ve en fazla bir

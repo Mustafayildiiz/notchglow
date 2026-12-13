@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 use ng_core::config::Config;
 use ng_core::i18n::{I18n, Language};
 use ng_core::{PriorityItem, SettingChange, UpdateStatus};

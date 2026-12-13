@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Görünürlük kararı (N-07, N-10).
 //!
 //! - Tam ekran uygulama veya oyun çalışırken notch her modda gizlenir; isabet şeridi de

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Klasörü, dosyayı ya da bağlantıyı kullanıcının varsayılan uygulamasıyla açar
 //! (belgelenmiş `ShellExecuteW`, "open" eylemi). Yalnızca uygulamanın kendi ürettiği
 //! hedeflerle çağrılır; dış girdi verilmez.

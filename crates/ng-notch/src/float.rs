@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Süzülen söz penceresi (M-07; tasarım v2, Figma `89:29795`, docs/tasarim/arayuz.md).
 //!
 //! Yerleşim pencerenin boyutuna göre hesaplanır: başlık üstte sabit, kontroller, ilerleme

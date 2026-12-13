@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Windows erişilebilirlik ayarları (V-08): Yüksek Kontrast ve pencere içi animasyonlar.
 //! Yalnızca okunur; değişim `WM_SETTINGCHANGE` ile bildirilir (olay güdümlü, polling yok).
 

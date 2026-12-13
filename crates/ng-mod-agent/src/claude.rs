@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Claude Code hook girdisini genel protokole çevirir (SRS 8.1 #14). Gizlilik: istem metni,
 //! araç girdisi ve dosya içeriği alınmaz; başlık yalnızca çalışma klasörünün adıdır.
 

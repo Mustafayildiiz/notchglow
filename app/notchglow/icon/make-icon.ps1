@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-NotchGlow
 # notchglow.svg (Figma "Logo / Simge / D Ates bocegi", 32 px dis aktarim) -> notchglow.ico.
 # Yalnizca duz path ve bir yuvarlak koseli rect okunur. Cizim degisince elle calistirilir.
 $ErrorActionPreference = 'Stop'

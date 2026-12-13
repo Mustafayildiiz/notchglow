@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch ve benzeri yüzen pencereler (N-01, N-06, N-08).
 //!
 //! [`PopupWindow`] topmost, etkinleşmeyen, görev çubuğunda görünmeyen ve yönlendirme

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Global kısayol (N-04): `RegisterHotKey`, döngü penceresine `WM_HOTKEY`.
 //!
 //! Kısayol yalnızca basıldığını bildirir; tuş vuruşu okunmaz veya saklanmaz (E-11).

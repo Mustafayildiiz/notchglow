@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Soru ekranı (ADR 0035): Claude'un çoktan seçmeli sorusu. Ölçüler Figma taslakları
 //! "Agent — soru (tek seçim)" ve "Agent — soru (çoklu seçim)". Tek seçimde karta tıklamak
 //! yanıttır; çoklu seçimde işaretlenip "Gönder" denir.

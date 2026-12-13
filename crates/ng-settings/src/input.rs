@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Fare, tekerlek ve klavye: pencerenin kendi durumunu değiştirir ve uygulamadan istenenleri
 //! döner. Saf kod: test edilir. Her çağrı o anda çizili [`Scene`] ile yapılır; çağıran
 //! ardından sahneyi yeniden kurar ve [`settle`]'ı uygular.

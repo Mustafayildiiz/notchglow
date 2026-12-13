@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Pencere başına çizim yüzeyi: DComp hedefi + kök visual + gövde visual'ı (swapchain +
 //! yuvarlak dikdörtgen clip).
 //!

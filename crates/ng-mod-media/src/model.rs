@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! SMTC'den bağımsız medya modeli: oturum anlık görüntüleri, gösterilecek oturumun
 //! seçimi (M-05), yerel ilerleme (M-04, spike 07) ve `ViewState`'e çeviri (ADR 0008).
 //! Saf kod; iş parçacığı ve WinRT çağrıları `worker` içindedir.

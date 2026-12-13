@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Konsol: yankısız satır okuma (imzalama aracının parolası, ADR 0018).
 
 use std::io::BufRead;

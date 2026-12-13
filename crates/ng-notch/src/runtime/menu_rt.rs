@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Tepsi simgesinin davranışı ve menüsü (T-24, ADR 0015).
 //!
 //! Menü yalnızca açıkken var olan iki penceredir: etkinleşen menü ve altında tıklamayı

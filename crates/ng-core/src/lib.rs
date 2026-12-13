@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow çekirdeği.
 //!
 //! - [`event`]: tipli olay yolu, birleştirilmiş UI uyandırması (NF-04, NF-11)

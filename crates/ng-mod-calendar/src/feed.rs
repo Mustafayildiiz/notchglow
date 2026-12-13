@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Takvim yenileme iş parçacığı (C-01, C-03, ADR 0029).
 //!
 //! Tek arka plan iş parçacığı. Açılışta önbellekten hemen yayın yapar (çevrimdışı da

@@ -16,6 +16,10 @@ confidence-threshold = 0.9
 # self_cell "Apache-2.0 OR GPL-2.0-only", memchr "Unlicense OR MIT": izinli seçenekle karşılanır.
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
+# NotchGlow'un kendi crate'leri "tüm hakları saklıdır" (LICENSE, ADR 0038); yayımlanmadıkları için denetim dışı.
+[licenses.private]
+ignore = true
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

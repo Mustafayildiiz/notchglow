@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 use super::*;
 
 fn tz(name: &str) -> TimeZone {

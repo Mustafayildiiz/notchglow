@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow çizim katmanı (N-01..N-03, N-06, V-05).
 //!
 //! Çizim yalnızca D3D11 + Direct2D + DirectWrite + DirectComposition ile yapılır; cam

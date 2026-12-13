@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Odak modunun çalışma zamanı (F-01..F-06, ADR 0021): karartma pencerelerini kurar,
 //! aktif pencerenin altına yerleştirir ve kabuk olaylarıyla günceller. Polling yok;
 //! kapalıyken ne pencere ne kanca tutar.

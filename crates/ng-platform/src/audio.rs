@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Bir uygulamanın ses düzeyi (medya ses çubuğu, M-02). Windows ses karıştırıcısındaki
 //! uygulama kaydırıcısıyla aynı değerdir; sistem ses düzeyine dokunulmaz.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 07 — SMTC (GlobalSystemMediaTransportControlsSessionManager): oturumlar, kapak,
 //! olay güdümlü medya bilgisi (M-01, M-02, M-05).
 //!

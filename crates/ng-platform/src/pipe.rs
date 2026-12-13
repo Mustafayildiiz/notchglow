@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Satır tabanlı, tek yönlü adlandırılmış kanal sunucusu (A-01, A-04; ADR 0031).
 //!
 //! Kanal yalnızca aynı Windows kullanıcısına açıktır, uzak istemci kabul etmez ve adı bir

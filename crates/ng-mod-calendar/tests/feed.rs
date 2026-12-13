@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Uçtan uca: iş parçacığı + WinHTTP, yerel sahte sunucuya karşı. Etkinlik metinleri özgündür.
 
 use std::io::{Read, Write};

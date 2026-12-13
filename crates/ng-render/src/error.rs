@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Çizim hataları. Log'a yalnızca sabit tür yazılır (kişisel veri yok).
 
 /// `DXGI_ERROR_DEVICE_REMOVED`

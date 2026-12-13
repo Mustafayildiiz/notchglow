@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! LRC ayrıştırma (LRCLIB `syncedLyrics`, ADR 0013).
 //!
 //! Desteklenenler:

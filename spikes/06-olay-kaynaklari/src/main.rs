@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 06 — uçak modu ve Caps/Num Lock için olay kaynakları (E-04, E-08, E-11).
 //!
 //! Caps/Num Lock (`--keys raw|hook`):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! GPU cihazları: D3D11 (en az güç bağdaştırıcısı), Direct2D, DirectComposition.
 //!
 //! Spike 01: dGPU belleği iki katına çıkarıyor; cihaz her zaman

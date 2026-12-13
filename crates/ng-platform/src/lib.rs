@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow platform katmanı. Ürün koddaki `unsafe` yalnızca burada ve `ng-render`
 //! içinde bulunur; her blokta `// SAFETY:` açıklaması zorunludur
 //! (`clippy::undocumented_unsafe_blocks`).

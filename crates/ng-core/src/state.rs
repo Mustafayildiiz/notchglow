@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Uygulamanın hatırladıkları (`%LOCALAPPDATA%\NotchGlow\state.toml`): süzülen söz
 //! penceresinin konumu ve boyutu, sözlerin son açıldığı yer (M-07, M-08).
 //!

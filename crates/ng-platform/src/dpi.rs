@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! DPI farkındalığı (N-06, NF-07).
 
 use windows::Win32::UI::HiDpi::{

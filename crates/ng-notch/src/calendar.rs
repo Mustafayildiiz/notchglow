@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Takvim panelinin ve hapının yerleşimi ve çizimi (C-02, C-04; ADR 0029). Ölçüler Figma v2
 //! "Toplantı — normal / 10 dk altı / 1 dk altı" (`248:20037`, `248:20059`, `248:20081`) ve
 //! "Toplantı — bugünkü etkinlikler" (`246:2201`). Geri sayım saf koddur: test edilir.

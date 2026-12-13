@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! DIP geometrisi ve piksele dönüşüm (N-06).
 
 use ng_platform::geom::{RectPx, RegionShape};

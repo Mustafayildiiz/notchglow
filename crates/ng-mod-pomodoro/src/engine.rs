@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Pomodoro durum makinesi (P-01..P-04). Saf kod: zaman duvar saati olarak dışarıdan gelir.
 //!
 //! Kurallar (kullanıcı kararı 2026-12-05): evre bitince sıradaki kendiliğinden başlar; son

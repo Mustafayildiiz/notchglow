@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Söz iş parçacığı (M-06, ADR 0013).
 //!
 //! Tek arka plan iş parçacığı (MTA: `Windows.Data.Json`) istekleri sırayla yapar.

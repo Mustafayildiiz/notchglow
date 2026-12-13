@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Claude'un çoktan seçmeli sorusu (ADR 0035): `PreToolUse` / `AskUserQuestion` hook
 //! girdisinden notch'ta gösterilecek soruları çıkarır ve seçimleri hook çıktısına çevirir.
 //!

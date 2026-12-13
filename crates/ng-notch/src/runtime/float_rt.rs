@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Süzülen söz penceresinin çalışma zamanı (M-07, M-08; dilim 7).
 //!
 //! Akış (Figma 09 akış 7): notch'ta "Pencereye al" → pencere açılır, notch kapanır;

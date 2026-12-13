@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Geliştirici seçenekleri (`--features dev`; üründe derlenmez):
 //! - `--config <yol>`: yapılandırmayı bu dosyadan oku (görsel karşılaştırma ve ölçüm
 //!   betikleri geçici bir yapılandırma yazar)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow ayarlar penceresi (S-01..S-05; Figma v2 `319:35476`).
 //!
 //! - [`scene`]: pencerenin içeriği tek bir öğe listesi; çizim, isabet, klavye ve UI

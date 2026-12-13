@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! LRCLIB istek adresi ve yanıt sınıflama (ADR 0013, SRS 8.1 #13).
 //!
 //! Önce `GET /api/get`; bulunamazsa bir kez `GET /api/search` (ADR 0013 eki).

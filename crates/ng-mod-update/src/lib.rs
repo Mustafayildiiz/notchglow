@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow güncelleme modülü (S-09, ADR 0018).
 //!
 //! - [`version`]: sürüm numarası (SemVer, saf)

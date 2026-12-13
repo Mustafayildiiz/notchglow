@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Odak modunun pencere sorguları (F-01, F-03, F-04): hangi pencere parlak kalacak ve
 //! karartmanın altında hangi pencereler duruyor. Yalnızca okur; başka süreçlerin
 //! pencereleri değiştirilmez.

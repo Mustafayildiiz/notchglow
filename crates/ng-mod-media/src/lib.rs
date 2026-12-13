@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow medya modülü (M-01..M-05, X-01).
 //!
 //! - [`model`]: oturum anlık görüntüleri, gösterilen oturumun seçimi, yerel ilerleme,

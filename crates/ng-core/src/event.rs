@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Tipli olay yolu (NF-04, NF-11).
 //!
 //! Arka plan iş parçacıkları [`EventSender::send`] ile olay gönderir; UI iş parçacığı

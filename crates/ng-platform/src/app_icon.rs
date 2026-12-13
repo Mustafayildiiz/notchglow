@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Uygulama ikonu (M-05 oynatıcı seçici; kullanıcı isteği 2026-11-29). Belgelenmiş Shell
 //! API'leri: `SHCreateItemFromParsingName` + `IShellItemImageFactory::GetImage`.
 //!

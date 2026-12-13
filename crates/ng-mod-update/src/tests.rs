@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Uçtan uca: yerel bir HTTP sunucusundan denetle, indir, doğrula, uygula.
 
 use std::fs;

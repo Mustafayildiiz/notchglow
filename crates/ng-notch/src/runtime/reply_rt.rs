@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Yanıt kutusunda klavye (ADR 0037). Notch etkinleşmeyen bir penceredir: klavye yalnızca
 //! kullanıcı "Yanıtla"ya ya da kutuya tıklayınca alınır, yazım bitince önceki pencereye döner.
 //! Taslak agent modülündedir; buradan yalnızca tuşlar gider.

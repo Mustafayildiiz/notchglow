@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Klasör değişim bildirimi (V-04): `FindFirstChangeNotificationW`. İş parçacığı bir
 //! değişiklik ya da durma işareti gelene kadar uyur (polling yok, NF-04).
 

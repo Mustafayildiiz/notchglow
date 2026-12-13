@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch içeriğinin çizimi (Figma 02/04/08; M-01..M-05, X-01). Yerleşim `panel`'dedir;
 //! burada yalnızca hangi öğenin hangi renk ve yazıyla çizileceği var.
 //!

@@ -1,6 +1,6 @@
 NotchGlow: third-party licenses / üçüncü taraf lisansları
 
-NotchGlow is MIT licensed (LICENSE). The executable also contains the Rust crates
+NotchGlow's own code is all rights reserved (LICENSE). The executable also contains the Rust crates
 below, the Rust standard library (MIT OR Apache-2.0, https://www.rust-lang.org) and
 the Inter font (SIL Open Font License, Inter-OFL.txt). Where a crate offers several
 licenses, NotchGlow uses it under the MIT, Apache-2.0 or Unicode-3.0 option.

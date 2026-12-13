@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch'ta klavyeyle gezinme (V-08, ADR 0028).
 //!
 //! Notch etkinleşmeyen bir penceredir: fare ona odak vermez, oynatıcıdaki klavye de

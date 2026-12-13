@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! UI iş parçacığı mesaj döngüsü (NF-04).
 //!
 //! Saf `GetMessageW` döngüsüdür: mesaj yokken iş parçacığı çekirdekte bekler ve CPU

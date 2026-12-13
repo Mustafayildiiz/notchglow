@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Boyut sınırlı, dönen log dosyası: `%APPDATA%\NotchGlow\logs\notchglow.log`.
 //!
 //! Gizlilik (NF-09, U-04, E-11): API yalnızca `&'static str` alır. Modül adı ve hata

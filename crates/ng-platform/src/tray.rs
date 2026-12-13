@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Windows bildirim alanı simgesi (T-24, ADR 0015): `Shell_NotifyIconW`, sürüm 4.
 //!
 //! - Simge `uID` ile tanınır, GUID ile değil: GUID exe yoluna bağlanır ve taşınabilir exe

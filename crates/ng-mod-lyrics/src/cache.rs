@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Yerel söz önbelleği (ADR 0013): `%LOCALAPPDATA%\NotchGlow\cache\lyrics\<anahtar>.lrc`.
 //!
 //! Dosya biçimi: ilk satır `NGLYR1 <tür> <unix saniye>`, ardından içerik. Türler

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 // @generated: ng-tokens, crates/ng-theme/tokens/figma-variables.json kaynağından.
 // ELLE DÜZENLEMEYİN. Yeniden üretmek için: cargo run -p ng-tokens
 //

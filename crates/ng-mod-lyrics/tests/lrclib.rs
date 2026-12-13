@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Uçtan uca: modül + iş parçacığı + WinHTTP, yerel sahte LRCLIB sunucusuna karşı
 //! (yol haritası: "LRCLIB istemcisi (sahte sunucu)"). Söz metinleri özgündür (Figma
 //! örnek satırları); gerçek şarkı sözü yoktur.

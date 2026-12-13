@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Cam temaların bulanık arka planı (V-05, ADR 0006).
 //!
 //! Tek izinli istisna: Windows.UI.Composition `HostBackdropBrush`. Yalnızca arka plan

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Eşzamanlı oturumlar (A-03). Zaman dışarıdan verilir; süresi dolanlar tek zamanlayıcıyla
 //! atılır ([`Tracker::next_expiry`], NF-04).
 

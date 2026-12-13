@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Bekleyen sürümü çalışan exe'nin yerine koyar (S-09: taşınabilir exe yeniden başlatmada
 //! değiştirilir, eski sürüm bir kez `.old` olarak saklanır).
 //!

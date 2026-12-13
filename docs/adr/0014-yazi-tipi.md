@@ -41,7 +41,7 @@ Faz 1'de metinler Segoe UI Variable ile çiziliyordu; Figma'da ise Inter kullan�
 
 ## Sonuçlar
 - Exe ~210 KB büyür. DirectWrite yazı tipi verisini kopyaladığı için bellek de benzer miktarda artar; NF-02 yeniden ölçülür.
-- Yazı tipi dosyaları OFL'ye, deponun geri kalanı MIT'ye tabidir. README'nin lisans bölümünde belirtildi.
+- Yazı tipi dosyaları OFL'ye, deponun geri kalanı MIT'ye tabiydi; 2026-12-13'ten sonra "tüm hakları saklıdır" (ADR 0038). README'nin lisans bölümünde belirtildi.
 - SRS önerisi: V-01/V-03'e "arayüz yazı tipi M PLUS Rounded 1c" notu.
 
 ## Ek 1 (2026-11-30): Inter

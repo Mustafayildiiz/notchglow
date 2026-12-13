@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Fiziksel piksel geometrisi (N-06). DIP → piksel dönüşümü çağıranın işidir.
 
 /// Fiziksel piksel dikdörtgeni; `right` ve `bottom` dahil değildir.

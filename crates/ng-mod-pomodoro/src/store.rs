@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Süren seansın kaydı (`%LOCALAPPDATA%\NotchGlow\pomodoro.toml`; P-04).
 //!
 //! Yalnızca geçişlerde yazılır. Süre akarken bitiş anı (duvar saati), duraklatılınca ve

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Medya ses çubuğunun çalışma zamanı (M-02; Figma `268:32503`).
 //!
 //! Tutamaca tıklanınca ya da fare üstünde bekleyince çubuk tutamaçtan büyüyerek açılır;

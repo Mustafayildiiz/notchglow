@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Takvim kaynağı: adres çözümleme, indirme ve disk önbelleği (C-01, ADR 0029).
 //!
 //! Önbellek dosyası adresin özetiyle adlandırılır; adres ve içerik günlüğe yazılmaz.

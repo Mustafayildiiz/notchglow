@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! COM dairesi. Arka plan iş parçacıkları (ör. medya modülünün SMTC iş parçacığı) WinRT
 //! çağrılarından önce çok iş parçacıklı daireye (MTA) girer. UI iş parçacığı STA'dır
 //! (ADR 0006); orada kullanılmaz.

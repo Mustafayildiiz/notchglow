@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Oynatıcıların verdiği şarkı bilgisini LRCLIB'in beklediği biçime çevirir (ADR 0013 eki).
 //!
 //! Spotify başlık, sanatçı ve albümü ayrı ve temiz verir. Tarayıcılar ise video başlığını

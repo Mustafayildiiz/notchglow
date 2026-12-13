@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch durum makinesi (N-02, N-04): kapalı, hover, kısa genişleme, açık.
 //!
 //! Saf bir indirgeyicidir: girdi alır, yapılacak işleri ([`Effect`]) döner. Pencere,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Agent durumu (A-01..A-05; ADR 0030). Protokol, oturum takibi ve eşleme saf koddur;
 //! kanal ve günlük yalnızca [`module`] içindedir.
 

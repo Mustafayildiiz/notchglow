@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! "Windows ile başlat" (S-05): kullanıcının `Run` kayıt anahtarı. Belgelenmiş kayıt
 //! defteri API'leri; yönetici hakkı gerekmez.
 //!

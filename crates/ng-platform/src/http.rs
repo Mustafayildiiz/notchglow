@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Eşzamanlı (bloklayan) HTTP GET, WinHTTP ile (ADR 0013). Arka plan iş parçacığında
 //! çağrılır; UI iş parçacığında çağrılmaz.
 //!

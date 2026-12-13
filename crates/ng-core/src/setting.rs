@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Ayarlar penceresinden gelen tek alanlık değişiklikler (S-01, V-04).
 //!
 //! Pencere bütün ayarı göndermez: her değişiklik tek alanı adlandırır ve uygulama onu

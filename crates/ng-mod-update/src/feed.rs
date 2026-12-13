@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! GitHub sürüm listesi (NF-08: yalnızca `api.github.com` ve `github.com` adresleri; GitHub
 //! dosyaları `release-assets.githubusercontent.com` adresine yönlendirir).
 //!
