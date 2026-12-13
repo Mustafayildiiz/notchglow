@@ -17,6 +17,7 @@ use crate::module::{ask_name, pipe_name};
 use crate::permission::{self, Answer, Ask, Decision};
 use crate::protocol::Message;
 use crate::question;
+use crate::reply;
 
 /// Girdiden okunan en çok bayt (araç girdisi büyük dosya içerebilir).
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
@@ -94,6 +95,19 @@ pub fn run_question(input: impl Read, dev: bool) -> Option<String> {
     question::hook_output(&original, &answer.picks)
 }
 
+/// Yanıt hook'u (`--agent-reply`, `Stop`): notch'ta yanıt yazılırsa Claude devam eder.
+/// NotchGlow kapalıysa hemen döner.
+pub fn run_reply(input: impl Read, dev: bool) -> Option<String> {
+    let (text, ts) = read_input(input)?;
+    let mut offer = reply::from_hook(&text, ts)?;
+    offer.pids = ancestors();
+    let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+    if answer.decision != Decision::Reply {
+        return None;
+    }
+    reply::hook_output(&answer.text)
+}
+
 /// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
 /// standart çıktısıdır.
 pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
@@ -113,7 +127,7 @@ pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
 mod tests {
     use std::sync::mpsc;
 
-    use ng_platform::pipe::PipeServer;
+    use ng_platform::pipe::{AskServer, PipeServer};
 
     use super::*;
     use crate::protocol::{AgentState, MAX_LINE, parse_line};
@@ -136,6 +150,23 @@ mod tests {
             (got.state, got.title.as_str()),
             (AgentState::Running, "proje")
         );
+    }
+
+    #[test]
+    fn a_reply_comes_back_through_the_ask_pipe() {
+        let name = format!(r"\\.\pipe\NotchGlow.Test.Reply.{}", std::process::id());
+        let _server = AskServer::new(&name, MAX_LINE, move |line, responder| {
+            assert!(String::from_utf8_lossy(line).contains("\"reply\":true"));
+            responder.reply(br#"{"decision":"reply","text":"devam et"}"#);
+            Box::new(|| {})
+        })
+        .unwrap();
+        let hook = r#"{"hook_event_name":"Stop","session_id":"s1"}"#;
+        let offer = reply::from_hook(hook, 7).unwrap();
+        let answer = ask(&name, &offer, Duration::from_secs(10)).unwrap();
+        assert_eq!(answer.decision, Decision::Reply);
+        let out = reply::hook_output(&answer.text).unwrap();
+        assert!(out.contains("block") && out.contains("devam et"));
     }
 
     #[test]

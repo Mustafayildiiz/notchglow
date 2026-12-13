@@ -28,6 +28,7 @@ pub struct Config {
     pub lyrics: Lyrics,
     pub update: Update,
     pub pomodoro: Pomodoro,
+    pub agent: Agent,
     pub calendar: Calendar,
     pub focus: Focus,
     pub custom: Custom,
@@ -299,6 +300,33 @@ impl<'de> Deserialize<'de> for Pomodoro {
                 .get("sound")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(Self::default().sound),
+        })
+    }
+}
+
+/// Agent ayarları (ADR 0037).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Agent {
+    /// Agent işini bitirince notch kısa süre yanıt yazmayı sunsun.
+    pub reply_on_done: bool,
+}
+
+impl Default for Agent {
+    fn default() -> Self {
+        Self {
+            reply_on_done: true,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Agent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        Ok(Self {
+            reply_on_done: v
+                .get("reply_on_done")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(Self::default().reply_on_done),
         })
     }
 }
@@ -699,6 +727,7 @@ impl Default for Config {
             lyrics: Lyrics::default(),
             update: Update::default(),
             pomodoro: Pomodoro::default(),
+            agent: Agent::default(),
             calendar: Calendar::default(),
             focus: Focus::default(),
             custom: Custom::default(),

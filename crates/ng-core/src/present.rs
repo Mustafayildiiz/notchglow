@@ -212,6 +212,40 @@ pub struct AgentRow {
     pub past: Vec<AgentStep>,
     /// Agent'ın penceresi açık.
     pub can_go: bool,
+    /// Bitti ve notch'tan yanıt bekliyor (ADR 0037).
+    pub reply: Option<AgentReply>,
+    /// Notch'tan yollanan yanıt; agent yeni bir işe başlayana kadar gösterilir.
+    pub sent: Option<String>,
+}
+
+/// Biten oturumun yanıt teklifi. Metinler veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentReply {
+    pub id: u64,
+    /// Agent'ın son sözü (sonu).
+    pub said: String,
+    /// Yazılıyorsa metin ve imlecin bayt konumu.
+    pub draft: Option<(String, usize)>,
+    /// Teklifin (yazılıyorsa yazma süresinin) bittiği an.
+    pub deadline: SystemTime,
+}
+
+/// Yanıt teklifine notch'tan gelen işlem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyKey {
+    /// Yazmaya başla: süre durur.
+    Write,
+    /// "Gerek yok" ya da "Vazgeç": agent biter.
+    Dismiss,
+    Send,
+    Insert(char),
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    Paste,
 }
 
 /// Agent'ın yaptığı işin türü; metnini notch dile göre kurar.
@@ -327,6 +361,10 @@ pub enum AgentCommand {
         id: u64,
         step: u8,
     },
+    /// Yanıt teklifi ([`AgentReply::id`]) üzerinde işlem.
+    Reply(u64, ReplyKey),
+    /// "Bitince yanıtla" ayarı.
+    SetReply(bool),
 }
 
 impl AgentDetail {

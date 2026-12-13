@@ -180,6 +180,8 @@ pub(crate) struct Ui {
     pub kbd: Option<Hit>,
     /// Agent panelinde açık sayfa ve hover büyümesi.
     pub agent: crate::agent::Nav,
+    /// Agent yanıtı için klavye bu pencerede (ADR 0037).
+    pub typing: bool,
 }
 
 /// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,

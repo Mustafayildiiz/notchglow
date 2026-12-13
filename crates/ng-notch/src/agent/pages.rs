@@ -144,6 +144,9 @@ fn info(c: &Ctx<'_>, d: &AgentDetail, r: &AgentRow) -> String {
     if let Some(a) = d.ask.as_ref().filter(|a| a.key == r.key) {
         return a.question.as_ref().map_or(&a.text, |q| &q.text).clone();
     }
+    if let Some(o) = &r.reply {
+        return o.said.clone();
+    }
     if let Some(s) = &r.now {
         return if s.target.is_empty() {
             t.step(s, false)
@@ -161,6 +164,9 @@ fn info(c: &Ctx<'_>, d: &AgentDetail, r: &AgentRow) -> String {
 
 /// "Soru soruyor · Claude Code".
 fn subtitle(c: &Ctx<'_>, d: &AgentDetail, r: &AgentRow) -> String {
+    if let Some(o) = &r.reply {
+        return super::reply::subtitle(c, o);
+    }
     let t = &c.texts.agent;
     let what = match d.ask.as_ref().filter(|a| a.key == r.key) {
         Some(a) if a.question.is_some() => &t.asking,
@@ -199,13 +205,11 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
             let s = rounded(c.at(rect), tokens::radius::CARD.at(c.look));
             p.fill_shape(s, hover_layer(primary));
         }
-        edge(
-            p,
-            c,
-            rect,
-            hover,
-            waiting.then(|| light_color(c, AgentLight::Waiting)),
-        );
+        let tint = match &r.reply {
+            Some(_) => Some(light_color(c, AgentLight::Done)),
+            None => waiting.then(|| light_color(c, AgentLight::Waiting)),
+        };
+        edge(p, c, rect, hover, tint);
         light(p, c, r.light, rect.x + 12.0, rect.y + 19.0);
         let x = rect.x + 38.0;
         let width = rect.right() - 96.0 - x;
@@ -219,11 +223,7 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
             600,
             primary,
         );
-        let tone = if waiting {
-            light_color(c, AgentLight::Waiting)
-        } else {
-            secondary
-        };
+        let tone = tint.unwrap_or(secondary);
         let sub = RectDip::new(x, rect.y + 29.0, width + 20.0, 16.0);
         text(
             p,
@@ -234,8 +234,11 @@ pub(super) fn list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
             400,
             tone,
         );
-        let age = RectDip::new(rect.right() - 92.0, rect.y + 19.0, 62.0, 16.0);
-        text_end(p, c, &c.texts.agent.age(r.since, now), age, secondary);
+        // Teklifte yaş yerine alt yazıdaki geri sayım var.
+        if r.reply.is_none() {
+            let age = RectDip::new(rect.right() - 92.0, rect.y + 19.0, 62.0, 16.0);
+            text_end(p, c, &c.texts.agent.age(r.since, now), age, secondary);
+        }
         let arrow = RectDip::new(rect.right() - 22.0, rect.y + 16.0, 12.0, 20.0);
         let strong = if hover { primary } else { secondary };
         text(p, c, "\u{203a}", arrow, 17.0, 600, strong);
@@ -398,8 +401,15 @@ pub(super) fn detail(p: &mut Painter<'_>, c: &Ctx<'_>, r: &AgentRow) {
         c.c(tokens::color::SURFACE_RAISED),
     );
     let label = RectDip::new(32.0, NOW_Y + 9.0, 336.0, 16.0);
-    text(p, c, &t.now, label, tokens::r#type::TYPE_12, 400, secondary);
+    let sent = r.sent.as_ref().filter(|_| r.now.is_none());
+    let title = if sent.is_some() {
+        &t.reply_sent
+    } else {
+        &t.now
+    };
+    text(p, c, title, label, tokens::r#type::TYPE_12, 400, secondary);
     let value = match &r.now {
+        _ if sent.is_some() => sent.map(|s| s.replace('\n', " ")).unwrap_or_default(),
         Some(s) => t.step(s, false),
         None if !r.detail.is_empty() => r.detail.clone(),
         None if r.light == AgentLight::Running => t.thinking.clone(),

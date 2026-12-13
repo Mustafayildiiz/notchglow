@@ -166,6 +166,8 @@ pub fn from_hook(json: &str, ts: u64) -> Option<(Ask, Value)> {
         text: questions[0].text.clone(),
         allow: false,
         questions,
+        reply: false,
+        pids: Vec::new(),
         ts,
     };
     Some((ask, h.tool_input))

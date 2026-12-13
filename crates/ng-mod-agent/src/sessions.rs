@@ -37,6 +37,8 @@ pub struct Session {
     pub seen: Instant,
     /// Bu duruma geçilen an.
     pub entered: Instant,
+    /// Oturumun ilk görüldüğü an.
+    born: Instant,
     /// Başlayan işler, en yenisi önce.
     pub steps: Vec<(Activity, Instant)>,
     /// İlk iş hâlâ sürüyor.
@@ -95,6 +97,7 @@ impl Tracker {
                 ts: m.ts,
                 seen: now,
                 entered: now,
+                born: now,
                 steps: Vec::new(),
                 busy: false,
                 owners: Vec::new(),
@@ -151,6 +154,29 @@ impl Tracker {
         if let Some(s) = found.filter(|_| !owners.is_empty()) {
             s.owners = owners;
         }
+    }
+
+    /// Aynı agent'ın aynı projesinde biten kartlar yığılmaz: sonradan biten ya da bitişten
+    /// sonra açılan oturum eskisinin yerini alır. Zaten çalışmakta olan paralel oturum
+    /// başkasının bitişini silmez. `keep` olanlara dokunulmaz; atılan olduysa `true`.
+    pub fn collapse(&mut self, keep: impl Fn(&Session) -> bool) -> bool {
+        let finished = |s: &Session| matches!(s.state, AgentState::Done | AgentState::Error);
+        let stale: Vec<bool> = self
+            .list
+            .iter()
+            .map(|old| {
+                finished(old)
+                    && !old.title.is_empty()
+                    && !keep(old)
+                    && self.list.iter().any(|new| {
+                        let since = if finished(new) { new.entered } else { new.born };
+                        new.source == old.source && new.title == old.title && since > old.entered
+                    })
+            })
+            .collect();
+        let mut drop = stale.iter();
+        self.list.retain(|_| !drop.next().copied().unwrap_or(false));
+        stale.contains(&true)
     }
 
     /// Seçilen biten ya da hata veren oturumu atar; atıldıysa `true`.

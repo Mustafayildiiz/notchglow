@@ -242,6 +242,17 @@ fn main() {
         }
         return;
     }
+    // Bitince yanıtlama (ADR 0037): `Stop` hook'u; notch'ta yazılan yanıt hook çıktısıdır.
+    if let Some(arg) = std::env::args().nth(1)
+        && (arg == "--agent-reply" || arg == "--agent-reply-dev")
+    {
+        let output = ng_mod_agent::run_reply(std::io::stdin().lock(), arg == "--agent-reply-dev");
+        if let Some(text) = output {
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(text.as_bytes());
+        }
+        return;
+    }
     let Some(instance) = SingleInstance::acquire(instance_lock()) else {
         return;
     };
@@ -333,7 +344,10 @@ fn main() {
     // Agent (A-01, A-04, ADR 0031): yalnızca bu kullanıcıya açık yerel kanal.
     if let Some(name) = ng_mod_agent::pipe_name(instance_lock() != INSTANCE_LOCK) {
         host.borrow_mut()
-            .register(Box::new(ng_mod_agent::AgentModule::new(name)));
+            .register(Box::new(ng_mod_agent::AgentModule::new(
+                name,
+                cfg.agent.reply_on_done,
+            )));
     }
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
@@ -558,6 +572,14 @@ fn main() {
                 loop_host.borrow_mut().dispatch(&Event::Command {
                     module: ng_mod_pomodoro::ID,
                     command: Command::Pomodoro(PomodoroCommand::SetSound(cfg.pomodoro.sound)),
+                });
+            }
+            if old.agent != cfg.agent {
+                loop_host.borrow_mut().dispatch(&Event::Command {
+                    module: ng_mod_agent::module::ID,
+                    command: Command::Agent(ng_core::AgentCommand::SetReply(
+                        cfg.agent.reply_on_done,
+                    )),
                 });
             }
             if old.focus != cfg.focus {

@@ -13,9 +13,9 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow,
-    ShowWindow, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -136,6 +136,16 @@ fn live(owners: &[Owner], born: impl Fn(u32) -> Option<u64>) -> Vec<u32> {
 /// Süreçlerden birinin öne getirilebilecek bir penceresi var mı.
 pub fn has_window(owners: &[Owner]) -> bool {
     find(owners, "").is_some()
+}
+
+/// Öndeki pencere bu süreçlerden birinin mi.
+pub fn is_front(owners: &[Owner]) -> bool {
+    let mut pid = 0;
+    // SAFETY: Girdisiz sorgu ve yerel çıktı; geçersiz tanıtıcıda kimlik 0 kalır.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+    }
+    pid != 0 && live(owners, born).contains(&pid)
 }
 
 /// Süreçlerden (yakından uzağa) birinin penceresi; `hint` başlıkta geçen pencere yeğlenir

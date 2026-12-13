@@ -45,6 +45,8 @@ pub const SCOPE: u32 = 500;
 pub const FOCUS_AUTO: u32 = 501;
 pub const ALLOW_ADD: u32 = 502;
 pub const SOUND: u32 = 503;
+/// "Bitince yanıtla" (Notch sekmesi).
+pub const REPLY: u32 = 360;
 pub const ALLOW_REMOVE: u32 = 600;
 pub const CAPTURE: u32 = 700;
 pub const UPDATE_MAIN: u32 = 800;
@@ -992,6 +994,15 @@ impl Builder<'_> {
             self.combo(DEVICE, Icon::Ekran, "settings-device", devices);
         }
         self.priority();
+        self.heading("settings-agent");
+        let reply = self.state.config.agent.reply_on_done;
+        self.toggle(
+            REPLY,
+            Icon::Zil,
+            "settings-reply",
+            reply,
+            SettingChange::ReplyOnDone,
+        );
     }
 
     /// "Ana ekran" ve bağlı ekranlar. Kayıtlı aygıt bağlı değilse ana ekran seçili görünür.
