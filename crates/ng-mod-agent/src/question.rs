@@ -160,6 +160,7 @@ pub fn from_hook(json: &str, ts: u64) -> Option<(Ask, Value)> {
         .unwrap_or_default();
     let ask = Ask {
         v: 1,
+        source: crate::claude::SOURCE.to_owned(),
         session: h.session_id,
         title: clean(folder, MAX_TITLE),
         tool: TOOL.to_owned(),

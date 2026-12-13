@@ -71,6 +71,7 @@ Satırlar `tools/ng-measure` çıktısıdır: `cargo run -p ng-measure --release
 | 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro çalışıyor, kapalı notch (saniyede bir) | 0.007 | 3410588 | 9.09 | 3.07 | 37.73 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 120s |
 | 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro duraklatılmış, kapalı notch | 0.000 | 70017 | 2.88 | 1.23 | 39.66 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 60s |
 | 2026-12-05 | faz-2/pomodoro (commit öncesi çalışma ağacı) | Pomodoro çalışıyor, açık panel (saniyede bir) | 0.023 | 6331258 | 9.77 | 3.50 | 40.34 | `dev` özellikli release, `--no-media`, `--pomodoro`; Liquid Glass sabit; ng-measure 60s |
+| 2026-12-13 | `faz-3/agent-antigravity-klavye` (`2d281d9` üstü) | **NF-13:** agent çalışıyor ışığı (Antigravity `PreToolUse`, sabit kapalı notch, 8 adım/1,2 s nabız) | 0.052 | 31183574 | 7.94 | 2.62 | 38.92 | `dev` özellikli release, `--no-media`; ng-measure 30s (`--pid`), başlangıçtan 13 s sonra |
 
 ## DWM yükü (adım 4, 2026-11-29)
 - **Yöntem:** `dwm.exe` yönetici izni olmadan açılamadığı için `ng-measure` ölçemiyor. Bunun yerine WMI `Win32_PerfFormattedData_PerfProc_Process` (`PercentProcessorTime`) ~1 s arayla 18–55 kez örneklendi.

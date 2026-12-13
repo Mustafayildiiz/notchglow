@@ -227,3 +227,28 @@ fn finished_cards_of_one_project_do_not_pile_up() {
     assert!(t.collapse(|_| false));
     assert_eq!(left(&t, at(4)), ["baska", "c", "d"]);
 }
+
+#[test]
+fn claude_and_antigravity_sessions_coexist_by_source() {
+    let mut t = Tracker::default();
+    let now = Instant::now();
+    let c = from_hook(
+        r#"{"hook_event_name":"UserPromptSubmit","session_id":"same","cwd":"C:\\p\\Notchglow"}"#,
+        1,
+    )
+    .unwrap();
+    let a = crate::antigravity::from_hook(
+        r#"{"hookEventName":"SessionStart","conversationId":"same","cwd":"C:\\p\\Notchglow"}"#,
+        1,
+    )
+    .unwrap();
+    t.apply(c, now);
+    t.apply(a, now);
+    let ordered = t.ordered(now);
+    assert_eq!(ordered.len(), 2);
+    let sources: Vec<&str> = ordered.iter().map(|s| s.source.as_str()).collect();
+    assert!(sources.contains(&"claude-code") && sources.contains(&"antigravity"));
+    let d = crate::module::detail(&t, now);
+    assert!(d.rows.iter().any(|r| r.agent == "Antigravity"));
+    assert!(d.rows.iter().any(|r| r.agent == "Claude Code"));
+}

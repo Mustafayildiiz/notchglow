@@ -19,6 +19,8 @@ pub const MAX_SHOWN: usize = 140;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
     pub v: u32,
+    #[serde(default = "default_source")]
+    pub source: String,
     pub session: String,
     #[serde(default)]
     pub title: String,
@@ -40,11 +42,18 @@ pub struct Ask {
     pub ts: u64,
 }
 
+fn default_source() -> String {
+    crate::claude::SOURCE.to_owned()
+}
+
 impl Ask {
     /// Kanaldan gelen soruyu protokol sınırlarına indirir; kimliksiz ya da sürümsüzse `None`.
     /// Metin kırpılırsa izin de kalkar.
     pub fn checked(mut self) -> Option<Self> {
-        if self.v < 1 || self.session.is_empty() || self.session.chars().count() > MAX_ID {
+        let valid_id = |s: &str| {
+            !s.is_empty() && s.chars().count() <= MAX_ID && !s.chars().any(char::is_control)
+        };
+        if self.v < 1 || !valid_id(&self.source) || !valid_id(&self.session) {
             return None;
         }
         self.title = clean(&self.title, MAX_TITLE);
@@ -152,6 +161,7 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Ask> {
         .unwrap_or_default();
     Some(Ask {
         v: 1,
+        source: crate::claude::SOURCE.to_owned(),
         session: h.session_id,
         title: clean(folder, MAX_TITLE),
         tool: clean(&h.tool_name, 40),

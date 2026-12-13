@@ -2,6 +2,7 @@
 //! Agent durumu (A-01..A-05; ADR 0030). Protokol, oturum takibi ve eşleme saf koddur;
 //! kanal ve günlük yalnızca [`module`] içindedir.
 
+pub mod antigravity;
 pub mod claude;
 pub mod client;
 pub mod module;

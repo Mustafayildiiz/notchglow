@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ng_platform::jump::ancestors;
 use ng_platform::pipe::server_exe;
 
+use crate::antigravity;
 use crate::claude::from_hook;
 use crate::module::{ask_name, pipe_name};
 use crate::permission::{self, Answer, Ask, Decision};
@@ -95,17 +96,34 @@ pub fn run_question(input: impl Read, dev: bool) -> Option<String> {
     question::hook_output(&original, &answer.picks)
 }
 
-/// Yanıt hook'u (`--agent-reply`, `Stop`): notch'ta yanıt yazılırsa Claude devam eder.
-/// NotchGlow kapalıysa hemen döner.
+/// Yanıt hook'u (`--agent-reply`, `Stop`): notch'ta yanıt yazılırsa agent devam eder.
+/// NotchGlow kapalıysa hemen döner; Antigravity katı JSON çıktısı beklediği için `{}` döner.
 pub fn run_reply(input: impl Read, dev: bool) -> Option<String> {
     let (text, ts) = read_input(input)?;
-    let mut offer = reply::from_hook(&text, ts)?;
-    offer.pids = ancestors();
-    let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
-    if answer.decision != Decision::Reply {
-        return None;
+    let text = text.as_str();
+    if let Some(mut offer) = reply::from_hook(text, ts) {
+        offer.pids = ancestors();
+        let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+        if answer.decision != Decision::Reply {
+            return None;
+        }
+        return reply::hook_output(&answer.text);
     }
-    reply::hook_output(&answer.text)
+    if antigravity::is_hook(text) {
+        if let Some(mut offer) = antigravity::from_stop_reply(text, ts)
+            && let Some(name) = ask_name(dev)
+        {
+            offer.pids = ancestors();
+            if let Some(answer) = ask(&name, &offer, reply::CLIENT_WAIT)
+                && answer.decision == Decision::Reply
+                && let Some(out) = antigravity::reply_hook_output(&answer.text)
+            {
+                return Some(out);
+            }
+        }
+        return Some("{}".to_owned());
+    }
+    None
 }
 
 /// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
@@ -117,9 +135,22 @@ pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
         let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
         return permission::hook_output(answer.decision);
     }
-    let mut message = from_hook(text, ts)?;
-    message.pids = ancestors();
-    send(&pipe_name(dev)?, &message);
+    if let Some(mut message) = from_hook(text, ts) {
+        message.pids = ancestors();
+        if let Some(name) = pipe_name(dev) {
+            send(&name, &message);
+        }
+        return None;
+    }
+    if antigravity::is_hook(text) {
+        if let Some(mut message) = antigravity::from_hook(text, ts)
+            && let Some(name) = pipe_name(dev)
+        {
+            message.pids = ancestors();
+            send(&name, &message);
+        }
+        return Some("{}");
+    }
     None
 }
 
@@ -167,6 +198,34 @@ mod tests {
         assert_eq!(answer.decision, Decision::Reply);
         let out = reply::hook_output(&answer.text).unwrap();
         assert!(out.contains("block") && out.contains("devam et"));
+    }
+
+    #[test]
+    fn antigravity_hooks_emit_empty_json_or_continue_without_blocking() {
+        let hook = br#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"name":"run_command","args":{"CommandLine":"cargo test"}}}"#;
+        assert_eq!(run_hook(&hook[..], true), Some("{}"));
+        let stop =
+            br#"{"hookEventName":"Stop","conversationId":"c1","terminationReason":"NO_TOOL_CALL"}"#;
+        assert_eq!(run_hook(&stop[..], true), Some("{}"));
+        // Teklifte test pipe yoksa bile Antigravity katı JSON beklediği için `{}` döner.
+        assert_eq!(run_reply(&stop[..], true).as_deref(), Some("{}"));
+
+        let name = format!(
+            r"\\.\pipe\NotchGlow.Test.AntigravityReply.{}",
+            std::process::id()
+        );
+        let _server = AskServer::new(&name, MAX_LINE, move |line, responder| {
+            let s = String::from_utf8_lossy(line);
+            assert!(s.contains("\"source\":\"antigravity\""));
+            assert!(s.contains("\"reply\":true"));
+            responder.reply(br#"{"decision":"reply","text":"testleri calistir"}"#);
+            Box::new(|| {})
+        })
+        .unwrap();
+        let offer = antigravity::from_stop_reply(std::str::from_utf8(stop).unwrap(), 7).unwrap();
+        let answer = ask(&name, &offer, Duration::from_secs(10)).unwrap();
+        let out = antigravity::reply_hook_output(&answer.text).unwrap();
+        assert!(out.contains("\"decision\":\"continue\"") && out.contains("testleri calistir"));
     }
 
     #[test]

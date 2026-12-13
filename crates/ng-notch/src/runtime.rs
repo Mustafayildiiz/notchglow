@@ -1535,6 +1535,17 @@ impl Notch {
             if nav != before {
                 self.views[i].ui.agent = nav;
                 self.views[i].ui.hover = Hit::None;
+                if let Some(cur) = self.views[i].ui.kbd {
+                    let order = self.kbd_order(i);
+                    let kept = order.iter().find(|o| o.same_target(cur)).copied();
+                    self.views[i].ui.kbd = kept.or_else(|| {
+                        order
+                            .iter()
+                            .find(|o| matches!(o, Hit::Agent(_)))
+                            .copied()
+                            .or_else(|| order.first().copied())
+                    });
+                }
                 self.fit_open(i);
                 self.animate(i, Phase::Open, SpringKind::Open);
             }
