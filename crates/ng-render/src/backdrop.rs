@@ -29,9 +29,8 @@ use windows::System::DispatcherQueueController;
 use windows::System::Power::{EnergySaverStatus, PowerManager};
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
-    CompositionColorBrush, CompositionEasingFunction, CompositionLinearGradientBrush,
-    CompositionMappingMode, CompositionRoundedRectangleGeometry, CompositionSpriteShape,
-    Compositor, ContainerVisual,
+    CompositionColorBrush, CompositionEasingFunction, CompositionRoundedRectangleGeometry,
+    CompositionSpriteShape, Compositor, ContainerVisual,
 };
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::HWND;
@@ -109,7 +108,7 @@ fn geometry(shape: ShapeDip, scale: f32) -> (Vector2, Vector2, f32) {
 
 /// Notch penceresinin WinRT katmanı (DComp içeriğinin altında, ADR 0006):
 /// - cam: HostBackdropBrush, şekle kırpılmış (yalnızca cam temalarda)
-/// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`) ve kenar ışığı (`fx/rim`).
+/// - kenar: şeklin kenarında kenar çizgisi (`stroke/hairline`).
 ///   Geometri compositor'da şekille aynı yaydan canlanır; kenar her aşamada (büyürken,
 ///   küçülürken) şekli izler (kullanıcı denemesi 2026-11-28). Çizginin iç yarısı gövde
 ///   dolgusunun altında kalır; kenara ortalanır ve görünen dış yarısı istenen kalınlıkta
@@ -125,8 +124,6 @@ pub struct Backdrop {
     edge_geom: CompositionRoundedRectangleGeometry,
     hair: CompositionSpriteShape,
     hair_brush: CompositionColorBrush,
-    rim: CompositionSpriteShape,
-    rim_brush: CompositionLinearGradientBrush,
     linear: CompositionEasingFunction,
     scale: f32,
 }
@@ -202,16 +199,8 @@ impl Backdrop {
             .CreateSpriteShapeWithGeometry(&edge_geom)
             .map_err(e("winrt_shape"))?;
         w(hair.SetStrokeBrush(&hair_brush))?;
-        let rim_brush = comp.CreateLinearGradientBrush().map_err(e("winrt_brush"))?;
-        w(rim_brush.SetMappingMode(CompositionMappingMode::Absolute))?;
-        let rim = comp
-            .CreateSpriteShapeWithGeometry(&edge_geom)
-            .map_err(e("winrt_shape"))?;
-        w(rim.SetStrokeBrush(&rim_brush))?;
-        w(rim.SetStrokeThickness(0.0))?;
         let list = shapes.Shapes().map_err(e("winrt_shape"))?;
         w(list.Append(&hair))?;
-        w(list.Append(&rim))?;
         w(top.InsertAtTop(&shapes))?;
         w(target.SetRoot(&root))?;
         let linear: CompositionEasingFunction = comp
@@ -228,40 +217,16 @@ impl Backdrop {
             edge_geom,
             hair,
             hair_brush,
-            rim,
-            rim_brush,
             linear,
             scale,
         })
     }
 
-    /// Kenar görünümü. `rim`: kenar ışığı
-    /// duraklarıyla (konum 0–1 yukarıdan aşağı, renk) veya yok.
-    pub fn set_edges(
-        &self,
-        hair: Color,
-        hair_w: f32,
-        rim: Option<(&[(f32, Color)], f32)>,
-    ) -> Result<()> {
-        let k = 2.0 * self.scale;
+    /// Kenar çizgisinin rengi ve kalınlığı.
+    pub fn set_edges(&self, hair: Color, hair_w: f32) -> Result<()> {
         let w = |r: windows::core::Result<()>| r.map_err(e("winrt_shape"));
         w(self.hair_brush.SetColor(ui_color(hair)))?;
-        w(self.hair.SetStrokeThickness(hair_w * k))?;
-        match rim {
-            Some((stops, rim_w)) => {
-                let list = self.rim_brush.ColorStops().map_err(e("winrt_brush"))?;
-                w(list.Clear())?;
-                for (o, c) in stops {
-                    let stop = self
-                        .comp
-                        .CreateColorGradientStopWithOffsetAndColor(*o, ui_color(*c))
-                        .map_err(e("winrt_brush"))?;
-                    w(list.Append(&stop))?;
-                }
-                w(self.rim.SetStrokeThickness(rim_w * k))
-            }
-            None => w(self.rim.SetStrokeThickness(0.0)),
-        }
+        w(self.hair.SetStrokeThickness(hair_w * 2.0 * self.scale))
     }
 
     /// Cam görünürlüğü (saydamlık kapalıysa ton + gren yedeği; kenar kalır).
@@ -326,19 +291,7 @@ impl Backdrop {
             g.SetSize(sz).map_err(e("winrt_geometry"))?;
             g.SetCornerRadius(v2(r, r)).map_err(e("winrt_geometry"))?;
         }
-        self.set_rim_span(shape)
-    }
-
-    /// Kenar ışığı gradyanı şeklin üstünden altına uzanır (mutlak koordinat).
-    fn set_rim_span(&self, shape: ShapeDip) -> Result<()> {
-        let s = self.scale;
-        let r = shape.rect;
-        self.rim_brush
-            .SetStartPoint(v2(0.0, r.y * s))
-            .map_err(e("winrt_brush"))?;
-        self.rim_brush
-            .SetEndPoint(v2(0.0, r.bottom() * s))
-            .map_err(e("winrt_brush"))
+        Ok(())
     }
 
     /// DComp clip'iyle aynı yaydan anahtar kareler üretip geometriyi canlandırır.
@@ -381,7 +334,7 @@ impl Backdrop {
             start("Size", &size)?;
             start("CornerRadius", &radius)?;
         }
-        self.set_rim_span(motion.target())
+        Ok(())
     }
 }
 

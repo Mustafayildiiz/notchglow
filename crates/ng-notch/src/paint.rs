@@ -1647,8 +1647,6 @@ fn rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
     (r + m, g + m, b + m)
 }
 
-/// X-01 parıltısının rengi: kapaktan baskın renk, yalnızca çalarken; opaklık
-/// `fx/glow-strength`.
 /// Tasarım v2 (X-01): medya varken gövde albüm renginin tonudur. Koyu tonda açıklık 0,13,
 /// açık tonda 0,93 (doygunluk ≤ 0,6); saydamlık temanın `color/album-tint` değerinden.
 /// Renk yoksa, ayar kapalıysa ya da Yüksek Kontrast'ta yok.
@@ -1683,12 +1681,13 @@ const TINT_MAX_SATURATION: f32 = 0.6;
 const TINT_LIGHTNESS: f32 = 0.13;
 const TINT_LIGHTNESS_LIGHT: f32 = 0.93;
 
-pub(crate) fn glow(look: Look, v: Option<&ViewState>, enabled: bool) -> Option<Color> {
+/// Kenar ışığının rengi: kapaktan baskın renk, yalnızca çalarken; Özelleştirme'deki
+/// "Kenar ışığı" açar kapar. "Albüm tonu" ayarından bağımsızdır.
+pub(crate) fn glow(look: Look, v: Option<&ViewState>) -> Option<Color> {
     let v = v?;
     let [r, g, b, _] = v.accent?;
-    let strength = tokens::fx::GLOW_STRENGTH.at(look) / 100.0;
-    (enabled && v.live && v.media().is_some() && strength > 0.0)
-        .then_some(Color::rgba(r, g, b, strength))
+    let strength = look.rim_strength();
+    (v.live && v.media().is_some() && strength > 0.0).then_some(Color::rgba(r, g, b, strength))
 }
 
 #[cfg(test)]
@@ -1874,33 +1873,40 @@ mod tests {
 
     #[test]
     fn glow_only_while_playing_and_enabled() {
-        // Liquid Glass'ta v2'de parıltı yok (gücü 0); Material You'da var.
+        // Liquid Glass'ta parıltı varsayılan kapalı; Material You'da açık.
         let look = Look {
             theme: ng_theme::Theme::MaterialYou,
             ..Look::default()
         };
-        assert!(glow(Look::default(), Some(&media(true, 1)), true).is_none());
-        assert!(glow(look, Some(&media(true, 1)), true).is_some());
+        let playing = media(true, 1);
+        assert!(glow(Look::default(), Some(&playing)).is_none());
+        assert!(glow(look, Some(&playing)).is_some());
         assert!(
-            glow(look, Some(&media(false, 1)), true).is_none(),
+            glow(look, Some(&media(false, 1))).is_none(),
             "duraklatılmış"
-        );
-        assert!(
-            glow(look, Some(&media(true, 1)), false).is_none(),
-            "ayar kapalı"
         );
         let plain = ViewState {
             accent: Some([1.0; 4]),
             live: true,
             ..ViewState::default()
         };
-        assert!(glow(look, Some(&plain), true).is_none(), "medya değil");
-        // Yüksek Kontrast'ta parıltı gücü 0.
-        let hc = Look {
-            theme: ng_theme::Theme::YuksekKontrast,
+        assert!(glow(look, Some(&plain)).is_none(), "medya değil");
+        // "Kenar ışığı" anahtarı: kapatınca söner, parıltısız temada açınca yanar.
+        let with = |theme, rim| Look {
+            theme,
+            custom: ng_theme::Custom {
+                rim: Some(rim),
+                ..look.custom
+            },
             ..look
         };
-        assert!(glow(hc, Some(&media(true, 1)), true).is_none());
+        assert!(glow(with(ng_theme::Theme::MaterialYou, false), Some(&playing)).is_none());
+        for theme in [
+            ng_theme::Theme::LiquidGlass,
+            ng_theme::Theme::YuksekKontrast,
+        ] {
+            assert!(glow(with(theme, true), Some(&playing)).is_some());
+        }
     }
 
     #[test]

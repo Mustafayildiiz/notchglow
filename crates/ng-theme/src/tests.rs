@@ -158,7 +158,8 @@ fn default_custom_returns_the_tokens() {
         assert_eq!(l.surface(), l.softened(tokens::color::SURFACE.at(l)));
         assert_eq!(l.blur(), tokens::effect::BLUR.at(l));
         assert_eq!(l.shadow(), tokens::fx::SHADOW.at(l));
-        assert_eq!(l.rim(), tokens::fx::RIM.at(l));
+        assert_eq!(l.rim(), tokens::fx::GLOW_STRENGTH.at(l) > 0.0);
+        assert_eq!(l.rim_strength(), tokens::fx::GLOW_STRENGTH.at(l) / 100.0);
         assert_eq!(l.tint(), tokens::fx::ALBUM_TINT_STRENGTH.at(l));
         let grain = if tokens::fx::GRAIN.at(l) {
             tokens::fx::GRAIN_OPACITY.at(l)

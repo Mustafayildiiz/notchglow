@@ -235,6 +235,7 @@ settings-blur = Cam efekti
 settings-blur-desc = Yalnızca cam temalarda
 settings-shadow = Gölge
 settings-rim = Kenar ışığı
+settings-rim-desc = Müzik çalarken notch'un arkasında ışık
 settings-grain = Gren
 settings-tint = Albüm tonu
 settings-custom-size = Boyut
