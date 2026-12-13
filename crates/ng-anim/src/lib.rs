@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow animasyon çekirdeği (N-02, N-03, NF-03, NF-13).
 //!
 //! - [`Spring`]: kütle-yay-sönümleyici sisteminin kapalı biçim (analitik) çözümü.

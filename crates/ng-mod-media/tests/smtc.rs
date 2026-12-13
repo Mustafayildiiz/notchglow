@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Gerçek SMTC ile duman testi (masaüstü oturumu ister, CI'da çalışmaz):
 //! `cargo test -p ng-mod-media -- --ignored --nocapture`.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güncelleme kayıtları (`%LOCALAPPDATA%\NotchGlow\update\`): son denetim anı, bildirilen
 //! sürüm ve doğrulanmış, uygulanmayı bekleyen sürüm. `state.toml`'dan ayrıdır; onu notch
 //! yazar.

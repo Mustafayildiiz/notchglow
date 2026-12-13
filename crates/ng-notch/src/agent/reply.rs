@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Biten oturuma yanıt sayfası (ADR 0037; Figma `356:42805`): agent'ın son sözü, "Yanıtla /
 //! Gerek yok" teklifi ve yazma kutusu. Yükseklikler metinden tahmin edilir: tıklama ile çizim
 //! aynı yerleşimi görür.

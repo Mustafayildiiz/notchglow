@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Pomodoro panelinin yerleşimi, isabet testi ve metinleri (P-01..P-04). Ölçüler
 //! `docs/tasarim/arayuz.md`'de (Figma `303:32033`). Çizim `paint` alt modülündedir; çizim
 //! ve isabet aynı [`buttons`] fonksiyonunu kullanır. Bu dosya saf koddur: test edilir.

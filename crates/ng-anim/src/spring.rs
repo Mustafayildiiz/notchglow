@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Analitik spring çözücü.
 //!
 //! Hareket denklemi, hedefe göre yer değiştirme `d = x - hedef` için:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 03 — tıklama geçirme ve hover histerezisi (N-08, SRS 8.3 "hover sınırında titreme").
 //!
 //! Soru: Notch penceresi açık panel boyutunda dururken yalnızca görünen şeklin içinde

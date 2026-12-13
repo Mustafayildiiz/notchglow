@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Saat dilimi adlarının çözülmesi.
 //!
 //! IANA adları (`Europe/Istanbul`) paketli veritabanından gelir (Windows'ta sistem

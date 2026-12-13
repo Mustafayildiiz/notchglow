@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Panodaki düz metni okur (ayarlarda takvim adresi yapıştırma). Pano başka uygulamada
 //! kilitliyse ya da metin yoksa `None`. İçerik kişisel olabilir: log'a yazılmaz.
 

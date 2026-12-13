@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Agent ışığı, kapalı hapı ve paneli (A-02, A-03, A-05; ADR 0032). Ölçüler Figma v2
 //! "Agent — çalışıyor / onay bekliyor / bitti" (`248:20103`, `248:20125`, `248:20147`),
 //! "Maskot — agent çalışırken" (`248:20331`) ve "Agent paneli" (`246:5170`); ışık davranışı

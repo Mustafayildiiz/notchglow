@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Medya içeriğinin yerleşimi ve isabet testi (M-02..M-05). Ölçüler Figma'dandır.
 //!
 //! Tasarım v2 (2026-11-30, docs/tasarim/arayuz.md): kapalı 220×36, hover 236×40, açık

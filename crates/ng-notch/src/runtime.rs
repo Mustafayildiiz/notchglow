@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch çalışma zamanı: durum makinesini, görünürlük kararını, öncelik seçicisini ve
 //! platform olaylarını birbirine bağlar (N-01..N-11).
 //!

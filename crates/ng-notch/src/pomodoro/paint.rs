@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Pomodoro içeriğinin çizimi: kapalı hap, kısa genişleme ve açık panel (Figma
 //! `303:32033`; ölçüler `docs/tasarim/arayuz.md`).
 

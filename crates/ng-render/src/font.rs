@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Gömülü yazı tipi: Inter (Regular, Medium, SemiBold, Bold; Latin + Türkçe alt kümesi,
 //! OFL 1.1; ADR 0014 eki: tasarım v2, 2026-11-30). DirectWrite'ın bellekteki yazı tipi yükleyicisiyle bir koleksiyon
 //! kurulur; sistem yazı tiplerine yüklenmez. Kurulamazsa çizim Segoe UI Variable'a düşer.

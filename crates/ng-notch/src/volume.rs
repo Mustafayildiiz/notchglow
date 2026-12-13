@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Medya ses çubuğunun yerleşimi ve çizimi (M-02; Figma `268:32503`, kullanıcı tasarımı
 //! 2026-12-04). Açık panelin ya da süzülen söz penceresinin altında ayrı bir parçadır:
 //! 360×36, 9 aralıkla, tutamacın (93 geniş) altında ortalı. Gövdesi panelle aynıdır.

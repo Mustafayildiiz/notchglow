@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güncellemenin uygulama tarafı (S-09, ADR 0018): gömülü açık anahtar, açılışta uygulama
 //! ve yeniden başlatma.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Kabuk olayları (N-05, N-07, N-10; ADR 0011): ön plan değişimi, pencere taşıma ve
 //! küçültme, ön plan penceresinin konumu, tam ekran uygulama. Hepsi olay güdümlüdür;
 //! polling yok.

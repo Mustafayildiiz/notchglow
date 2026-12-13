@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Odak modunun karartma yüzeyi (F-01, F-04). Ekran boyunda arabellek ayrılmaz: tek
 //! renkli küçük bir swapchain compositor'da pencere boyuna büyütülür. Geçişler efekt
 //! grubunun opaklık animasyonudur; uygulama kare üretmez (N-03).

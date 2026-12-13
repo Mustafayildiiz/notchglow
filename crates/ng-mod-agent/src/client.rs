@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Hook istemcisi (A-01; ADR 0033): Claude Code'un standart girdiye yazdığı hook olayını
 //! genel protokole çevirip kanala yollar. Agent'ı asla bekletmez ve bozmaz: NotchGlow
 //! kapalıysa ya da girdi tanınmıyorsa sessizce vazgeçer.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Odak modunun saf kuralları (F-03, F-04, F-05): beyaz listedeki pencerelerin delikleri,
 //! karartma geçişinin eğrisi ve Pomodoro'ya göre otomatik açma/kapama.
 

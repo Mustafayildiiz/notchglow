@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Arayüz metinleri (NF-10, S-03). Bütün metinler `i18n/tr.ftl` ve `i18n/en.ftl`
 //! dosyalarından gelir; kodda arayüz metni yazılmaz.
 //!

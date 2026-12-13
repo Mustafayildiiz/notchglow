@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow uygulama kabuğu.
 //!
 //! Modülleri ve notch'u bağlar, tek UI iş parçacığında olay güdümlü döngüyü çalıştırır.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! İlk açılış karşılaması (S-07; Figma "10 İlk açılış"): 720×520, 5 adım, her adım
 //! atlanabilir. Seçimler hemen ayar olarak yazılır; böylece notch ve pencerenin kendisi
 //! seçilen temada anında görünür (S-10, canlı önizleme). Henüz yazılmamış özellikler

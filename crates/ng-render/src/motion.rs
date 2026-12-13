@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Şekil geçişi (N-02, N-03, spike 01 mod C): her kenar ve köşe yarıçapı ayrı bir yaydır.
 //!
 //! Hareketi uygulama değil compositor yürütür: [`ShapeMotion::retarget`] yayları o ana

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Kendi çizdiğimiz pencerenin UI Automation sağlayıcısı (ayarlar; erişilebilirlik).
 //!
 //! Arayüz ağacı düz bir listedir: bütün öğeler pencerenin çocuğudur. Çizen taraf her

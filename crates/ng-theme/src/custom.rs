@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Kullanıcı özelleştirmesi (V-06, S-02): temanın token'larının üzerine binen değerler.
 //!
 //! Her alan `None` ise sonuç token'ın kendisidir; böylece özelleştirilmemiş bir kurulumun

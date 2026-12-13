@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Boşta CPU ve bellek ölçümü (NF-01, NF-02). Çıktı `docs/olcumler.md` için hazır
 //! bir markdown satırıdır.
 //!

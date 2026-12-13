@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! UTF-16, NUL ile biten dize yardımcısı.
 
 pub(crate) fn wide(s: &str) -> Vec<u16> {

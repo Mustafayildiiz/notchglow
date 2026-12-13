@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! SMTC iş parçacığı (M-01, M-02, M-05; spike 07).
 //!
 //! Tek bir arka plan iş parçacığı (MTA) yöneticiyi ve oturumları tutar. Uyandırma

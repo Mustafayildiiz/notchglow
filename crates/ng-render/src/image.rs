@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Görsel çözme (WIC) ve GPU'ya yükleme (M-01 kapak, spike 07: ~16 ms).
 //!
 //! [`decode`] arka plan iş parçacığında çalışır: iş parçacığını COM MTA olarak başlatır ve

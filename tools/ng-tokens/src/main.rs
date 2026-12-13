@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! `cargo run -p ng-tokens` → `crates/ng-theme/src/generated.rs` dosyasını yeniden üretir.
 //! `--check`: dosya güncel değilse 1 ile çıkar (yazmaz).
 #![forbid(unsafe_code)]

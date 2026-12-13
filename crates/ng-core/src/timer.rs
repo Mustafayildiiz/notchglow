@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Görünürlüğe bağlı zamanlayıcı kaydı (NF-04, B-02, Y-02).
 //!
 //! Modüller zamanlayıcı *isteğini* kaydeder; kayıt yalnızca sahibi görünürken

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Monitör modu (N-05) ve açılış ekranı (N-11).
 
 use ng_core::ModuleId;

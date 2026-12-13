@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Exe simgesi: `icon/notchglow.ico`, bağlayıcının doğrudan aldığı `.res` dosyasına
 //! çevrilir. Kaynak derleyicisi (`rc.exe`) ve ek crate gerekmez.
 

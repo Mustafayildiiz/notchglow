@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Takvim modülü: notch'a "sıradaki etkinlik" sunar (C-02, C-04, C-05; ADR 0029).
 //!
 //! `Feed` iş parçacığı takvimleri ortak bir yuvaya bırakır ve modüle `Event::Alarm` yollar;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güncelleme durumunun notch'taki karşılığı (S-09): menü satırı ve bildirim.
 
 use ng_core::{Command, Event, UpdateStatus, ViewState};

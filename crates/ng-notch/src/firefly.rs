@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Piksel ateş böceği (Figma "Logo / Tepsi / Piksel" `149:27230`, `149:27289` ve
 //! "Logo / Tema uyumlu" 28): tepsi simgesi ve menü başlığındaki logo aynı ızgaradan çizilir.
 

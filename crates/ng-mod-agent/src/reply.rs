@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Bitince yanıtlama (ADR 0037): Claude Code `Stop` hook girdisinden notch'ta gösterilecek
 //! son sözü çıkarır, notch'ta yazılan taslağı tutar ve yanıtı hook çıktısına çevirir.
 //! Son söz ve taslak veridir, log'a yazılmaz (NF-09).

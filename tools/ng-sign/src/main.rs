@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow sürüm imzalama aracı (S-09, ADR 0018). Depo kökünden çalıştırılır:
 //!
 //! ```text

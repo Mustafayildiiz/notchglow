@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Agent panelinin liste, ayrıntı ve "bağlı değil" sayfaları ile ortak sayfa başlığı
 //! (ADR 0036; Figma `354:42188`). Oturum kartı üstüne gelince büyüyüp tek satır bilgi verir.
 

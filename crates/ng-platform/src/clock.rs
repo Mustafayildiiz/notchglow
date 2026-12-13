@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Yerel saat (kapalı notch'taki saat; tasarım v2, docs/tasarim/arayuz.md).
 //!
 //! Saat dilimi ve yaz saati Windows'tan gelir (`GetLocalTime`); ek crate yok.

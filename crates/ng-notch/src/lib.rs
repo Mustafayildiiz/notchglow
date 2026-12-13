@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow notch'u (N-01..N-11).
 //!
 //! - `focus`: odak modunun delikleri, geçiş eğrisi ve Pomodoro bağlantısı (F-01..F-06)

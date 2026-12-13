@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! ICS (RFC 5545) satırları ve etkinlik alanları. Saf kod: ağ ve dosya yok.
 //!
 //! Yalnızca `VEVENT` okunur. Bilinmeyen alanlar yok sayılır; bozuk bir etkinlik bütün

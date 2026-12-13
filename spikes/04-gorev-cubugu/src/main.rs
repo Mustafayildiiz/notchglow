@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 04 — Windows görev çubuğunu gizleme (T-06, T-14) ve Explorer yeniden
 //! başlayınca (`TaskbarCreated`) gizlemeyi yeniden uygulama.
 //!

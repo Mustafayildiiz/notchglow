@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow tema token'ları (V-01..V-05, ADR 0009).
 //!
 //! [`tokens`] modülü Figma değişkenlerinden üretilir (`tools/ng-tokens`); adlar Figma ile

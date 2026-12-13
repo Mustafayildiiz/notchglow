@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
 
 use ng_core::config::{

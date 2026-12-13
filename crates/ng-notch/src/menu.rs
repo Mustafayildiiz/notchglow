@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Tepsi simgesi menüsünün yerleşimi ve çizimi (T-24; Figma v2 `250:132408`, ana bileşen
 //! `149:27348`). Saf kod: test edilir.
 //!

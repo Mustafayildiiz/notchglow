@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! `THIRD-PARTY-LICENSES.txt` üretici (ADR 0016). `notchglow` exe'sine bağlanan dış
 //! crate'lerin paketlerindeki lisans dosyaları toplanır; aynı metin bir kez yazılır.
 //!
@@ -222,7 +222,7 @@ fn notices(m: &Metadata) -> Result<String, String> {
 
     let mut out = String::from(
         "NotchGlow: third-party licenses / üçüncü taraf lisansları\n\n\
-         NotchGlow is MIT licensed (LICENSE). The executable also contains the Rust crates\n\
+         NotchGlow's own code is all rights reserved (LICENSE). The executable also contains the Rust crates\n\
          below, the Rust standard library (MIT OR Apache-2.0, https://www.rust-lang.org) and\n\
          the Inter font (SIL Open Font License, Inter-OFL.txt). Where a crate offers several\n\
          licenses, NotchGlow uses it under the MIT, Apache-2.0 or Unicode-3.0 option.\n\n\

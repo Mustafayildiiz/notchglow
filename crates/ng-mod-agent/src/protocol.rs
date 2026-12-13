@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Satır başına bir JSON mesajı (SRS 8.1 #14):
 //! `{"v":1,"source":"…","session":"…","state":"running|waiting|done|error","title":"…",`
 //! `"detail":"…","ts":<unix ms>}`. Bilinmeyen alanlar yok sayılır; hatalı satır atılır (A-04).

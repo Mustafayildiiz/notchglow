@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Pencerenin içeriği: tek bir öğe listesi. Çizim, fare isabeti, klavye sırası ve UI
 //! Automation ağacı aynı listeden üretilir. Saf kod: test edilir.
 //!

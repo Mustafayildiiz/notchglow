@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Figma değişken dökümü → `ng-theme` Rust sabitleri (V-01..V-05, ADR 0009).
 //!
 //! Girdi `crates/ng-theme/tokens/figma-variables.json` (Figma'dan `figma/export.js` ile
@@ -572,7 +572,7 @@ fn emit(items: &[Item]) -> String {
         node.items.push(i);
     }
     let mut out = String::new();
-    out.push_str("// SPDX-License-Identifier: MIT\n");
+    out.push_str("// SPDX-License-Identifier: LicenseRef-NotchGlow\n");
     out.push_str(
         "// @generated: ng-tokens, crates/ng-theme/tokens/figma-variables.json kaynağından.\n",
     );

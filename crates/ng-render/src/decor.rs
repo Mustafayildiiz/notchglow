@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Gövdenin üstündeki compositor süsleri: ses dalgası (M-03) ve ilerleme dolgusu + düğmesi
 //! (M-04). İkisi de uygulama kare üretmeden compositor'da oynar (ADR 0008):
 //! - dalga çubukları tekrarlayan yükseklik animasyonudur (`AddRepeat`);

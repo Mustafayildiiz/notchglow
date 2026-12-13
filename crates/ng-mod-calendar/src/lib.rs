@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow takvim modülü (C-01..C-05, ADR 0029).
 //!
 //! - [`Calendar::parse`]: ICS metninden etkinlikler

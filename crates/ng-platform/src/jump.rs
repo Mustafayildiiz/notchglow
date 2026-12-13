@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! "Agent'a git" (ADR 0036): hook sürecinin üst süreçlerini toplar ve sonradan onlardan
 //! birinin penceresini öne getirir.
 

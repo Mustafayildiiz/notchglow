@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Notch şekilleri ve pencere sınırları (N-01, N-02, N-06, N-08).
 //!
 //! Dört durumun şekli Figma Şekil koleksiyonundan gelir. Açık panelin yüksekliği içeriğe

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Global kısayol yardımcıları (S-08): iki kısayol yuvası, metin karşılaştırma ve
 //! "başka uygulama kullanıyor" durumu.
 

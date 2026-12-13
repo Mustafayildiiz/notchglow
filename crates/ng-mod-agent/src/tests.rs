@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 use std::time::{Duration, Instant};
 
 use crate::claude::from_hook;

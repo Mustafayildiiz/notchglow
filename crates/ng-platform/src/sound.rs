@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Windows bildirim sesi (P-03). Ses dosyası dağıtılmaz: kullanıcının ses şemasındaki
 //! sistem bildirimi çalınır ve Windows'un sistem sesleri düzeyine uyar.
 

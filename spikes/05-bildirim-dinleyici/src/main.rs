@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 05 — `UserNotificationListener` paketsiz (package identity olmayan) bir exe'de
 //! çalışıyor mu? (U-01..U-04, NF-12 portable exe kararı)
 //!

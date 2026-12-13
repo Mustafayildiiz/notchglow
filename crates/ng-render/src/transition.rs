@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Ortak öğe geçişi (kullanıcı denemesi 2026-11-29: "düğmeler ışınlanıyor"; ADR 0010 eki 3).
 //!
 //! Geçişin başında eski ve yeni içerik birer kez, pencere boyunda iki DComp yüzeyine

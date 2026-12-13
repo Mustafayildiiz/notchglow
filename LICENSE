@@ -1,21 +1,47 @@
-MIT License
+NotchGlow: Tüm hakları saklıdır (All rights reserved)
 
-Copyright (c) 2026 Mustafa YILDIZ
+Telif hakkı (c) 2026 Mustafa YILDIZ. Tüm hakları saklıdır.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+TÜRKÇE
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Kaynak kodunu, tasarımları ve bu depodaki diğer içeriği telif sahibinin önceden yazılı izni olmadan
+   kopyalamak, değiştirmek, birleştirmek, yeniden yayımlamak, dağıtmak, alt lisanslamak, satmak, bunlardan
+   türev eser üretmek ya da başka bir projede kullanmak yasaktır.
+2. Depoyu görüntülemek ve hata bildirimi ya da öneri için Issues açmak serbesttir.
+3. Resmi Releases sayfasındaki derlenmiş NotchGlow yürütülebilir dosyasını kendi bilgisayarında kişisel
+   amaçla indirip çalıştırabilirsin. Yürütülebilir dosyayı değiştirmek, tersine mühendislik yapmak, yeniden
+   dağıtmak ya da satmak için izin gerekir.
+4. İzin için: https://github.com/Mustafayildiiz/notchglow üzerinden Issues ile iletişime geç.
+5. Yazılım "olduğu gibi" sunulur; açık ya da zımni hiçbir garanti verilmez. Telif sahibi, yazılımın
+   kullanımından doğan hiçbir zarardan sorumlu değildir.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Üçüncü taraf bileşenler kendi lisanslarına tabidir: Rust kütüphaneleri ve Rust standart kütüphanesi
+(THIRD-PARTY-LICENSES.txt), Inter yazı tipi (SIL Open Font License 1.1, crates/ng-render/fonts/OFL.txt).
+Bu lisanslar bu dosyadan etkilenmez.
+
+Lisans geçmişi: 2026-12-13'ten önce yayımlanan sürümler (v0.3.0-alpha.1 ve öncesi) MIT lisansıyla
+yayımlanmıştır; o sürümlerin kopyalarını alanların MIT kapsamındaki hakları değişmez. Bu lisans, o tarihten
+sonraki değişiklikler ve sürümler için geçerlidir.
+
+ENGLISH
+
+Copyright (c) 2026 Mustafa YILDIZ. All rights reserved.
+
+1. You may not copy, modify, merge, publish, distribute, sublicense, sell, create derivative works from, or
+   use in another project the source code, designs or any other content of this repository without the
+   copyright holder's prior written permission.
+2. You may view the repository and open Issues to report bugs or make suggestions.
+3. You may download the compiled NotchGlow executable from the official Releases page and run it on your own
+   computer for personal use. Modifying, reverse engineering, redistributing or selling the executable
+   requires permission.
+4. To ask for permission, contact the author through Issues at https://github.com/Mustafayildiiz/notchglow.
+5. The software is provided "as is", without warranty of any kind, express or implied. The copyright holder
+   is not liable for any damages arising from its use.
+
+Third-party components are governed by their own licenses: the Rust crates and the Rust standard library
+(THIRD-PARTY-LICENSES.txt) and the Inter font (SIL Open Font License 1.1,
+crates/ng-render/fonts/OFL.txt). Those licenses are not affected by this file.
+
+License history: releases published before 2026-12-13 (v0.3.0-alpha.1 and earlier) were released under the
+MIT License; the MIT rights of those who obtained those copies are unchanged. This license applies to changes
+and releases after that date.

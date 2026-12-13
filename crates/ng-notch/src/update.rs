@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güncellemenin arayüzü (S-09, ADR 0018): tepsi menüsü satırının içeriği ve "hazır" notch
 //! bildiriminin ölçüleri. Saf kod: test edilir. Ölçüler `docs/tasarim/arayuz.md`'de.
 

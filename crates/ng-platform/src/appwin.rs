@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Olağan uygulama penceresi: ayarlar (S-01, S-04).
 //!
 //! [`crate::window::PopupWindow`]'dan farkı: etkinleşir, topmost değildir, görev çubuğunda ve

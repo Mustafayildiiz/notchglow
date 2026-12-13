@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Modüllerin notch'a verdiği içerik (NF-11, N-09; ADR 0008).
 //!
 //! Modüller notch'u doğrudan çağırmaz. İçeriklerini [`crate::Event::Present`] ile

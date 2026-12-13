@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 02 — arka plan bulanıklığı (V-05; Liquid Glass ve Buzlu Cam temaları).
 //!
 //! Soru: Notch'un arkasındaki masaüstü, belgelenmiş ve izinli çizim yığınıyla

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! NotchGlow Pomodoro modülü (P-01..P-04, ADR 0020).
 //!
 //! - [`engine`]: durum makinesi (saf)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Ayarlar penceresi: pencere, yüzey ve UI Automation ağacı. Yalnızca açıkken vardır; bırakılınca
 //! pencere, D2D yüzeyi ve erişilebilirlik ağacı gider (S-04). Zamanlayıcısı yoktur: yalnızca
 //! kullanıcı girdisi ve ayar değişikliği çizdirir (NF-01).

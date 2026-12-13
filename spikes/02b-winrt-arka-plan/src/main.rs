@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 02b — Windows.UI.Composition (WinRT Visual Layer) ile şekilli arka plan
 //! bulanıklığı (V-05). Kullanıcı onayıyla, yalnızca arka plan fırçası için denenir.
 //!

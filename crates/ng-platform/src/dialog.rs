@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Windows'un ortak iletişim kutuları (belgelenmiş `comdlg32`): renk seçici ve dosya aç /
 //! kaydet. Üçü de kipli kutudur; çağıran UI iş parçacığını döngüye girene kadar tutar,
 //! bu yüzden arayüz iş parçacığından çağrılmaz (olay döngüsü bekleyen iletiyi sürekli yeniden

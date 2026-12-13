@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Windows CNG (`bcrypt.dll`) sarmalayıcıları (S-09, ADR 0018): SHA-256, ECDSA P-256 imza
 //! doğrulama ve üretme, parola ile anahtar saklama (PBKDF2 + AES-256-GCM).
 //!

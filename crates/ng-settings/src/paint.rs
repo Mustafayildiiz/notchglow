@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! [`Scene`]'in çizimi. Renkler seçili temanın token'larıdır (V-03; Figma 12A): zemin
 //! `color/surface`'in opak hali, kart ve denetimler `color/surface-raised`.
 

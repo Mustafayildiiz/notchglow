@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Duvar saatine göre tek atımlık uyandırma: mutlak süreli beklenebilir zamanlayıcı
 //! (`CreateWaitableTimerW` + `SetWaitableTimer`). Windows 8 ve sonrasında mutlak süre
 //! uykuda geçen zamanı da sayar: bilgisayar uyurken dolan süre uyanınca bildirilir.

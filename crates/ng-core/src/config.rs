@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Yapılandırma dosyası: `%APPDATA%\NotchGlow\config.toml` (S-01, NF-09).
 //!
 //! - Sürümlüdür (`schema_version`); eksik alanlar varsayılanla doldurulur.

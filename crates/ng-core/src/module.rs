@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Modül arayüzü ve hata yalıtımı (NF-06, NF-11).
 //!
 //! Her özellik bir [`Module`] olarak yazılır. [`ModuleHost`] her çağrıyı

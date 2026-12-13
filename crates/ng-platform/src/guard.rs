@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! WndProc panik yalıtımı (NF-06).
 //!
 //! `extern "system"` fonksiyondan dışarı taşmaya çalışan bir panik, Rust 1.81'den beri

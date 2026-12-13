@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! İzin isteği (ADR 0034): Claude Code `PermissionRequest` hook girdisinden notch'ta
 //! gösterilecek soruyu çıkarır ve verilen kararı hook çıktısına çevirir.
 //!

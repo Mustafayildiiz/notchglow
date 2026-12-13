@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 // Figma değişken dökümü (V-01..V-05). Salt okuma; Figma'da hiçbir şeyi değiştirmez.
 //
 // Kullanım: Figma MCP `use_figma` aracıyla (veya bir geliştirme eklentisinde) çalıştırılır.

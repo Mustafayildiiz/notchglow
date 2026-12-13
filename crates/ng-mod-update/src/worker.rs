@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güncelleme iş parçacığı: denetim, indirme, doğrulama.
 //!
 //! Kendiliğinden denetim günde birdir. İş parçacığı sıradaki denetime kadar tek bir

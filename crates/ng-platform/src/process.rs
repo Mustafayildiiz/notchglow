@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Süreç CPU ve bellek ölçümü (NF-01, NF-02). `tools/ng-measure` bunu kullanır.
 //!
 //! - CPU zamanı: `GetProcessTimes` (çekirdek + kullanıcı, 100 ns birim; pratikte

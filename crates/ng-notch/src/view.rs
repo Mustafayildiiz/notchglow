@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Bir monitördeki notch: pencereler, yüzeyler, cam katmanı ve çizim.
 //!
 //! Her görünümün üç penceresi vardır:

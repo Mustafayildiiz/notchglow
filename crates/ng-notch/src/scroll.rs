@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Söz satırlarının konumu ve kayması (M-06, M-07): notch ve süzülen pencere ortak kullanır.
 //!
 //! - Senkron sözlerde görünüm etkin satırı izler. Tekerlek çevrilince serbest gezilir ve

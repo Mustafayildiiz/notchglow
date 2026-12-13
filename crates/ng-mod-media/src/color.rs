@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Albüm kapağının baskın rengi (X-01). Kapak arka plan iş parçacığında çözüldükten hemen
 //! sonra, aynı iş parçacığında hesaplanır; UI iş parçacığı yalnızca sonucu kullanır.
 //!

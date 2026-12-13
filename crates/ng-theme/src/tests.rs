@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! ng-theme testleri: kayma, mod sırası, bilinen değerler (V-01..V-05).
 
 use super::*;

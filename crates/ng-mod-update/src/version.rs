@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Sürüm numarası (SemVer 2.0.0; ADR 0016). Derleme eki (`+…`) kabul edilmez.
 
 use std::cmp::Ordering;

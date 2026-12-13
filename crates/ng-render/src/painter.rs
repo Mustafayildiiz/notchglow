@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Güvenli çizim arayüzü. `Surface::draw` içinde verilir; koordinatlar DIP'tir.
 //!
 //! Hatalar çağıranı bölmez: ilk hata saklanır, sonraki çizimler atlanır ve

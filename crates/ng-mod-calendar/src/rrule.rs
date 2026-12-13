@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! RRULE (RFC 5545 §3.3.10) alt kümesi: `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`, `INTERVAL`,
 //! `COUNT`, `UNTIL`, `BYDAY` (aylıkta sıra numarasıyla), `BYMONTHDAY`, `BYMONTH`, `WKST`.
 //!

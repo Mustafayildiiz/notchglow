@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Spike 01 — şeffaf topmost DirectComposition + Direct2D penceresi.
 //!
 //! Soru: Kapalı hap ↔ açık panel geçişini yaylı animasyonla çizen bir pencere, boşta

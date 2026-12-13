@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! İmzalı sürüm bildirimi (`NotchGlow-<sürüm>-x64.exe.sig`; ADR 0018).
 //!
 //! Dosya düz metindir. İmza, `signature=` satırından önceki bütün baytların SHA-256 özetine

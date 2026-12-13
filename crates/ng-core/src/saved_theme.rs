@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-NotchGlow
 //! Temalarım (V-07): kullanıcının kaydettiği tema bileşimleri ve `.notchtheme` dosyası.
 //! Dosya, yapılandırmayla aynı TOML biçimindedir; içe aktarırken her alan doğrulanır
 //! (NF-09): geçersiz değer yok sayılır, ad zorunludur.
