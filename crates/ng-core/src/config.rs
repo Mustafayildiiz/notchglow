@@ -152,6 +152,10 @@ pub struct SystemEvents {
     pub wifi: bool,
     /// E-08: kablosuz radyolar topluca kapandı/açıldı.
     pub radios: bool,
+    /// E-13: kamera kullanılmaya başlandı kısa bildirimi.
+    pub camera: bool,
+    /// E-13: uyku / kilit dönüşü karşılama bildirimi.
+    pub welcome: bool,
 }
 
 impl SystemEvents {
@@ -174,6 +178,8 @@ impl Default for SystemEvents {
             bluetooth: true,
             wifi: true,
             radios: true,
+            camera: true,
+            welcome: true,
         }
     }
 }
@@ -198,6 +204,8 @@ impl<'de> Deserialize<'de> for SystemEvents {
             bluetooth: flag("bluetooth", def.bluetooth),
             wifi: flag("wifi", def.wifi),
             radios: flag("radios", def.radios),
+            camera: flag("camera", def.camera),
+            welcome: flag("welcome", def.welcome),
         })
     }
 }
@@ -1091,11 +1099,14 @@ mod tests {
         assert!(!s.power);
         let s = read("[system_events]\nduration_ms = 10\n");
         assert_eq!(s.duration_ms, 1000, "alt sınıra kısılır");
-        let s = read("[system_events]\nduration_ms = \"hızlı\"\naudio = false\nbluetooth = 1\n");
+        let s = read(
+            "[system_events]\nduration_ms = \"hızlı\"\naudio = false\nbluetooth = 1\ncamera = \"acik\"\nwelcome = false\n",
+        );
         assert_eq!(s.duration_ms, 2000);
         assert!(!s.audio);
         assert!(s.bluetooth, "bozuk bool varsayılana döner");
-        assert!(s.wifi && s.radios);
+        assert!(s.wifi && s.radios && s.camera);
+        assert!(!s.welcome);
     }
 
     #[test]

@@ -8,26 +8,29 @@
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator,
     IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture, eConsole,
     eRender,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects};
 use windows::core::{PCWSTR, implement};
 
 use crate::com::MtaGuard;
 
 /// Sistem ses çıkışı veya mikrofonunda gözlenen değişim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioChange {
     Volume { percent: u8, muted: bool },
     Mic { muted: bool },
+    OutputDevice { name: String },
 }
 
 /// Sistem ses çıkışında uygulanacak denetim komutu (E-03, X-04 HUD etkileşimi).
@@ -217,29 +220,84 @@ impl Drop for Binding {
     }
 }
 
-fn bind(
+fn read_device_info(dev: &IMMDevice) -> Option<(String, String)> {
+    // SAFETY: `dev` bu MTA dairesinde alındı; GetId ve PropVariantToStringAlloc
+    // çıktıları `CoTaskMemFree` ile serbest bırakılır.
+    unsafe {
+        let id_pw = dev.GetId().ok()?;
+        let id = id_pw.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(id_pw.0 as *const _));
+        let mut name = String::new();
+        if let Ok(store) = dev.OpenPropertyStore(STGM_READ)
+            && let Ok(mut pv) = store.GetValue(&PKEY_Device_FriendlyName)
+        {
+            if let Ok(pw) = PropVariantToStringAlloc(&raw const pv) {
+                name = pw.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(pw.0 as *const _));
+            }
+            let _ = PropVariantClear(&raw mut pv);
+        }
+        Some((id, name))
+    }
+}
+
+fn bind_render(
     enumerator: &IMMDeviceEnumerator,
-    flow: EDataFlow,
-    mic: bool,
+    emit: &Arc<dyn Fn(AudioChange) + Send + Sync>,
+    last_id: &mut Option<String>,
+    announce_switch: bool,
+) -> Option<Binding> {
+    // SAFETY: MTA iş parçacığındayız; çıkış nesneleri COM başvuru sayımıyla yönetilir.
+    unsafe {
+        let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
+            *last_id = None;
+            return None;
+        };
+        let info = read_device_info(&dev);
+        let new_id = info.as_ref().map(|(id, _)| id.clone());
+        let switched = announce_switch && new_id.is_some() && new_id != *last_id;
+        *last_id = new_id;
+        let endpoint: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None).ok()?;
+        let muted = endpoint.GetMute().ok()?.as_bool();
+        if switched {
+            if let Some((_, name)) = info
+                && !name.trim().is_empty()
+            {
+                emit(AudioChange::OutputDevice {
+                    name: name.trim().to_owned(),
+                });
+            }
+        } else {
+            let level = endpoint.GetMasterVolumeLevelScalar().ok()?;
+            emit(AudioChange::Volume {
+                percent: scalar_to_percent(level),
+                muted,
+            });
+        }
+        let cb: IAudioEndpointVolumeCallback = VolumeCb {
+            mic: false,
+            emit: Arc::clone(emit),
+        }
+        .into();
+        endpoint.RegisterControlChangeNotify(&cb).ok()?;
+        Some(Binding { endpoint, cb })
+    }
+}
+
+fn bind_capture(
+    enumerator: &IMMDeviceEnumerator,
     emit: &Arc<dyn Fn(AudioChange) + Send + Sync>,
 ) -> Option<Binding> {
     // SAFETY: MTA iş parçacığındayız; çıkış nesneleri COM başvuru sayımıyla yönetilir.
     unsafe {
-        let dev = enumerator.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
+        let dev = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .ok()?;
         let endpoint: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None).ok()?;
         let muted = endpoint.GetMute().ok()?.as_bool();
-        let change = if mic {
-            AudioChange::Mic { muted }
-        } else {
-            let level = endpoint.GetMasterVolumeLevelScalar().ok()?;
-            AudioChange::Volume {
-                percent: scalar_to_percent(level),
-                muted,
-            }
-        };
-        emit(change);
+        emit(AudioChange::Mic { muted });
         let cb: IAudioEndpointVolumeCallback = VolumeCb {
-            mic,
+            mic: true,
             emit: Arc::clone(emit),
         }
         .into();
@@ -292,8 +350,9 @@ fn run(
     // SAFETY: `notify` döngü sonunda kaldırılır.
     let registered = unsafe { enumerator.RegisterEndpointNotificationCallback(&notify) }.is_ok();
 
-    let mut render = bind(&enumerator, eRender, false, &emit);
-    let mut capture = bind(&enumerator, eCapture, true, &emit);
+    let mut last_render_id = None;
+    let mut render = bind_render(&enumerator, &emit, &mut last_render_id, false);
+    let mut capture = bind_capture(&enumerator, &emit);
     let handles = [
         HANDLE(stop_raw as *mut _),
         HANDLE(rebind_raw as *mut _),
@@ -306,8 +365,8 @@ fn run(
             1 => {
                 drop(render.take());
                 drop(capture.take());
-                render = bind(&enumerator, eRender, false, &emit);
-                capture = bind(&enumerator, eCapture, true, &emit);
+                render = bind_render(&enumerator, &emit, &mut last_render_id, true);
+                capture = bind_capture(&enumerator, &emit);
             }
             2 => {
                 let cmd = pending_cmd.lock().ok().and_then(|mut g| g.take());

@@ -1,4 +1,4 @@
-# 0041 — Sistem olayları ve HUD birleştirme (E-01..E-12, X-04)
+# 0041 — Sistem olayları ve HUD birleştirme (E-01..E-13, X-04)
 
 - Tarih: 2026-12-14
 - Durum: Kabul
@@ -18,4 +18,9 @@ Faz 3 Dilim 4a kapsamında şarj/pil, Caps/Num Lock, pil güç modu ve ekran tak
 - **Caps Lock / Num Lock (`E-04`, `E-11`, spike 06):** Alçak düzey kanca yerine Raw Input (`RIDEV_INPUTSINK`) kullanılır. Tek giriş noktası `ng_platform::locks::filter_vk` fonksiyonudur; `VK_CAPITAL` / `VK_NUMLOCK` tuşa basılışı dışındaki bütün tuşlar orada anında atılır, saklanmaz, loglanmaz ve dışarı çıkmaz. Ayar kapalıyken Raw Input kaydı tamamen kaldırılır (`RIDEV_REMOVE`).
 - **Güç modu (`E-06`):** `RegisterPowerSettingNotification` ile `GUID_POWER_SAVING_STATUS` ve `GUID_POWERSCHEME_PERSONALITY` dinlenir; pil tasarrufu açıksa her zaman `Saver`, değilse şema kişiliği (`Balanced` / `Performance`) seçilir. Kaydın düşmesi (`Drop`) bildirimleri kapatır.
 - **Ekran takma/çıkarma (`E-09`):** `WM_DISPLAYCHANGE` sonrası `monitor::all().len()` önceki monitör sayısıyla karşılaştırılır; yalnızca sayı artınca (yalnız ikon) ya da azalınca (ekran ayrıldı) bildirim çıkar, çözünürlük değişimi sessiz geçilir.
+- **Ek sistem olayları (`E-13`, Figma `248:20573`):** Belgelenmiş, polling gerektirmeyen üç olay eklendi:
+  1. **Varsayılan ses çıkış aygıtı değişimi (`248:21358`):** `AudioWatch::bind_render`, `IMMNotificationClient::OnDefaultDeviceChanged(eRender, eConsole, ...)` üstünden yeni uç noktanın `GetId()` ve `PKEY_Device_FriendlyName` bilgisini okur; başlangıçta ve aynı uç noktada susar. Aygıt adı bilinen bağlı bir Bluetooth kulaklıkla eşleşiyorsa bellek içi geçici pil önbelleğinden pil yüzdesi eklenir (`cfg.audio` anahtarına bağlı).
+  2. **Kamera etkinleşmesi (`248:21388`):** `SystemTracker::on_privacy`, `PrivacyWatch` (`ConsentStore\webcam`) akışında boş → etkin geçişini yakalar (açılışta açık kamera gürültü çıkarmaz), yeşil 8 px durum noktası (`SystemNotice::dot`) ile bildirir (`cfg.camera` anahtarına bağlı).
+  3. **Uyku / kilit dönüşü karşılaması (`248:21449`):** `PBT_APMSUSPEND` ve `WTSRegisterSessionNotification` (`WTS_SESSION_LOCK` / `WTS_SESSION_UNLOCK` + `PBT_APMRESUMEAUTOMATIC`) sinyalleri ayrıntısız süre hesaplar ve 10 sn soğuma penceresiyle tek karşılama çıkarır (`cfg.welcome` anahtarına bağlı).
+  - **Kapsam dışı bırakılanlar:** Gece ışığı (belgelenmemiş `CloudStore` ikili kayıt defteri verisi gerektirdiğinden eklenmedi) ve mobil etkin nokta cihaz bağlandı (`NetworkOperatorTetheringManager` olay geri çağrısı sunmadığından polling yapmamak için `NF-04` gereği eklenmedi).
 - **Süre, kuyruk ve aynı grup birleştirme (`E-01`, `E-12`):** Gösterim süresi `[system_events] duration_ms` (1000..=5000 ms, varsayılan 2000 ms; Ayarlar'da `1,0`–`5,0` sn). Her `SystemNotice` bir `SystemGroup` taşır: aynı gruptan art arda gelen olaylar (ör. Caps Lock aç/kapa veya ses/parlaklık adımları) kuyruğa yeni öğe eklemez; etkin veya kuyruktaki aynı grubu yerinde günceller ve gösterim zamanlayıcısını yeniler. Farklı gruplar kuyruğa girer, alt satırda `"Sırada: …"` ve sağda en çok 3 nokta gösterilir; sıradaki olaylar en az 1500 ms görünür.

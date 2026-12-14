@@ -14,12 +14,16 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
     WM_APP, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST,
-    WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::PCWSTR;
 
@@ -69,8 +73,14 @@ pub enum Signal {
     Tray(TrayEvent),
     /// Yüksek Kontrast ya da animasyon ayarı değişti (`a11y`).
     Accessibility,
-    /// Bilgisayar uykudan ya da beklemeden döndü (NF-05): pencereler ve GPU yeniden kurulur.
+    /// Bilgisayar uykuya geçiyor (`PBT_APMSUSPEND`; E-13).
+    Suspend,
+    /// Bilgisayar uykudan ya da beklemeden döndü (NF-05, E-13): pencereler ve GPU yeniden kurulur.
     Resume,
+    /// Windows oturumu kilitlendi (`WTS_SESSION_LOCK`; E-13).
+    SessionLock,
+    /// Windows oturum kilidi açıldı (`WTS_SESSION_UNLOCK`; E-13).
+    SessionUnlock,
     /// Pil yüzdesi veya güç kaynağı değişti (`PBT_APMPOWERSTATUSCHANGE`, B-01).
     PowerStatus,
     /// Güç modu değişti (pil tasarrufu / dengeli / en iyi performans; E-06).
@@ -152,6 +162,7 @@ impl TimerHandle {
 
 pub struct EventLoop {
     hwnd: HWND,
+    session_notified: bool,
 }
 
 /// Caps/Num Lock izlemesini döngü başladıktan sonra da açıp kapatmak için tutamak (E-10).
@@ -197,7 +208,12 @@ impl EventLoop {
                 None,
             )?;
             shell::LOOP_HWND.with(|h| h.set(hwnd.0 as isize));
-            Ok(Self { hwnd })
+            let session_notified =
+                WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
+            Ok(Self {
+                hwnd,
+                session_notified,
+            })
         }
     }
 
@@ -252,6 +268,10 @@ impl EventLoop {
         };
         HANDLER.with(|h| *h.borrow_mut() = None);
         shell::LOOP_HWND.with(|h| h.set(0));
+        if self.session_notified {
+            // SAFETY: Pencere bu iş parçacığında `WTSRegisterSessionNotification` ile kaydedildi.
+            let _ = unsafe { WTSUnRegisterSessionNotification(self.hwnd) };
+        }
         // SAFETY: Pencere bu iş parçacığında oluşturuldu ve hâlâ geçerli.
         let _ = unsafe { DestroyWindow(self.hwnd) };
         code
@@ -296,10 +316,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             LRESULT(0)
         }
+        // PBT_APMSUSPEND (0x04): uyku başlamadan önce süre başlangıcı tutulur (E-13).
+        WM_POWERBROADCAST if wparam.0 == 0x04 => {
+            call_handler(Signal::Suspend);
+            LRESULT(1)
+        }
         // PBT_APMRESUMEAUTOMATIC (0x12): uykudan her dönüşte gelir.
         WM_POWERBROADCAST if wparam.0 == 0x12 => {
             call_handler(Signal::Resume);
             LRESULT(1)
+        }
+        WM_WTSSESSION_CHANGE => {
+            match wparam.0 as u32 {
+                WTS_SESSION_LOCK => {
+                    call_handler(Signal::SessionLock);
+                }
+                WTS_SESSION_UNLOCK => {
+                    call_handler(Signal::SessionUnlock);
+                }
+                _ => {}
+            }
+            LRESULT(0)
         }
         // PBT_APMPOWERSTATUSCHANGE (0x0A): pil yüzdesi veya şarj durumu değişti.
         WM_POWERBROADCAST if wparam.0 == 0x0A => {
