@@ -2,9 +2,9 @@
 //! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
 
 use ng_core::config::{
-    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, LyricsAlign,
-    LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice, ToneChoice,
-    Visibility,
+    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, IdleContent,
+    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice,
+    ToneChoice, Visibility,
 };
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
@@ -33,6 +33,7 @@ pub const OPEN_MODULE: u32 = 312;
 pub const MONITOR: u32 = 313;
 pub const DEVICE: u32 = 314;
 pub const MASCOT: u32 = 315;
+pub const IDLE_CONTENT: u32 = 316;
 pub const MOVE_UP: u32 = 320;
 pub const MOVE_DOWN: u32 = 340;
 pub const LYRICS: u32 = 400;
@@ -955,6 +956,25 @@ impl Builder<'_> {
             "settings-mascot",
             n.mascot,
             SettingChange::Mascot,
+        );
+        let idle = [
+            (IdleContent::Clock, "settings-idle-clock"),
+            (IdleContent::Date, "settings-idle-date"),
+            (IdleContent::Battery, "settings-idle-battery"),
+            (IdleContent::Empty, "settings-idle-empty"),
+        ]
+        .map(|(v, k)| {
+            (
+                self.t(k),
+                SettingChange::IdleContent(v),
+                n.idle_content == v,
+            )
+        });
+        self.combo(
+            IDLE_CONTENT,
+            Icon::Zamanlayici,
+            "settings-idle-content",
+            idle.into(),
         );
         let screen = [
             (OpenScreen::Smart, "settings-open-screen-smart"),

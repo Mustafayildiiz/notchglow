@@ -111,6 +111,10 @@ pub(crate) struct Style {
     pub mascot: Option<crate::firefly::Pose>,
     /// Müzik çalarken kapalı notch'ta dalganın yerindeki Işıl; `None` ise dalga çizilir.
     pub dancer: Option<crate::firefly::Pose>,
+    /// Boşta kapalı notch içeriği (B-01).
+    pub idle_content: ng_core::config::IdleContent,
+    /// Sistem pil durumu (B-01).
+    pub battery: ng_platform::power::Battery,
 }
 
 impl Style {
@@ -486,6 +490,8 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            idle_content: style.idle_content,
+            battery: style.battery,
             in_flight: true,
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
@@ -520,6 +526,8 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            idle_content: style.idle_content,
+            battery: style.battery,
             in_flight: true,
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
@@ -725,6 +733,8 @@ impl View {
             focus_on: style.focus_on,
             mascot: style.mascot,
             dancer: style.dancer,
+            idle_content: style.idle_content,
+            battery: style.battery,
             in_flight: false,
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };

@@ -59,7 +59,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | R-04 | O | 4 | planlandı |  |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
-| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033, 0039; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code ve Antigravity); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
+| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033, 0039; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code ve Antigravity `PostToolUse`); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
 | A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
 | A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031, 0039; crates/ng-mod-agent protokol, oturum takibi, Claude Code ve Antigravity (`antigravity.rs`) eşlemesi, yerel kanal |
@@ -75,8 +75,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-10 | Z | 3 | planlandı |  |
 | E-11 | Z | 3 | yapılıyor | spike 06: on_key süzgeci |
 | E-12 | O | 3 | planlandı |  |
-| B-01 | Z | 3 | yapılıyor | v2'de kapalı hapta saat (dakika başında, yalnızca görünürken); tarih/pil/boş hap seçimi kaldı |
-| B-02 | O | 3 | planlandı |  |
+| B-01 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0040; `ng-core::config::IdleContent` (`clock \| date \| battery \| empty`, varsayılan `clock`), `SettingChange::IdleContent`, Ayarlar › Notch › "Boşta görünüm", `ng-platform::power` (`PBT_APMPOWERSTATUSCHANGE`), `ng-notch::paint::paint_idle_pill` (Figma `248:19868`–`248:19924`) |
+| B-02 | O | 3 | yapıldı | ADR 0040; `ng-notch::runtime::idle_timer_wait`: zamanlayıcı yalnızca görünürken ve `Saat` (dakika sınırı) ya da `Tarih` (gece yarısı) seçiliyken çalışır; `Pil yüzdesi` ve `Boş` modlarında sıfır zamanlayıcı (NF-04) |
 | A-05 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |
 | U-01 | O | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |

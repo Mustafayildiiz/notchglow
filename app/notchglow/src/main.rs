@@ -458,6 +458,7 @@ fn main() {
                 let _ = tx.send(Event::AccessibilityChanged);
             }
             Signal::Resume => with_notch(&mut notch, Notch::on_resume),
+            Signal::PowerStatus => with_notch(&mut notch, Notch::on_power_change),
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
             Signal::Events => {
                 with_notch(&mut notch, Notch::pump);

@@ -69,6 +69,8 @@ pub enum Signal {
     Accessibility,
     /// Bilgisayar uykudan ya da beklemeden döndü (NF-05): pencereler ve GPU yeniden kurulur.
     Resume,
+    /// Pil yüzdesi veya güç kaynağı değişti (`PBT_APMPOWERSTATUSCHANGE`, B-01).
+    PowerStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -262,6 +264,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         // PBT_APMRESUMEAUTOMATIC (0x12): uykudan her dönüşte gelir.
         WM_POWERBROADCAST if wparam.0 == 0x12 => {
             call_handler(Signal::Resume);
+            LRESULT(1)
+        }
+        // PBT_APMPOWERSTATUSCHANGE (0x0A): pil yüzdesi veya şarj durumu değişti.
+        WM_POWERBROADCAST if wparam.0 == 0x0A => {
+            call_handler(Signal::PowerStatus);
             LRESULT(1)
         }
         WM_ENDSESSION if wparam.0 != 0 => {

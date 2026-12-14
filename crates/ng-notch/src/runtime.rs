@@ -312,6 +312,8 @@ pub struct Notch {
     gpu: Option<Rc<Gpu>>,
     /// Özelleştirme (V-06); `look` bununla birlikte kurulur.
     custom: config::Custom,
+    /// Sistem pil durumu (B-01).
+    battery: ng_platform::power::Battery,
     _appbar: Option<AppBar>,
     /// Yalnızca bulanıklığı olan temada tutulur.
     effects_watch: Option<EffectsWatch>,
@@ -402,6 +404,7 @@ impl Notch {
             focus: FocusMode::new(&config.focus, hotkeys),
             views: Vec::new(),
             gpu: Some(gpu),
+            battery: ng_platform::power::battery(),
             _appbar: AppBar::register(lp),
             effects_watch: watch,
             winrt,
@@ -458,6 +461,8 @@ impl Notch {
             focus_on: self.focus.on(),
             mascot: self.mascot(),
             dancer: self.dancer(),
+            idle_content: self.cfg.idle_content,
+            battery: self.battery,
         }
     }
 
@@ -1066,12 +1071,23 @@ impl Notch {
             Some(d) => self.timers.start(ViewTimer::Clock.id(i), d),
             None => self.timers.stop(ViewTimer::Clock.id(i)),
         }
-        // Kapalı/hover hapta saat: yalnızca görünürken, dakika başında (polling yok).
-        if settled && pill && !v.hiding && !pomodoro && calendar.is_none() {
-            let wait = ng_platform::clock::now().until_next_minute() + MINUTE_SLACK;
-            self.timers.start(ViewTimer::Minute.id(i), wait);
-        } else {
-            self.timers.stop(ViewTimer::Minute.id(i));
+        // Kapalı/hover hapta saat ya da tarih zamanlayıcısı (B-02, NF-04): yalnızca görünürken ve
+        // gösterilen içerik zamanla değişecekse kurulur.
+        let now = ng_platform::clock::now();
+        let minute_wait = (settled && pill && !v.hiding)
+            .then(|| {
+                idle_timer_wait(
+                    c.is_some(),
+                    pomodoro,
+                    calendar.is_some(),
+                    self.cfg.idle_content,
+                    now,
+                )
+            })
+            .flatten();
+        match minute_wait {
+            Some(d) => self.timers.start(ViewTimer::Minute.id(i), d),
+            None => self.timers.stop(ViewTimer::Minute.id(i)),
         }
         let visible = settled && pill && !v.hiding;
         // Çalıyor: dalganın "canlı" ölçütüyle aynı (ilerleme bilgisi vermeyen oynatıcılar da).
@@ -2085,7 +2101,27 @@ impl Notch {
     /// Uykudan dönüş (NF-05): monitörler ve GPU değişmiş olabilir; görünümler yeniden kurulur.
     pub fn on_resume(&mut self) {
         logging::info("notch", "resumed");
+        self.battery = ng_platform::power::battery();
         self.rebuild();
+    }
+
+    /// Güç / pil durumu değişti (`PBT_APMPOWERSTATUSCHANGE`, B-01).
+    pub fn on_power_change(&mut self) {
+        let fresh = ng_platform::power::battery();
+        if fresh == self.battery {
+            return;
+        }
+        self.battery = fresh;
+        if self.cfg.idle_content != config::IdleContent::Battery {
+            return;
+        }
+        for i in 0..self.views.len() {
+            let v = &self.views[i];
+            let pill = matches!(v.machine.phase(), Phase::Closed | Phase::Hover);
+            if v.shown && !v.hiding && pill && self.content_for(i).is_none() {
+                self.redraw(i);
+            }
+        }
     }
 
     /// Kabuk olayları (ADR 0011).
@@ -2362,9 +2398,64 @@ impl Drop for Notch {
     }
 }
 
+/// Kapalı/hover hapta saat veya tarih için zamanlayıcı beklemesi (B-02, NF-04).
+fn idle_timer_wait(
+    has_content: bool,
+    pomodoro: bool,
+    calendar: bool,
+    idle: config::IdleContent,
+    now: ng_platform::clock::LocalTime,
+) -> Option<Duration> {
+    if pomodoro || calendar {
+        return None;
+    }
+    if has_content {
+        return Some(now.until_next_minute() + MINUTE_SLACK);
+    }
+    match idle {
+        config::IdleContent::Clock => Some(now.until_next_minute() + MINUTE_SLACK),
+        config::IdleContent::Date => Some(now.until_next_day() + MINUTE_SLACK),
+        config::IdleContent::Battery | config::IdleContent::Empty => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_timer_runs_only_when_needed() {
+        let now = ng_platform::clock::LocalTime {
+            day: 14,
+            month: 12,
+            weekday: 1,
+            hour: 16,
+            minute: 10,
+            second: 30,
+            millis: 0,
+        };
+        assert_eq!(
+            idle_timer_wait(false, false, false, config::IdleContent::Clock, now),
+            Some(now.until_next_minute() + MINUTE_SLACK)
+        );
+        assert_eq!(
+            idle_timer_wait(false, false, false, config::IdleContent::Date, now),
+            Some(now.until_next_day() + MINUTE_SLACK)
+        );
+        assert_eq!(
+            idle_timer_wait(false, false, false, config::IdleContent::Battery, now),
+            None
+        );
+        assert_eq!(
+            idle_timer_wait(false, false, false, config::IdleContent::Empty, now),
+            None
+        );
+        // Medya veya agent açıkken boşta ayarı Battery/Empty olsa da saat güncellenir.
+        assert_eq!(
+            idle_timer_wait(true, false, false, config::IdleContent::Empty, now),
+            Some(now.until_next_minute() + MINUTE_SLACK)
+        );
+    }
 
     #[test]
     fn view_timer_ids_roundtrip() {
