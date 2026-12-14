@@ -8,10 +8,13 @@
 //! kapatılabilir (E-10).
 #![forbid(unsafe_code)]
 
+use std::time::{Duration, Instant};
+
 use ng_core::config::SystemEvents;
 use ng_core::i18n::{FluentArgs, I18n};
 use ng_core::{
-    Detail, ModuleId, NoticeTone, SystemGroup, SystemIcon, SystemNotice, SystemSignal, ViewState,
+    Detail, ModuleId, NoticeTone, PrivacyState, SystemGroup, SystemIcon, SystemNotice,
+    SystemSignal, ViewState,
 };
 use ng_platform::locks::LockKey;
 use ng_platform::power::{Battery, PowerMode};
@@ -22,6 +25,8 @@ pub const ID: ModuleId = "system";
 /// Düşük pil eşiği (uyarı) ve kritik pil eşiği, yüzde.
 const LOW: u8 = 20;
 const CRITICAL: u8 = 10;
+/// Uyku dönüşü + hemen ardından kilit açma ikilisinde çift karşılamayı önler (E-13).
+const WELCOME_COOLDOWN: Duration = Duration::from_secs(10);
 
 /// Arayüz metinleri; `{h}` ve `{m}` kullanımda doldurulur.
 #[derive(Debug, Clone, Default)]
@@ -52,6 +57,12 @@ pub struct Texts {
     pub wifi_connected: String,
     pub wifi_disconnected: String,
     pub radios: String,
+    pub audio_output: String,
+    pub camera_in_use: String,
+    pub unknown_app: String,
+    pub welcome_back: String,
+    pub asleep_hm: String,
+    pub asleep_m: String,
 }
 
 impl Texts {
@@ -87,6 +98,27 @@ impl Texts {
             wifi_connected: t("system-wifi-connected"),
             wifi_disconnected: t("system-wifi-disconnected"),
             radios: t("system-radios"),
+            audio_output: t("system-audio-output"),
+            camera_in_use: t("system-camera-in-use"),
+            unknown_app: t("privacy-unknown-app"),
+            welcome_back: t("system-welcome-back"),
+            asleep_hm: t("system-asleep-hm"),
+            asleep_m: t("system-asleep-m"),
+        }
+    }
+
+    fn asleep(&self, elapsed: Duration) -> String {
+        let mins = elapsed.as_secs() / 60;
+        if mins == 0 {
+            return String::new();
+        }
+        let (h, m) = (mins / 60, mins % 60);
+        if h > 0 {
+            self.asleep_hm
+                .replace("{h}", &h.to_string())
+                .replace("{m}", &m.to_string())
+        } else {
+            self.asleep_m.replace("{m}", &mins.to_string())
         }
     }
 
@@ -118,6 +150,11 @@ pub struct SystemTracker {
     mic_muted: Option<bool>,
     brightness: Option<u8>,
     wifi: Option<bool>,
+    bt_batteries: Vec<(String, u8)>,
+    camera_seen: bool,
+    camera_active: bool,
+    away_since: Option<Instant>,
+    last_welcome: Option<Instant>,
 }
 
 fn view(n: SystemNotice) -> ViewState {
@@ -145,6 +182,7 @@ fn notice(group: SystemGroup, icon: SystemIcon) -> SystemNotice {
         badge_tone: NoticeTone::Neutral,
         battery: None,
         slider: None,
+        dot: None,
     }
 }
 
@@ -162,6 +200,11 @@ impl SystemTracker {
             mic_muted: None,
             brightness: None,
             wifi: None,
+            bt_batteries: Vec::new(),
+            camera_seen: false,
+            camera_active: false,
+            away_since: None,
+            last_welcome: None,
         }
     }
 
@@ -178,6 +221,7 @@ impl SystemTracker {
         match sig {
             SystemSignal::Volume { percent, muted } => self.on_volume(*percent, *muted),
             SystemSignal::Mic { muted } => self.on_mic(*muted),
+            SystemSignal::OutputDevice { name } => self.on_audio_output(name),
             SystemSignal::Wifi { connected, ssid } => self.on_wifi(*connected, ssid),
             SystemSignal::BluetoothRadio(on) => self.on_bluetooth_radio(*on),
             SystemSignal::BluetoothDevice {
@@ -462,20 +506,28 @@ impl SystemTracker {
     /// Bluetooth aygıt bağlandı veya ayrıldı (E-05, X-07; Figma `248:21022` & `248:21052`).
     /// Aygıt adı yalnızca ekranda göstermek için geçicidir; saklanmaz veya loglanmaz (NF-09).
     pub fn on_bluetooth_device(
-        &self,
+        &mut self,
         name: &str,
         audio: bool,
         connected: bool,
         battery: Option<u8>,
     ) -> Option<ViewState> {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            self.bt_batteries
+                .retain(|(n, _)| !n.eq_ignore_ascii_case(trimmed));
+            if connected && let Some(pct) = battery {
+                self.bt_batteries.push((trimmed.to_owned(), pct.min(100)));
+            }
+        }
         if !self.cfg.bluetooth {
             return None;
         }
         if connected {
-            let title = if name.trim().is_empty() {
+            let title = if trimmed.is_empty() {
                 self.texts.bluetooth.clone()
             } else {
-                name.trim().to_owned()
+                trimmed.to_owned()
             };
             Some(view(SystemNotice {
                 icon_tone: NoticeTone::Accent,
@@ -497,10 +549,10 @@ impl SystemTracker {
                 ..notice(SystemGroup::BluetoothDevice, SystemIcon::HeadphonesOff)
             }))
         } else {
-            let title = if name.trim().is_empty() {
+            let title = if trimmed.is_empty() {
                 self.texts.bluetooth.clone()
             } else {
-                name.trim().to_owned()
+                trimmed.to_owned()
             };
             Some(view(SystemNotice {
                 icon_tone: NoticeTone::Danger,
@@ -510,6 +562,87 @@ impl SystemTracker {
                 ..notice(SystemGroup::BluetoothDevice, SystemIcon::Bluetooth)
             }))
         }
+    }
+
+    /// Varsayılan ses çıkış aygıtı değişti (E-13; Figma `248:21358`).
+    /// Aygıt pil düzeyi bilinen eşli Bluetooth kulaklıksa sağda gösterilir.
+    pub fn on_audio_output(&self, name: &str) -> Option<ViewState> {
+        let trimmed = name.trim();
+        if !self.cfg.audio || trimmed.is_empty() {
+            return None;
+        }
+        let lower = trimmed.to_lowercase();
+        let battery = self
+            .bt_batteries
+            .iter()
+            .find(|(n, _)| {
+                let nl = n.to_lowercase();
+                nl == lower || (nl.chars().count() >= 3 && lower.contains(&nl))
+            })
+            .map(|(_, p)| (*p, false));
+        Some(view(SystemNotice {
+            title: self.texts.audio_output.clone(),
+            subtitle: trimmed.to_owned(),
+            battery,
+            ..notice(SystemGroup::AudioOutput, SystemIcon::Headphones)
+        }))
+    }
+
+    /// Kamera etkinleşti kısa bildirimi (E-13, N-12; Figma `248:21388`).
+    /// İlk anlık görüntü başlangıç sayılır; açılışta çalışan kamera gürültü çıkarmaz.
+    pub fn on_privacy(&mut self, state: &PrivacyState) -> Option<ViewState> {
+        let now_active = !state.camera.is_empty();
+        let was_active = self.camera_active;
+        self.camera_active = now_active;
+        if !self.camera_seen {
+            self.camera_seen = true;
+            return None;
+        }
+        if !self.cfg.camera || was_active || !now_active {
+            return None;
+        }
+        let app = state
+            .camera
+            .first()
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&self.texts.unknown_app);
+        Some(view(SystemNotice {
+            title: self.texts.camera_in_use.clone(),
+            subtitle: app.to_owned(),
+            dot: Some(NoticeTone::Success),
+            ..notice(SystemGroup::Camera, SystemIcon::Camera)
+        }))
+    }
+
+    /// Bilgisayar uykuya geçti veya oturum kilitlendi (E-13). İlk zaman damgasını korur.
+    pub fn on_away(&mut self, now: Instant) {
+        self.away_since.get_or_insert(now);
+    }
+
+    /// Uykudan uyanma veya kilit açılışı karşılaması (E-13, NF-05; Figma `248:21449`).
+    /// Hızlı ardışık `Resume` + `SessionUnlock` akışında 10 sn içinde tekrarlanmaz.
+    pub fn on_welcome(&mut self, now: Instant, clock: &str) -> Option<ViewState> {
+        let elapsed = self
+            .away_since
+            .take()
+            .map(|t| now.saturating_duration_since(t));
+        if !self.cfg.welcome {
+            return None;
+        }
+        if self
+            .last_welcome
+            .is_some_and(|prev| now.saturating_duration_since(prev) < WELCOME_COOLDOWN)
+        {
+            return None;
+        }
+        self.last_welcome = Some(now);
+        Some(view(SystemNotice {
+            title: self.texts.welcome_back.clone(),
+            subtitle: elapsed.map(|d| self.texts.asleep(d)).unwrap_or_default(),
+            badge: clock.to_owned(),
+            ..notice(SystemGroup::Welcome, SystemIcon::Power)
+        }))
     }
 
     /// Kablosuz radyoların tümü kapatıldı veya yeniden açıldı (E-08).
@@ -568,6 +701,12 @@ mod tests {
             wifi_connected: "Wi-Fi bağlandı".into(),
             wifi_disconnected: "Wi-Fi ayrıldı".into(),
             radios: "Kablosuz radyolar".into(),
+            audio_output: "Ses çıkışı".into(),
+            camera_in_use: "Kamera kullanılıyor".into(),
+            unknown_app: "Uygulama".into(),
+            welcome_back: "Tekrar hoş geldin".into(),
+            asleep_hm: "{h} sa {m} dk uykuda".into(),
+            asleep_m: "{m} dk uykuda".into(),
             ..Texts::default()
         }
     }
@@ -732,7 +871,7 @@ mod tests {
 
     #[test]
     fn bluetooth_device_connect_battery_and_disconnect() {
-        let t = SystemTracker::new(SystemEvents::default(), texts());
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
         let v = t
             .on_bluetooth_device("AirPods Pro", true, true, Some(78))
             .unwrap();
@@ -777,5 +916,101 @@ mod tests {
         assert_eq!(x.remaining(Some(45 * 60)), "Kalan ≈ 45 dk");
         assert_eq!(x.remaining(Some(10)), "Kalan ≈ 1 dk");
         assert_eq!(x.remaining(None), "");
+    }
+
+    #[test]
+    fn audio_output_switches_and_enriches_bt_battery() {
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
+        assert!(t.on_audio_output("").is_none());
+        let _ = t.on_bluetooth_device("AirPods Pro", true, true, Some(82));
+        let v = t.on_audio_output("Kulaklık (AirPods Pro Stereo)").unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::AudioOutput);
+        assert_eq!(n.icon, SystemIcon::Headphones);
+        assert_eq!(n.title, "Ses çıkışı");
+        assert_eq!(n.subtitle, "Kulaklık (AirPods Pro Stereo)");
+        assert_eq!(n.battery, Some((82, false)));
+
+        // Ayrılınca pil önbelleği temizlenir.
+        let _ = t.on_bluetooth_device("AirPods Pro", true, false, None);
+        let v = t.on_audio_output("Hoparlör").unwrap();
+        assert_eq!(v.system().unwrap().battery, None);
+    }
+
+    #[test]
+    fn camera_activation_skips_baseline_and_respects_toggle() {
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
+        let active = PrivacyState {
+            camera: vec!["Zoom".into()],
+            microphone: Vec::new(),
+        };
+        assert!(
+            t.on_privacy(&active).is_none(),
+            "açılışta kamera açıksa susar"
+        );
+        assert!(t.on_privacy(&active).is_none(), "süregelen kullanım");
+        assert!(t.on_privacy(&PrivacyState::default()).is_none());
+        let v = t.on_privacy(&active).unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Camera);
+        assert_eq!(n.icon, SystemIcon::Camera);
+        assert_eq!(n.title, "Kamera kullanılıyor");
+        assert_eq!(n.subtitle, "Zoom");
+        assert_eq!(n.dot, Some(NoticeTone::Success));
+
+        let off = SystemEvents {
+            camera: false,
+            ..SystemEvents::default()
+        };
+        let mut t2 = SystemTracker::new(off, texts());
+        assert!(t2.on_privacy(&PrivacyState::default()).is_none());
+        assert!(t2.on_privacy(&active).is_none());
+    }
+
+    #[test]
+    fn welcome_debounces_and_formats_away_duration() {
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
+        let start = Instant::now();
+        t.on_away(start);
+        // Uyku + 2 sn sonra kilit: ilk zaman korunur, 2 sa 14 dk uyku çıkar.
+        t.on_away(start + Duration::from_secs(7000));
+        let wake = start + Duration::from_secs(2 * 3600 + 14 * 60);
+        let v = t.on_welcome(wake, "20:14").unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Welcome);
+        assert_eq!(n.icon, SystemIcon::Power);
+        assert_eq!(n.title, "Tekrar hoş geldin");
+        assert_eq!(n.subtitle, "2 sa 14 dk uykuda");
+        assert_eq!(n.badge, "20:14");
+
+        // 10 sn içinde gelen SessionUnlock çift gösterim yapmaz.
+        assert!(
+            t.on_welcome(wake + Duration::from_secs(3), "20:14")
+                .is_none()
+        );
+
+        // Sonraki uzun beklemede sadece dakika formatı.
+        let later = wake + Duration::from_secs(60);
+        t.on_away(later);
+        let v = t
+            .on_welcome(later + Duration::from_secs(5 * 60), "20:20")
+            .unwrap();
+        assert_eq!(v.system().unwrap().subtitle, "5 dk uykuda");
+
+        // 60 sn altı ayrılıkta alt satır boş.
+        let short = later + Duration::from_secs(400);
+        t.on_away(short);
+        let v = t
+            .on_welcome(short + Duration::from_secs(20), "20:21")
+            .unwrap();
+        assert!(v.system().unwrap().subtitle.is_empty());
+
+        let off = SystemEvents {
+            welcome: false,
+            ..SystemEvents::default()
+        };
+        let mut t2 = SystemTracker::new(off, texts());
+        t2.on_away(start);
+        assert!(t2.on_welcome(wake, "20:14").is_none());
     }
 }

@@ -452,6 +452,9 @@ fn main() {
                 SystemSignal::Volume { percent, muted }
             }
             ng_platform::audio_watch::AudioChange::Mic { muted } => SystemSignal::Mic { muted },
+            ng_platform::audio_watch::AudioChange::OutputDevice { name } => {
+                SystemSignal::OutputDevice { name }
+            }
         };
         let _ = audio_tx.send(Event::System(sig));
     });
@@ -503,7 +506,29 @@ fn main() {
             Signal::Accessibility => {
                 let _ = tx.send(Event::AccessibilityChanged);
             }
-            Signal::Resume => with_notch(&mut notch, Notch::on_resume),
+            Signal::Suspend => system.on_away(std::time::Instant::now()),
+            Signal::SessionLock => system.on_away(std::time::Instant::now()),
+            Signal::Resume => {
+                with_notch(&mut notch, Notch::on_resume);
+                let t = ng_platform::clock::now();
+                let clock = format!("{:02}:{:02}", t.hour, t.minute);
+                if let Some(v) = system.on_welcome(std::time::Instant::now(), &clock) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
+            Signal::SessionUnlock => {
+                let t = ng_platform::clock::now();
+                let clock = format!("{:02}:{:02}", t.hour, t.minute);
+                if let Some(v) = system.on_welcome(std::time::Instant::now(), &clock) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
             Signal::PowerStatus => {
                 with_notch(&mut notch, Notch::on_power_change);
                 for v in system.on_battery(ng_platform::power::battery()) {
@@ -607,6 +632,15 @@ fn main() {
                 Event::CalendarStatus(st) => settings.on_calendar(st, &shown(&cfg, win)),
                 Event::System(sig) => {
                     if let Some(v) = system.on_signal(sig) {
+                        let pulse = Event::Pulse {
+                            module: ng_mod_system::ID,
+                            view: Box::new(v),
+                        };
+                        with_notch(&mut notch, |n| n.on_event(&pulse));
+                    }
+                }
+                Event::Privacy(state) => {
+                    if let Some(v) = system.on_privacy(state) {
                         let pulse = Event::Pulse {
                             module: ng_mod_system::ID,
                             view: Box::new(v),

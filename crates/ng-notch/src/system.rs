@@ -28,6 +28,8 @@ const SLIDER_MIN_W: f32 = 320.0;
 const DOT: f32 = 5.0;
 const DOT_GAP: f32 = 4.0;
 const MAX_DOTS: usize = 3;
+/// Durum noktası çapı (Figma `248:21388` kamera bildirimi).
+const STATUS_DOT: f32 = 8.0;
 const MIN_W: f32 = 240.0;
 const MAX_W: f32 = 400.0;
 
@@ -85,7 +87,11 @@ pub(crate) fn coalesce(
 
 /// Yalnızca ikon gösterilen bildirim (ör. "Ekran takıldı", Figma `248:20843`).
 fn icon_only(n: &SystemNotice) -> bool {
-    n.title.is_empty() && n.badge.is_empty() && n.battery.is_none() && n.slider.is_none()
+    n.title.is_empty()
+        && n.badge.is_empty()
+        && n.battery.is_none()
+        && n.slider.is_none()
+        && n.dot.is_none()
 }
 
 /// Kısa genişlemenin genişliği (DIP; `layout` en az 240, en çok açık genişlik ile kısar).
@@ -119,6 +125,8 @@ pub(crate) fn width(
     let right = if n.battery.is_some() {
         // Yüzde + 24×12 pil (+ şimşek).
         72.0
+    } else if n.dot.is_some() && n.badge.is_empty() {
+        STATUS_DOT + GAP
     } else {
         measure(&n.badge, tokens::r#type::TYPE_13, 600)
     };
@@ -228,6 +236,8 @@ fn icon_of(i: SystemIcon) -> Icon {
         SystemIcon::Wifi => Icon::Wifi,
         SystemIcon::WifiOff => Icon::WifiKapali,
         SystemIcon::Radio => Icon::Ucak,
+        SystemIcon::Camera => Icon::Kamera,
+        SystemIcon::Power => Icon::Guc,
     }
 }
 
@@ -293,9 +303,20 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
         let r = c.shape.rect.x + right;
         let left = draw_battery_badge(p, c, r, cy, pct, charging) - c.shape.rect.x;
         right = left - GAP;
+    } else if let Some(dot_tone) = n.dot {
+        let dot_x = right - STATUS_DOT;
+        let dot_y = (h - STATUS_DOT) / 2.0;
+        p.fill_shape(
+            rounded(
+                c.at(RectDip::new(dot_x, dot_y, STATUS_DOT, STATUS_DOT)),
+                STATUS_DOT / 2.0,
+            ),
+            tone(c, dot_tone, primary),
+        );
+        right = dot_x - GAP;
     } else if !n.badge.is_empty() {
         let badge_w = p.text_width(&n.badge, tokens::r#type::TYPE_13, 600).ceil();
-        let neutral = if n.slider.is_some() {
+        let neutral = if n.slider.is_some() || n.group == SystemGroup::Welcome {
             primary
         } else {
             secondary
@@ -421,6 +442,7 @@ mod tests {
             badge_tone: NoticeTone::Neutral,
             battery: None,
             slider: None,
+            dot: None,
         }
     }
 
@@ -541,5 +563,34 @@ mod tests {
             Some(SystemHit::Icon)
         );
         assert_eq!(hit(240.0, 40.0, &muted, 0, 120.0, 20.0, m), None);
+    }
+
+    #[test]
+    fn dot_notice_counts_as_rich_and_reserves_width() {
+        let m = |t: &str, _: f32, _: u16| t.chars().count() as f32 * 7.0;
+        let cam = SystemNotice {
+            group: SystemGroup::Camera,
+            icon: SystemIcon::Camera,
+            title: "Kamera kullanılıyor".into(),
+            subtitle: "Zoom".into(),
+            dot: Some(NoticeTone::Success),
+            ..notice("", "", "")
+        };
+        assert!(!icon_only(&cam));
+        assert!(width(&cam, 0, None, m) >= MIN_W);
+
+        let mut active = Some((ID, sys_view(SystemGroup::Welcome, "20:14")));
+        let mut q = VecDeque::new();
+        assert_eq!(
+            coalesce(
+                Phase::Short,
+                &mut active,
+                &mut q,
+                false,
+                ID,
+                &sys_view(SystemGroup::Camera, ""),
+            ),
+            Coalesce::Enqueue
+        );
     }
 }

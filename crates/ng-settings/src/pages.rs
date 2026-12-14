@@ -110,6 +110,8 @@ pub const SYS_AUDIO: u32 = 1605;
 pub const SYS_BLUETOOTH: u32 = 1606;
 pub const SYS_WIFI: u32 = 1607;
 pub const SYS_RADIOS: u32 = 1608;
+pub const SYS_CAMERA: u32 = 1609;
+pub const SYS_WELCOME: u32 = 1610;
 pub const ID_CAL_ADD_OK: u32 = 2200;
 pub const ID_CAL_FIELD: u32 = 2201;
 /// Alanda görünen en çok karakter.
@@ -1423,6 +1425,20 @@ impl Builder<'_> {
                 "settings-system-radios",
                 s.radios,
                 SystemEventKind::Radios,
+            ),
+            (
+                SYS_CAMERA,
+                Icon::Kamera,
+                "settings-system-camera",
+                s.camera,
+                SystemEventKind::Camera,
+            ),
+            (
+                SYS_WELCOME,
+                Icon::Guc,
+                "settings-system-welcome",
+                s.welcome,
+                SystemEventKind::Welcome,
             ),
         ];
         for (id, icon, key, on, kind) in rows {

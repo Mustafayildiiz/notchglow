@@ -72,7 +72,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-07 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `ng-platform/src/wifi.rs` (`WlanRegisterNotification`), `on_wifi` (SSID loglanmaz/saklanmaz) |
 | E-08 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041, spike 06; `ng-platform/src/radio.rs` (`Radio::StateChanged`), `on_radios_off` |
 | E-09 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `WM_DISPLAYCHANGE` ekran takma/çıkarma + `GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS` parlaklık HUD (`X-04`) |
-| E-10 | Z | 3 | yapıldı | ADR 0041; Ayarlar › Sistem olayları 8 anahtar (Figma `250:133851`, `ng-settings`, `SystemToggle`) |
+| E-10 | Z | 3 | yapıldı | ADR 0041; Ayarlar › Sistem olayları 10 anahtar (Figma `250:133851`, `ng-settings`, `SystemToggle`) |
 | E-11 | Z | 3 | yapıldı | ADR 0041; `ng_platform::locks::filter_vk` tek giriş noktası (tuş vuruşu/SSID saklanmaz/loglanmaz) |
 | E-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `system::coalesce` aynı grup yerinde güncelleme, farklı gruplarda `state::Machine` kuyruğu (`QUEUE_STEP`), nokta göstergesi + `"Sırada: …"` |
 | B-01 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0040; `ng-core::config::IdleContent` (`clock \| date \| battery \| empty`, varsayılan `clock`), `SettingChange::IdleContent`, Ayarlar › Notch › "Boşta görünüm", `ng-platform::power` (`PBT_APMPOWERSTATUSCHANGE`), `ng-notch::paint::paint_idle_pill` (Figma `248:19868`–`248:19924`) |
@@ -115,7 +115,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-22 | O | 5 | planlandı |  |
 | T-23 | O | 5 | planlandı |  |
 | X-10 | O | 4 | planlandı |  |
-| E-13 | O | 3 | planlandı |  |
+| E-13 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; varsayılan ses çıkışı değişimi (`AudioWatch` + `PKEY_Device_FriendlyName`), kamera açılışı (`PrivacyWatch` + 8 px nokta), uyku/kilit dönüşü (`PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC` / `WM_WTSSESSION_CHANGE`, 10 sn tekilleştirme). Gece ışığı (belgelenmemiş `CloudStore`) ve mobil etkin nokta (olaysız WinRT) kapsam dışı |
 | V-07 | D | 6 | yapıldı (erkenden, Faz 2) | ADR 0023; `[[themes]]`, `.notchtheme` (TOML) içe/dışa aktarma, `ng-platform::dialog` |
 | V-08 | Z | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0023, ADR 0026, ADR 0028; "Hareketi azalt" ayarı; Windows Yüksek Kontrast açıkken tema otomatik Yüksek Kontrast, Windows animasyonları kapalıysa hareket azalır (`ng-platform::a11y`, `WM_SETTINGCHANGE`, `shown()`); ayar penceresi ve tepsi menüsü klavyeyle tam gezilir. Notch'ta klavye: panel kısayolla açılınca Tab/ok/Enter/Boşluk/Esc ve `color/focus-ring` halkası (`runtime/kbd_rt.rs`). İlerleme ve ses oklarla ayarlanır; süzülen söz penceresi de klavyeyle gezilir. Kalan: UIA (Faz 5) |
 | S-08 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0024; Kısayollar sekmesi (`ng-settings`), `SettingChange::{NotchHotkey, FocusHotkey, ResetHotkeys}`, `ng-core::hotkey` (çakışma karşılaştırması, kayıt durumu), `AppWindow::set_key_capture` + `AppMsg::Chord`, `Event::HotkeyCapture` |
