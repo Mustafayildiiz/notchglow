@@ -20,7 +20,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{agent, calendar, firefly, focus, pomodoro, system, update};
+use crate::{agent, calendar, firefly, focus, pomodoro, shelf, system, update};
 
 /// Boşta kapalı notch metinleri (B-01).
 #[derive(Debug, Clone, Default)]
@@ -119,6 +119,8 @@ pub struct Texts {
     pub calendar: calendar::Texts,
     /// Agent metinleri (A-02).
     pub agent: agent::Texts,
+    /// Raf ve pano metinleri (R-01..R-04).
+    pub shelf: shelf::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
     /// Boşta kapalı notch metinleri (B-01).
@@ -194,6 +196,7 @@ impl Texts {
             pomodoro: pomodoro::Texts::from_i18n(i),
             calendar: calendar::Texts::from_i18n(i),
             agent: agent::Texts::from_i18n(i),
+            shelf: shelf::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             idle: IdleTexts::from_i18n(i),
             system_next: {
@@ -243,6 +246,8 @@ pub(crate) struct Ui {
     pub kbd: Option<Hit>,
     /// Agent panelinde açık sayfa ve hover büyümesi.
     pub agent: crate::agent::Nav,
+    /// Raf ve pano alt sekmesi/seçimi.
+    pub shelf: crate::shelf::Nav,
     /// Agent yanıtı için klavye bu pencerede (ADR 0037).
     pub typing: bool,
     /// Kısa genişleme HUD kaydırıcısı sürükleniyor (Ses / Parlaklık; E-03, E-09, X-04).
@@ -352,6 +357,12 @@ impl Ctx<'_> {
         let h = s.icon.as_ref()?;
         self.icons.iter().find(|(k, _)| k == h).map(|(_, i)| i)
     }
+
+    /// Pano görsel önizlemesinin GPU görseli (yüklenmişse).
+    pub(crate) fn clip_thumb(&self, c: &ng_core::ClipItem) -> Option<&Image> {
+        let h = c.thumb.as_ref()?;
+        self.icons.iter().find(|(k, _)| k == h).map(|(_, i)| i)
+    }
 }
 
 /// Seçicide gösterilecek satır sayısı (açıksa).
@@ -408,6 +419,15 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
         }
         agent::content(p, c, v, d);
+        paint_privacy_dots(p, c);
+        focus_ring(p, c);
+        return;
+    }
+    if let Some((_v, d)) = c.content.and_then(|v| v.shelf().map(|d| (v, d))) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        shelf::content(p, c, d);
         paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;
@@ -499,6 +519,15 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
             };
             let Some(got) = agent::focus_rect(b, d, c.ui.agent, c.look, std::time::Instant::now())
             else {
+                return;
+            };
+            got
+        }
+        Hit::Shelf(b) => {
+            let Some(d) = c.content.and_then(ViewState::shelf) else {
+                return;
+            };
+            let Some(got) = shelf::focus_rect(b, d, c.ui.shelf) else {
                 return;
             };
             got

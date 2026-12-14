@@ -80,6 +80,7 @@ const LYRICS: ModuleId = "lyrics";
 use crate::agent::{self, ID as AGENT};
 use crate::calendar::{self, ID as CALENDAR};
 use crate::pomodoro::{self, ID as POMODORO};
+use crate::shelf::{self, ID as SHELF};
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -240,6 +241,8 @@ pub struct Notch {
     lyrics_view: bool,
     /// Açık bir panel agent sayfasını gösteriyor.
     agent_open: bool,
+    /// Açık bir panel raf/pano sayfasını gösteriyor.
+    shelf_open: bool,
     /// Yanıt yazımı (ADR 0037).
     typing: Option<reply_rt::Typing>,
     /// Sözlerde tekerlekle gezilen yer.
@@ -389,6 +392,7 @@ impl Notch {
             kbd_prev: None,
             tab: None,
             agent_open: false,
+            shelf_open: false,
             typing: None,
             fullscreen_hint: shell::fullscreen_hint(),
             active: None,
@@ -759,13 +763,15 @@ impl Notch {
             self.layout_of(c.as_ref()),
             c.as_ref().and_then(|v| v.pomodoro()),
             c.as_ref().and_then(|v| v.calendar()),
+            c.as_ref().and_then(|v| v.shelf()),
             c.as_ref().and_then(|v| v.agent()),
         ) {
-            (Some(l), _, _, _) => l.height(),
-            (None, Some(d), _, _) => pomodoro::open_height(d),
-            (None, None, Some(d), _) => calendar::open_height(d),
-            (None, None, None, Some(d)) => agent::open_height(d, self.views[i].ui.agent),
-            (None, None, None, None) => panel::open_height(media, rows),
+            (Some(l), _, _, _, _) => l.height(),
+            (None, Some(d), _, _, _) => pomodoro::open_height(d),
+            (None, None, Some(d), _, _) => calendar::open_height(d),
+            (None, None, None, Some(d), _) => shelf::open_height(d, self.views[i].ui.shelf),
+            (None, None, None, None, Some(d)) => agent::open_height(d, self.views[i].ui.agent),
+            (None, None, None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
         self.views[i].layout.set_open_height(h);
@@ -1067,8 +1073,23 @@ impl Notch {
         }
     }
 
+    /// Raf sayfası yeni açıldıysa eksik dosyaların varlığı yeniden yoklanır (R-04).
+    fn watch_shelf_page(&mut self) {
+        let open = (0..self.views.len()).any(|i| {
+            self.views[i].machine.phase() == Phase::Open
+                && self.content_for(i).is_some_and(|c| c.shelf().is_some())
+        });
+        if std::mem::replace(&mut self.shelf_open, open) != open && open {
+            let _ = self.events.send(Event::Command {
+                module: SHELF,
+                command: Command::Shelf(ng_core::ShelfCommand::RefreshMissing),
+            });
+        }
+    }
+
     fn update_clock(&mut self, i: usize) {
         self.watch_agent_page();
+        self.watch_shelf_page();
         self.sync_typing();
         let v = &self.views[i];
         let c = self.content_for(i);
@@ -1308,6 +1329,21 @@ impl Notch {
             return self.volume_wheel(delta);
         }
         let c = self.content_for(i);
+        if let Some(d) = c.as_ref().and_then(|c| c.shelf()) {
+            let max = shelf::max_scroll(d, self.views[i].ui.shelf.sub);
+            if max > 0 {
+                let before = self.views[i].ui.shelf.scroll;
+                if delta < 0 && before < max {
+                    self.views[i].ui.shelf.scroll = before + 1;
+                    self.redraw(i);
+                    return;
+                } else if delta > 0 && before > 0 {
+                    self.views[i].ui.shelf.scroll = before - 1;
+                    self.redraw(i);
+                    return;
+                }
+            }
+        }
         let Some(p) = self.pane(c.as_ref()) else {
             return self.page_wheel(i, delta);
         };
@@ -1470,6 +1506,13 @@ impl Notch {
         if let Some(d) = c.as_ref().and_then(|c| c.pomodoro()) {
             return Some(self.pomodoro_hit(d, dx, dy));
         }
+        if let Some(d) = c.as_ref().and_then(|c| c.shelf()) {
+            let h = panel::hit_test(dx, dy, false, None);
+            if matches!(h, Hit::Tab(_)) {
+                return Some(h);
+            }
+            return Some(shelf::hit(d, v.ui.shelf, dx, dy).map_or(Hit::None, Hit::Shelf));
+        }
         if c.as_ref()
             .is_some_and(|c| c.calendar().is_some() || c.agent().is_some())
         {
@@ -1604,6 +1647,9 @@ impl Notch {
         if self.selector.get(CALENDAR).is_some() {
             pages.push(panel::TAB_CALENDAR);
         }
+        if self.selector.get(SHELF).is_some() {
+            pages.push(panel::TAB_SHELF);
+        }
         // Agent sekmesi oturum yokken de "bağlı değil" sayfasını gösterir.
         pages.push(panel::TAB_AGENT);
         pages
@@ -1616,6 +1662,7 @@ impl Notch {
             panel::TAB_MEDIA => MEDIA,
             panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
             panel::TAB_CALENDAR if self.selector.get(CALENDAR).is_some() => CALENDAR,
+            panel::TAB_SHELF if self.selector.get(SHELF).is_some() => SHELF,
             panel::TAB_AGENT => AGENT,
             _ => return,
         };
@@ -1623,6 +1670,7 @@ impl Notch {
         let shown = match panel::tab_of(content.as_ref()) {
             panel::TAB_POMODORO => POMODORO,
             panel::TAB_CALENDAR => CALENDAR,
+            panel::TAB_SHELF => SHELF,
             panel::TAB_AGENT => AGENT,
             _ => MEDIA,
         };
@@ -1818,19 +1866,44 @@ impl Notch {
             }
             return true;
         }
+        if let Hit::Shelf(b) = hit {
+            let Some(d) = content.as_ref().and_then(|c| c.shelf()) else {
+                return true;
+            };
+            let before_h = shelf::open_height(d, self.views[i].ui.shelf);
+            let (changed, cmds) = shelf::press(b, d, &mut self.views[i].ui.shelf);
+            self.tab = Some(SHELF);
+            self.last_opened = Some(SHELF);
+            if changed {
+                let after_h = shelf::open_height(d, self.views[i].ui.shelf);
+                if (after_h - before_h).abs() > 0.5 {
+                    self.relayout_open(i);
+                } else {
+                    self.redraw(i);
+                }
+            }
+            for cmd in cmds {
+                let _ = self.events.send(Event::Command {
+                    module: SHELF,
+                    command: Command::Shelf(cmd),
+                });
+            }
+            return true;
+        }
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
             return false;
         };
         let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
-            // Bildirim düğmesi, HUD kaydırıcısı, sekmeler, Pomodoro ve agent düğmeleri yukarıda işlendi.
+            // Bildirim düğmesi, HUD kaydırıcısı, sekmeler, Pomodoro, raf ve agent düğmeleri yukarıda işlendi.
             Hit::None
             | Hit::Notice
             | Hit::PrivacyDot
             | Hit::System(_)
             | Hit::Tab(_)
             | Hit::Pomodoro(_)
+            | Hit::Shelf(_)
             | Hit::Agent(_) => {
                 return false;
             }
@@ -2185,6 +2258,25 @@ impl Notch {
                         self.lyrics_wheel(i, delta);
                     }
                 }
+                (Src::Notch, WindowMsg::DropFiles) => {
+                    let files = self.views[i].window.take_dropped_files();
+                    if !files.is_empty() {
+                        self.views[i].ui.shelf.sub = shelf::SubTab::Files;
+                        self.views[i].ui.shelf.clear_selection();
+                        self.views[i].ui.shelf.scroll = 0;
+                        let _ = self.events.send(Event::ShelfDrop(files));
+                        if self.selector.get(SHELF).is_some() {
+                            self.tab = Some(SHELF);
+                            self.last_opened = Some(SHELF);
+                            self.selector.set_interaction(Some(SHELF));
+                        }
+                        if self.views[i].machine.phase() != Phase::Open {
+                            self.step(i, Input::Open);
+                        } else {
+                            self.relayout_open(i);
+                        }
+                    }
+                }
                 (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {
                     self.views[i].peeking = true;
                     self.timers.start(ViewTimer::Peek.id(i), PEEK_GRACE);
@@ -2475,6 +2567,13 @@ impl Notch {
                 }
                 if *module == POMODORO {
                     self.focus_stage(view.pomodoro());
+                }
+                if *module == SHELF
+                    && let Some(d) = view.shelf()
+                {
+                    for v in &mut self.views {
+                        v.ui.shelf.clamp_scroll(d);
+                    }
                 }
                 // Oynatıcı değişmiş olabilir: ses düğmesi ekrandaysa yeniden okunur.
                 let shows_volume = self.float_open()

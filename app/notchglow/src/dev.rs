@@ -132,6 +132,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Dev {
                         "odak" => Tab::Focus,
                         "sistem" | "system" => Tab::SystemEvents,
                         "takvim" => Tab::Calendar,
+                        "raf" | "shelf" => Tab::Shelf,
                         "gizlilik" => Tab::Privacy,
                         "kisayollar" => Tab::Shortcuts,
                         "hakkinda" => Tab::About,

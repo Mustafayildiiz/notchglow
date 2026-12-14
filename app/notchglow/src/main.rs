@@ -322,6 +322,14 @@ fn main() {
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .or_else(config::local_dir)
         .map(|d| d.join(ng_mod_pomodoro::store::FILE_NAME));
+    let shelf_path = cfg_override
+        .as_ref()
+        .and_then(|p| p.parent().map(|d| d.join("shelf.toml")))
+        .or_else(|| app_dir.as_ref().map(|d| d.join("shelf.toml")));
+    let clip_cache_dir = cfg_override
+        .as_ref()
+        .and_then(|p| p.parent().map(|d| d.join("clips")))
+        .or_else(|| config::local_dir().map(|d| d.join("cache").join("clips")));
     let custom_config = cfg_override.is_some();
     let cfg_path = cfg_override.or_else(|| app_dir.map(|d| d.join(config::FILE_NAME)));
 
@@ -390,6 +398,17 @@ fn main() {
                 cfg.agent.reply_on_done,
             )));
     }
+    // Raf ve Pano (R-01..R-04, 8.1 #15).
+    host.borrow_mut()
+        .register(Box::new(ng_mod_shelf::ShelfModule::new(
+            ng_mod_shelf::Settings {
+                shelf_path,
+                clip_cache_dir,
+                limit: cfg.shelf.limit,
+                skip_passwords: cfg.shelf.skip_passwords,
+                save_images: cfg.shelf.save_images,
+            },
+        )));
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;
@@ -622,7 +641,9 @@ fn main() {
             Signal::Tray(TrayEvent::Menu { x, y }) => {
                 with_notch(&mut notch, |n| n.open_menu(x, y));
             }
-            Signal::ClipboardUpdate => {}
+            Signal::ClipboardUpdate => {
+                let _ = tx.send(Event::ClipboardUpdate);
+            }
         }
         if notch.is_none() {
             tray.set_fallback_exit(&exit_label);
@@ -771,6 +792,13 @@ fn main() {
                     command: Command::Agent(ng_core::AgentCommand::SetReply(
                         cfg.agent.reply_on_done,
                     )),
+                });
+            }
+            if old.shelf != cfg.shelf {
+                loop_host.borrow_mut().dispatch(&Event::ShelfSetup {
+                    limit: cfg.shelf.limit,
+                    skip_passwords: cfg.shelf.skip_passwords,
+                    save_images: cfg.shelf.save_images,
                 });
             }
             if old.focus != cfg.focus {

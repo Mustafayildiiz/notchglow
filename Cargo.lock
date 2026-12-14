@@ -334,6 +334,7 @@ dependencies = [
  "ng-mod-lyrics",
  "ng-mod-media",
  "ng-mod-pomodoro",
+ "ng-mod-shelf",
  "ng-mod-system",
  "ng-mod-update",
  "ng-notch",
