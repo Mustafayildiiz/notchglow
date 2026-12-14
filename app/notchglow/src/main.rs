@@ -468,6 +468,19 @@ fn main() {
         };
         let _ = radio_tx.send(Event::System(sig));
     });
+    let bt_tx = bus.sender();
+    let _bt_watch = ng_platform::bluetooth::BluetoothWatch::start(move |ev| {
+        let _ = bt_tx.send(Event::System(SystemSignal::BluetoothDevice {
+            name: ev.name,
+            audio: ev.audio,
+            connected: ev.connected,
+            battery: ev.battery,
+        }));
+    });
+    let privacy_tx = bus.sender();
+    let _privacy_watch = ng_platform::privacy::PrivacyWatch::start(move |state| {
+        let _ = privacy_tx.send(Event::Privacy(state));
+    });
     let loop_host = Rc::clone(&host);
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);

@@ -44,6 +44,7 @@ mod float_rt;
 mod focus_rt;
 mod kbd_rt;
 mod menu_rt;
+mod privacy_rt;
 mod reply_rt;
 mod update_rt;
 mod volume_rt;
@@ -317,6 +318,9 @@ pub struct Notch {
     battery: ng_platform::power::Battery,
     /// Sistem olayı kısa genişlemesinin gösterim süresi (E-01).
     system_hold: Duration,
+    /// Kamera / mikrofon kullanım durumu ve nokta hover kartı (N-12).
+    privacy: ng_core::PrivacyState,
+    privacy_tip: Option<privacy_rt::PrivacyTip>,
     _appbar: Option<AppBar>,
     /// Yalnızca bulanıklığı olan temada tutulur.
     effects_watch: Option<EffectsWatch>,
@@ -409,6 +413,8 @@ impl Notch {
             gpu: Some(gpu),
             battery: ng_platform::power::battery(),
             system_hold: Duration::from_millis(u64::from(config.system_events.duration_ms)),
+            privacy: ng_core::PrivacyState::default(),
+            privacy_tip: None,
             _appbar: AppBar::register(lp),
             effects_watch: watch,
             winrt,
@@ -467,6 +473,10 @@ impl Notch {
             dancer: self.dancer(),
             idle_content: self.cfg.idle_content,
             battery: self.battery,
+            privacy: (
+                !self.privacy.camera.is_empty(),
+                !self.privacy.microphone.is_empty(),
+            ),
         }
     }
 
@@ -531,6 +541,7 @@ impl Notch {
             }
         }
         self.close_menu();
+        self.close_privacy_tip();
         self.drop_volume();
         self.bar_hover = None;
         self.views.clear();
@@ -818,9 +829,10 @@ impl Notch {
             match e {
                 Effect::Animate { to, spring } => animate = Some((to, spring)),
                 Effect::Start(t, d) => {
-                    // Düğmeli bildirim ve ses/parlaklık HUD'u üstüne gelince panele açılmaz.
+                    // Düğmeli bildirim, ses/parlaklık HUD ve gizlilik noktası üstüne gelince panele açılmaz.
                     let notice = self.shows_notice(i);
-                    let hold_short = notice || self.shows_slider(i).is_some();
+                    let privacy_dot = self.views[i].ui.hover == Hit::PrivacyDot;
+                    let hold_short = notice || self.shows_slider(i).is_some() || privacy_dot;
                     if !(hold_short && t == Timer::Dwell) {
                         let d = if notice && t == Timer::Pulse {
                             NOTICE_HOLD
@@ -898,6 +910,7 @@ impl Notch {
 
     /// Notch'u gizler: yukarı çekilir, bitince pencereler kapanır.
     fn conceal(&mut self, i: usize) {
+        self.close_privacy_tip();
         if !self.views[i].shown || self.views[i].hiding {
             return;
         }
@@ -916,6 +929,7 @@ impl Notch {
     }
 
     fn animate(&mut self, i: usize, to: Phase, spring: SpringKind) {
+        self.close_privacy_tip();
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(ViewTimer::Clock.id(i));
         self.timers.stop(ViewTimer::Minute.id(i));
@@ -1427,6 +1441,27 @@ impl Notch {
                 });
             return Some(h.map_or(Hit::None, Hit::System));
         }
+        if matches!(v.machine.phase(), Phase::Closed | Phase::Hover)
+            && !v.animating
+            && self.privacy.is_active()
+        {
+            let phase = v.machine.phase();
+            let s = v.layout.scale;
+            let r = v.layout.shape(phase).rect;
+            let (dx, dy) = (x as f32 / s - r.x, y as f32 / s - r.y);
+            let dots = (
+                !self.privacy.camera.is_empty(),
+                !self.privacy.microphone.is_empty(),
+            );
+            let has_content = self.content_for(i).is_some();
+            if let Some(area) = panel::privacy_dots_rect(r.w, r.h, has_content, dots) {
+                let target = area.inflate(8.0);
+                if dx >= target.x && dx < target.right() && dy >= target.y && dy < target.bottom() {
+                    return Some(Hit::PrivacyDot);
+                }
+            }
+            return Some(Hit::None);
+        }
         if v.machine.phase() != Phase::Open || v.animating {
             return None;
         }
@@ -1669,6 +1704,15 @@ impl Notch {
             if (h == Hit::Volume) != (old == Hit::Volume) {
                 self.volume_handle(Owner::View(self.views[i].id), h == Hit::Volume);
             }
+            if (h == Hit::PrivacyDot) != (old == Hit::PrivacyDot) {
+                if h == Hit::PrivacyDot {
+                    self.timers.stop(ViewTimer::Machine(Timer::Dwell).id(i));
+                } else if self.triggers.hover && self.views[i].pointer_in {
+                    self.timers
+                        .start(ViewTimer::Machine(Timer::Dwell).id(i), crate::state::DWELL);
+                }
+                self.sync_privacy_tip(i);
+            }
             self.redraw(i);
         }
         if grows {
@@ -1783,6 +1827,7 @@ impl Notch {
             // Bildirim düğmesi, HUD kaydırıcısı, sekmeler, Pomodoro ve agent düğmeleri yukarıda işlendi.
             Hit::None
             | Hit::Notice
+            | Hit::PrivacyDot
             | Hit::System(_)
             | Hit::Tab(_)
             | Hit::Pomodoro(_)
@@ -1938,6 +1983,7 @@ impl Notch {
             engaged: v.machine.engaged() || v.animating,
             dismissed: self.dismissed,
             asked: self.awaiting(),
+            privacy: self.privacy.is_active(),
         }
     }
 
@@ -2084,6 +2130,7 @@ impl Notch {
                             self.volume_handle(owner, false);
                             self.redraw(i);
                         }
+                        Hit::PrivacyDot => self.sync_privacy_tip(i),
                         Hit::Notice | Hit::System(_) => self.redraw(i),
                         _ => {}
                     }
@@ -2491,6 +2538,12 @@ impl Notch {
             }
             Event::Pulse { module, view } => self.pulse(module, view),
             Event::Update(status) => self.on_update(status),
+            Event::Privacy(state) if &self.privacy != state => {
+                self.privacy = state.clone();
+                self.reevaluate_all();
+                self.repaint_settled();
+                self.refresh_privacy_tip();
+            }
             _ => {}
         }
     }
@@ -2598,6 +2651,7 @@ impl Notch {
         self.drop_float_gfx();
         self.focus_reset();
         self.close_menu();
+        self.close_privacy_tip();
         self.drop_volume();
         self.gpu = None;
         let gpu = Gpu::new()?;
@@ -2666,6 +2720,7 @@ impl Drop for Notch {
                 self.timers.stop(t.id(slot));
             }
         }
+        self.close_privacy_tip();
         self.timers.stop(TRIM_TIMER);
         self.timers.stop(DEBUG_TIMER);
         self.timers.stop(REBUILD_TIMER);

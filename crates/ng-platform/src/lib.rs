@@ -7,6 +7,7 @@
 //! - [`app_icon`]: uygulama ikonu (Shell; M-05 seçici)
 //! - [`appwin`]: olağan uygulama penceresi (ayarlar; S-01, S-04)
 //! - [`autostart`]: Windows ile başlat (S-05)
+//! - [`bluetooth`]: Bluetooth aygıt bağlanma/ayrılma ve pil (E-05, X-07)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
 //! - [`crypto`]: CNG; SHA-256, ECDSA P-256, parola ile saklama (S-09, ADR 0018)
@@ -22,6 +23,7 @@
 //! - [`uia`]: kendi çizdiğimiz pencerenin UI Automation sağlayıcısı
 //! - [`pipe`]: yalnızca aynı kullanıcıya açık yerel isimlendirilmiş kanal
 //! - [`power`]: sistem pil yüzdesi, şarj durumu ve güç modu (B-01, E-06)
+//! - [`privacy`]: kamera ve mikrofon kullanım izleme (N-12)
 //! - [`audio_watch`]: sistem ses düzeyi ve mikrofon durumu (E-03, X-04)
 //! - [`brightness`]: ekran parlaklığı ayarı (E-09, X-04)
 //! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
@@ -43,6 +45,7 @@ pub mod appwin;
 pub mod audio;
 pub mod audio_watch;
 pub mod autostart;
+pub mod bluetooth;
 pub mod brightness;
 pub mod clipboard;
 pub mod clock;
@@ -63,6 +66,7 @@ pub mod monitor;
 pub mod open;
 pub mod pipe;
 pub mod power;
+pub mod privacy;
 pub mod process;
 pub mod radio;
 pub mod shell;

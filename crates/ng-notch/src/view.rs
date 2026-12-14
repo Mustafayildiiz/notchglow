@@ -115,6 +115,8 @@ pub(crate) struct Style {
     pub idle_content: ng_core::config::IdleContent,
     /// Sistem pil durumu (B-01).
     pub battery: ng_platform::power::Battery,
+    /// Kapalı/hover notch sağ ucundaki gizlilik noktaları: `(kamera, mikrofon)` (N-12).
+    pub privacy: (bool, bool),
 }
 
 impl Style {
@@ -492,6 +494,7 @@ impl View {
             dancer: style.dancer,
             idle_content: style.idle_content,
             battery: style.battery,
+            privacy: style.privacy,
             in_flight: true,
             pulse_queued: self.pulses.len(),
             pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),
@@ -530,6 +533,7 @@ impl View {
             dancer: style.dancer,
             idle_content: style.idle_content,
             battery: style.battery,
+            privacy: style.privacy,
             in_flight: true,
             pulse_queued: self.pulses.len(),
             pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),
@@ -739,6 +743,7 @@ impl View {
             dancer: style.dancer,
             idle_content: style.idle_content,
             battery: style.battery,
+            privacy: style.privacy,
             in_flight: false,
             pulse_queued: self.pulses.len(),
             pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),

@@ -204,6 +204,7 @@ pub enum SystemGroup {
     Mic,
     Brightness,
     Bluetooth,
+    BluetoothDevice,
     Wifi,
     Radio,
 }
@@ -226,6 +227,8 @@ pub enum SystemIcon {
     MicMute,
     Brightness,
     Bluetooth,
+    Headphones,
+    HeadphonesOff,
     Wifi,
     WifiOff,
     Radio,
@@ -234,11 +237,39 @@ pub enum SystemIcon {
 /// Arka plan olay kaynaklarının UI döngüsüne ilettiği tipli sistem sinyali.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SystemSignal {
-    Volume { percent: u8, muted: bool },
-    Mic { muted: bool },
-    Wifi { connected: bool, ssid: String },
+    Volume {
+        percent: u8,
+        muted: bool,
+    },
+    Mic {
+        muted: bool,
+    },
+    Wifi {
+        connected: bool,
+        ssid: String,
+    },
     BluetoothRadio(bool),
+    BluetoothDevice {
+        name: String,
+        audio: bool,
+        connected: bool,
+        battery: Option<u8>,
+    },
     RadiosOff(bool),
+}
+
+/// Kapalı notch sağ ucundaki kamera / mikrofon gizlilik göstergesi (N-12;
+/// `CapabilityAccessManager\ConsentStore`). Uygulama adları kişisel veri olabilir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PrivacyState {
+    pub camera: Vec<String>,
+    pub microphone: Vec<String>,
+}
+
+impl PrivacyState {
+    pub fn is_active(&self) -> bool {
+        !self.camera.is_empty() || !self.microphone.is_empty()
+    }
 }
 
 /// Notch HUD etkileşiminden sistem denetimine giden komut (E-03, E-09, X-04).
