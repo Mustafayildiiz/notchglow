@@ -9,7 +9,7 @@ use ng_core::config::{
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
 use ng_core::setting::SHOWN_PRIORITY;
-use ng_core::{PriorityItem, SettingChange, Trigger, UpdateCommand, UpdateStatus};
+use ng_core::{PriorityItem, SettingChange, SystemEventKind, Trigger, UpdateCommand, UpdateStatus};
 use ng_render::{Icon, RectDip};
 
 use crate::scene::{
@@ -101,6 +101,11 @@ pub const CAL_ADD: u32 = 1500;
 pub const CAL_REFRESH: u32 = 1501;
 pub const CAL_AUTO: u32 = 1502;
 pub const CAL_REMOVE: u32 = 1510;
+pub const SYS_DURATION: u32 = 1600;
+pub const SYS_POWER: u32 = 1601;
+pub const SYS_DISPLAY: u32 = 1602;
+pub const SYS_LOCKS: u32 = 1603;
+pub const SYS_POWER_MODE: u32 = 1604;
 pub const ID_CAL_ADD_OK: u32 = 2200;
 pub const ID_CAL_FIELD: u32 = 2201;
 /// Alanda görünen en çok karakter.
@@ -562,7 +567,9 @@ impl Builder<'_> {
             .filter(|(i, _)| *i == id)
             .map_or(value, |(_, v)| v)
             .clamp(min, max);
-        let text = if self.state.config.general.language == Language::Tr {
+        let text = if slider == Slider::SystemDuration {
+            format!("{}.{}", value / 10, value % 10)
+        } else if self.state.config.general.language == Language::Tr {
             format!("%{value}")
         } else {
             format!("{value}%")
@@ -1345,6 +1352,60 @@ impl Builder<'_> {
         );
     }
 
+    /// Sistem olayları (E-01, E-10; Figma `250:133851`): gösterim süresi ve olay türleri.
+    fn system_events(&mut self) {
+        let s = self.state.config.system_events;
+        self.slider_row(
+            SYS_DURATION,
+            Icon::Zamanlayici,
+            "settings-system-duration",
+            Slider::SystemDuration,
+            i32::from(s.duration_ms / 100),
+        );
+        self.heading("settings-system-types");
+        let rows = [
+            (
+                SYS_POWER,
+                Icon::Sarj,
+                "settings-system-power",
+                s.power,
+                SystemEventKind::Power,
+            ),
+            (
+                SYS_DISPLAY,
+                Icon::Ekran,
+                "settings-system-display",
+                s.display,
+                SystemEventKind::Display,
+            ),
+            (
+                SYS_LOCKS,
+                Icon::Caps,
+                "settings-system-locks",
+                s.locks,
+                SystemEventKind::Locks,
+            ),
+            (
+                SYS_POWER_MODE,
+                Icon::Yaprak,
+                "settings-system-power-mode",
+                s.power_mode,
+                SystemEventKind::PowerMode,
+            ),
+        ];
+        for (id, icon, key, on, kind) in rows {
+            let (title, desc) = (self.t(key), self.t(&format!("{key}-desc")));
+            self.switch_row(
+                id,
+                icon,
+                &title,
+                &desc,
+                on,
+                Act::Change(SettingChange::SystemToggle(kind, !on)),
+            );
+        }
+    }
+
     /// Takvim (C-01, C-05): bağlantılar, yenileme sıklığı, kendiliğinden açma.
     fn calendar(&mut self) {
         let cal = &self.state.config.calendar;
@@ -1985,6 +2046,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::Notch => b.notch(),
         Tab::Media => b.media(),
         Tab::Focus => b.focus(),
+        Tab::SystemEvents => b.system_events(),
         Tab::Calendar => b.calendar(),
         Tab::Privacy => b.privacy(),
         Tab::Shortcuts => b.shortcuts(),

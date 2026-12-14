@@ -428,6 +428,16 @@ fn main() {
     let _watch = cfg_file
         .as_ref()
         .and_then(|f| watch_config(f, bus.sender()));
+    // Sistem olayları (E-01..E-12, ADR 0041): başlangıç değerleri olay üretmez.
+    let mut system = ng_mod_system::SystemTracker::new(
+        cfg.system_events,
+        ng_mod_system::Texts::from_i18n(&i18n),
+    );
+    let _ = system.on_battery(ng_platform::power::battery());
+    let _ = system.on_monitors(ng_platform::monitor::all().len());
+    let _power_settings = event_loop.register_power_settings();
+    let lock_watch = event_loop.locks();
+    lock_watch.set(cfg.system_events.locks);
     let tx = bus.sender();
     // Windows vurgu rengi değişince olay gelir (S-02); dinleyici uygulama boyunca yaşar.
     let accent_tx = bus.sender();
@@ -458,7 +468,40 @@ fn main() {
                 let _ = tx.send(Event::AccessibilityChanged);
             }
             Signal::Resume => with_notch(&mut notch, Notch::on_resume),
-            Signal::PowerStatus => with_notch(&mut notch, Notch::on_power_change),
+            Signal::PowerStatus => {
+                with_notch(&mut notch, Notch::on_power_change);
+                for v in system.on_battery(ng_platform::power::battery()) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
+            Signal::PowerMode(mode) => {
+                if let Some(v) = system.on_power_mode(mode) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
+            Signal::LockChanged(key, on) => {
+                if let Some(v) = system.on_lock(key, on) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
+            Signal::DisplayChanged => {
+                let count = ng_platform::monitor::all().len();
+                if let Some(v) = system.on_monitors(count) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
             Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
             Signal::Events => {
                 with_notch(&mut notch, Notch::pump);
@@ -539,6 +582,7 @@ fn main() {
             logging::info("config", "applied");
             if old.general.language != cfg.general.language {
                 i18n = I18n::new(cfg.general.language);
+                system.set_texts(ng_mod_system::Texts::from_i18n(&i18n));
                 exit_label = i18n.t("tray-exit");
                 if notch.is_none() {
                     tray.set_fallback_exit(&exit_label);
@@ -585,6 +629,13 @@ fn main() {
             }
             if old.focus != cfg.focus {
                 with_notch(&mut notch, |n| n.apply_focus(&cfg.focus));
+            }
+            if old.system_events != cfg.system_events {
+                system.set_config(cfg.system_events);
+                lock_watch.set(cfg.system_events.locks);
+                with_notch(&mut notch, |n| {
+                    n.set_system_duration(cfg.system_events.duration_ms)
+                });
             }
             if rebuilds_notch(&old, &cfg) {
                 with_notch(&mut notch, |n| {

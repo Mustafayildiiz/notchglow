@@ -171,6 +171,52 @@ impl ViewState {
             _ => None,
         }
     }
+
+    /// Sistem olayı bildirimi varsa (E-01).
+    pub fn system(&self) -> Option<&SystemNotice> {
+        match self.detail.as_deref() {
+            Some(Detail::System(n)) => Some(n),
+            _ => None,
+        }
+    }
+}
+
+/// Sistem olayı bildiriminin tonu (renk): `color/*` token'larına eşlenir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeTone {
+    Neutral,
+    Accent,
+    Success,
+    Warning,
+    Danger,
+}
+
+/// Sistem olayı ikonu (E-02, E-04, E-06, E-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemIcon {
+    Charge,
+    Battery,
+    Warning,
+    CapsLock,
+    NumLock,
+    PowerSaver,
+    PowerBalanced,
+    PowerPerformance,
+    Display,
+}
+
+/// Kısa genişlemede gösterilen sistem olayı (Figma `248:20573`, ADR 0041). Kişisel veri
+/// taşımaz; arayüz metinleri modülde i18n'den doldurulur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemNotice {
+    pub icon: SystemIcon,
+    pub icon_tone: NoticeTone,
+    pub title: String,
+    pub subtitle: String,
+    pub badge: String,
+    pub badge_tone: NoticeTone,
+    /// Varsa sağda 24×12 `Bileşen/Pil`: (yüzde, şarjda mı).
+    pub battery: Option<(u8, bool)>,
 }
 
 /// Açık panelin modüle özgü verisi (ADR 0008 eki). Genel alanlar (`primary`, kapak,
@@ -181,6 +227,7 @@ pub enum Detail {
     Pomodoro(PomodoroDetail),
     Calendar(CalendarDetail),
     Agent(AgentDetail),
+    System(SystemNotice),
 }
 
 /// Agent ışığının durumu (A-02, A-05); bir oturumun ya da öne çıkan durumun görünümü.

@@ -21,7 +21,8 @@
 //! - [`open`]: klasörü, dosyayı ya da bağlantıyı kullanıcının uygulamasıyla açma
 //! - [`uia`]: kendi çizdiğimiz pencerenin UI Automation sağlayıcısı
 //! - [`pipe`]: yalnızca aynı kullanıcıya açık yerel isimlendirilmiş kanal
-//! - [`power`]: sistem pil yüzdesi ve şarj durumu (B-01)
+//! - [`power`]: sistem pil yüzdesi, şarj durumu ve güç modu (B-01, E-06)
+//! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
@@ -51,6 +52,7 @@ pub mod guard;
 pub mod hotkey;
 pub mod http;
 pub mod jump;
+pub mod locks;
 pub mod monitor;
 pub mod open;
 pub mod pipe;

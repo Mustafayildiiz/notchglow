@@ -41,6 +41,7 @@ pub enum Tab {
     Notch,
     Media,
     Focus,
+    SystemEvents,
     Calendar,
     Privacy,
     Shortcuts,
@@ -48,13 +49,14 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 10] = [
+    pub const ALL: [Tab; 11] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
         Tab::Notch,
         Tab::Media,
         Tab::Focus,
+        Tab::SystemEvents,
         Tab::Calendar,
         Tab::Privacy,
         Tab::Shortcuts,
@@ -70,6 +72,7 @@ impl Tab {
             Tab::Notch => ("settings-tab-notch", Icon::NotchKutu),
             Tab::Media => ("settings-tab-media", Icon::Muzik),
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
+            Tab::SystemEvents => ("settings-tab-system", Icon::Bilgi),
             Tab::Calendar => ("settings-tab-calendar", Icon::Takvim),
             Tab::Privacy => ("settings-tab-privacy", Icon::Kalkan),
             Tab::Shortcuts => ("settings-tab-shortcuts", Icon::Klavye),
@@ -158,6 +161,8 @@ pub enum Slider {
     Size,
     Corner,
     Speed,
+    /// Sistem olayı gösterim süresi (E-01; ondalık saniye, 10..=50 → 1,0..=5,0 sn).
+    SystemDuration,
 }
 
 /// Ok tuşunun adımı.
@@ -173,19 +178,21 @@ impl Slider {
             Slider::Size => pair(r::SIZE),
             Slider::Corner => pair(r::CORNER),
             Slider::Speed => pair(r::SPEED),
+            Slider::SystemDuration => (10, 50),
         }
     }
 
     pub fn change(self, v: i32) -> SettingChange {
         let (lo, hi) = self.range();
-        let v = v.clamp(lo, hi) as u8;
+        let v = v.clamp(lo, hi);
         match self {
-            Slider::Surface => SettingChange::Surface(v),
-            Slider::Grain => SettingChange::Grain(v),
-            Slider::Tint => SettingChange::Tint(v),
-            Slider::Size => SettingChange::Size(v),
-            Slider::Corner => SettingChange::Corner(v),
-            Slider::Speed => SettingChange::Speed(v),
+            Slider::Surface => SettingChange::Surface(v as u8),
+            Slider::Grain => SettingChange::Grain(v as u8),
+            Slider::Tint => SettingChange::Tint(v as u8),
+            Slider::Size => SettingChange::Size(v as u8),
+            Slider::Corner => SettingChange::Corner(v as u8),
+            Slider::Speed => SettingChange::Speed(v as u8),
+            Slider::SystemDuration => SettingChange::SystemDuration(v as u16 * 100),
         }
     }
 }

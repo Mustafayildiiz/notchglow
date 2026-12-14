@@ -32,6 +32,8 @@ pub struct Config {
     pub calendar: Calendar,
     pub focus: Focus,
     pub custom: Custom,
+    /// Sistem olayları (E-01, E-10; ADR 0041).
+    pub system_events: SystemEvents,
     /// Temalarım (V-07).
     #[serde(deserialize_with = "crate::saved_theme::lenient_list")]
     pub themes: Vec<crate::saved_theme::SavedTheme>,
@@ -126,6 +128,62 @@ pub mod ranges {
     pub const CORNER: (u8, u8) = (0, 150);
     pub const FONT: (u8, u8) = (90, 125);
     pub const SPEED: (u8, u8) = (50, 200);
+}
+
+/// Sistem olayı ayarları (E-01, E-02, E-04, E-06, E-09, E-10; ADR 0041). Bozuk ya da aralık
+/// dışı değer yalnızca kendi alanını varsayılana düşürür.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SystemEvents {
+    /// Kısa genişleme gösterim süresi, ms (E-01; 1000..=5000).
+    pub duration_ms: u16,
+    /// E-02: şarj ve pil olayları.
+    pub power: bool,
+    /// E-09: ekran takıldı/çıkarıldı.
+    pub display: bool,
+    /// E-04, E-11: Caps Lock ve Num Lock.
+    pub locks: bool,
+    /// E-06: güç modu değişimi.
+    pub power_mode: bool,
+}
+
+impl SystemEvents {
+    pub const DURATION_MS: (u16, u16) = (1000, 5000);
+
+    pub fn clamp_duration(ms: u16) -> u16 {
+        ms.clamp(Self::DURATION_MS.0, Self::DURATION_MS.1)
+    }
+}
+
+impl Default for SystemEvents {
+    fn default() -> Self {
+        Self {
+            duration_ms: 2000,
+            power: true,
+            display: true,
+            locks: true,
+            power_mode: true,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SystemEvents {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let flag = |k: &str, d: bool| v.get(k).and_then(toml::Value::as_bool).unwrap_or(d);
+        Ok(Self {
+            duration_ms: v
+                .get("duration_ms")
+                .and_then(toml::Value::as_integer)
+                .map_or(def.duration_ms, |n| {
+                    Self::clamp_duration(n.clamp(0, i64::from(u16::MAX)) as u16)
+                }),
+            power: flag("power", def.power),
+            display: flag("display", def.display),
+            locks: flag("locks", def.locks),
+            power_mode: flag("power_mode", def.power_mode),
+        })
+    }
 }
 
 /// Odak modunun karartacağı monitörler (F-02).
@@ -745,6 +803,7 @@ impl Default for Config {
             agent: Agent::default(),
             calendar: Calendar::default(),
             focus: Focus::default(),
+            system_events: SystemEvents::default(),
             custom: Custom::default(),
             themes: Vec::new(),
         }
@@ -1004,6 +1063,20 @@ mod tests {
         assert!(!f.auto);
         assert_eq!(f.allow, ["spotify.exe"]);
         assert!(f.hotkey.is_empty());
+    }
+
+    #[test]
+    fn system_events_defaults_and_lenient_fields() {
+        let read = |t: &str| toml::from_str::<Config>(t).unwrap().system_events;
+        assert_eq!(read(""), SystemEvents::default());
+        let s = read("[system_events]\nduration_ms = 99999\nlocks = \"evet\"\npower = false\n");
+        assert_eq!(s.duration_ms, 5000, "üst sınıra kısılır");
+        assert!(s.locks, "bozuk bool varsayılana döner");
+        assert!(!s.power);
+        let s = read("[system_events]\nduration_ms = 10\n");
+        assert_eq!(s.duration_ms, 1000, "alt sınıra kısılır");
+        let s = read("[system_events]\nduration_ms = \"hızlı\"\n");
+        assert_eq!(s.duration_ms, 2000);
     }
 
     #[test]
