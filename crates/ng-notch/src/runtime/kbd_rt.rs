@@ -14,7 +14,7 @@ use ng_platform::window::MenuKey;
 use super::Notch;
 use crate::panel::{self, Hit};
 use crate::state::{Input, Phase};
-use crate::{agent, paint, pomodoro};
+use crate::{agent, paint, pomodoro, shelf};
 
 /// Açık panelde gezinme sırası; her öğe `Hit` olarak panelin fare yolundaki karşılığıdır.
 pub(crate) fn order(tabs: &[usize], body: &[Hit]) -> Vec<Hit> {
@@ -89,6 +89,10 @@ impl Notch {
                 .into_iter()
                 .map(Hit::Agent)
                 .collect();
+            return order(&tab, &body);
+        }
+        if let Some(d) = content.as_ref().and_then(|c| c.shelf()) {
+            let body = shelf::kbd_buttons(d, self.views[i].ui.shelf);
             return order(&tab, &body);
         }
         let Some(m) = content.as_ref().and_then(|c| c.media()) else {

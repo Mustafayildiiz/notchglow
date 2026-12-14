@@ -53,10 +53,10 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-05 | Ol | 5 | planlandı |  |
 | T-06 | Z | 5 | yapılıyor | spike 04 |
 | T-07 | O | 5 | planlandı |  |
-| R-01 | Z | 4 | planlandı |  |
-| R-02 | O | 4 | planlandı |  |
-| R-03 | O | 4 | planlandı |  |
-| R-04 | O | 4 | planlandı |  |
+| R-01 | Z | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `ng_platform::window` (`DragAcceptFiles`, `WM_DROPFILES`), `ng_mod_shelf` (`shelf.toml` yalnızca yol saklar, kopyalamaz), `ng_notch::shelf` 4 sütunlu dosya rafı (Figma `246:2397`, `246:2835`, `246:3023`) |
+| R-02 | O | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` (sıfır yoklama), WIC DIB↔PNG (`4 MB`/öğe, toplam `100 MB`), `10..=200` sınır (varsayılan `50`), kendi yankısını atlayarak geri kopyalama (Figma `246:2623`, `250:134384`) |
+| R-03 | O | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory == 0`, `Clipboard Viewer Ignore`, `Password`, `org.nspasteboard.ConcealedType` süzgeci ve Ayarlar › Raf ve Pano anahtarı |
+| R-04 | O | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; raf sekmesi açılışında `RefreshMissing`, kayıp dosya uyarısı (`%45` opaklık + `Uyari` ikonu) ve `"Kayıpları temizle"` / toplu silme |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
 | A-01 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0030, 0031, 0033, 0039, 0043; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code, Antigravity `PostToolUse` ve Codex `--source codex` / `--codex-notify`); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |

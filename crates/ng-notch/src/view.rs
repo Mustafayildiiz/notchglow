@@ -251,6 +251,7 @@ impl View {
         let window = PopupWindow::new("NotchGlow.Notch", bounds, handler(Src::Notch))
             .map_err(|_| "notch_window_failed")?;
         window.enable_keys();
+        window.set_accept_files(true);
         let pad = (EFFECT_PAD * scale).round() as i32;
         let fx_bounds = RectPx::new(
             bounds.left - pad,
@@ -608,10 +609,13 @@ impl View {
             Some(_) => {}
             None => self.cover = None,
         }
-        let wanted: Vec<&ImageHandle> = content
+        let mut wanted: Vec<&ImageHandle> = content
             .and_then(|c| c.media())
             .map(|m| m.sessions.iter().filter_map(|s| s.icon.as_ref()).collect())
             .unwrap_or_default();
+        if let Some(s) = content.and_then(|c| c.shelf()) {
+            wanted.extend(s.clips.iter().filter_map(|c| c.thumb.as_ref()));
+        }
         self.icons.retain(|(h, _)| wanted.contains(&h));
         for h in wanted {
             if !self.icons.iter().any(|(k, _)| k == h) {

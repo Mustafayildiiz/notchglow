@@ -36,6 +36,7 @@ pub const TAB_COUNT: usize = 9;
 pub const TAB_MEDIA: usize = 0;
 pub const TAB_POMODORO: usize = 1;
 pub const TAB_CALENDAR: usize = 2;
+pub const TAB_SHELF: usize = 3;
 pub const TAB_AGENT: usize = 7;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
@@ -76,6 +77,8 @@ pub enum Hit {
     /// Pomodoro panelinin düğmesi.
     Pomodoro(crate::pomodoro::Button),
     Agent(crate::agent::Button),
+    /// Raf ve pano panelinin düğmesi (R-01..R-04).
+    Shelf(crate::shelf::Button),
     /// Sistem olayı HUD kaydırıcı/ikon etkileşimi (E-03, E-09, X-04).
     System(crate::system::SystemHit),
     /// Kapalı/hover notch sağ ucundaki kamera/mikrofon gizlilik noktası (N-12).
@@ -187,11 +190,12 @@ pub fn hover_title(w: f32, h: f32) -> RectDip {
 pub fn tab(i: usize) -> RectDip {
     r(TAB_X + TAB_STEP * i as f32, TAB_Y, TAB_W, TAB_H)
 }
-/// Gösterilen içeriğin sekmesi: Pomodoro, Takvim, aksi halde Medya.
+/// Gösterilen içeriğin sekmesi: Pomodoro, Takvim, Raf, Agent, aksi halde Medya.
 pub fn tab_of(content: Option<&ng_core::ViewState>) -> usize {
     match content {
         Some(v) if v.pomodoro().is_some() => TAB_POMODORO,
         Some(v) if v.calendar().is_some() => TAB_CALENDAR,
+        Some(v) if v.shelf().is_some() => TAB_SHELF,
         Some(v) if v.agent().is_some() => TAB_AGENT,
         _ => TAB_MEDIA,
     }

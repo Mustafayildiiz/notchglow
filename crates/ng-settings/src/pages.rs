@@ -49,6 +49,10 @@ pub const SOUND: u32 = 503;
 /// "Bitince yanıtla" (Notch sekmesi).
 pub const REPLY: u32 = 360;
 pub const ALLOW_REMOVE: u32 = 600;
+pub const SHELF_LIMIT: u32 = 680;
+pub const SHELF_SKIP_PW: u32 = 681;
+pub const SHELF_SAVE_IMG: u32 = 682;
+pub const SHELF_CLEAR: u32 = 683;
 pub const CAPTURE: u32 = 700;
 pub const UPDATE_MAIN: u32 = 800;
 pub const UPDATE_NOTES: u32 = 801;
@@ -573,12 +577,11 @@ impl Builder<'_> {
             .filter(|(i, _)| *i == id)
             .map_or(value, |(_, v)| v)
             .clamp(min, max);
-        let text = if slider == Slider::SystemDuration {
-            format!("{}.{}", value / 10, value % 10)
-        } else if self.state.config.general.language == Language::Tr {
-            format!("%{value}")
-        } else {
-            format!("{value}%")
+        let text = match slider {
+            Slider::SystemDuration => format!("{}.{}", value / 10, value % 10),
+            Slider::ShelfLimit => value.to_string(),
+            _ if self.state.config.general.language == Language::Tr => format!("%{value}"),
+            _ => format!("{value}%"),
         };
         let track = RectDip::new(
             card.right() - CONTROL_END - VALUE_W - 8.0 - TRACK_W,
@@ -1538,6 +1541,47 @@ impl Builder<'_> {
         );
     }
 
+    fn shelf(&mut self) {
+        let s = &self.state.config.shelf;
+        self.lead();
+        self.heading("settings-shelf-clipboard");
+        self.slider_row(
+            SHELF_LIMIT,
+            Icon::Raf,
+            "settings-shelf-limit",
+            Slider::ShelfLimit,
+            i32::from(s.limit),
+        );
+        self.toggle(
+            SHELF_SKIP_PW,
+            Icon::Kalkan,
+            "settings-shelf-skip-passwords",
+            s.skip_passwords,
+            SettingChange::ShelfSkipPasswords,
+        );
+        self.toggle(
+            SHELF_SAVE_IMG,
+            Icon::Gorsel,
+            "settings-shelf-save-images",
+            s.save_images,
+            SettingChange::ShelfSaveImages,
+        );
+        let (title, desc) = (
+            self.t("settings-shelf-clear"),
+            self.t("settings-shelf-clear-desc"),
+        );
+        self.button_row(
+            SHELF_CLEAR,
+            Icon::Kapat,
+            &title,
+            &desc,
+            "settings-shelf-clear-button",
+            Act::Change(SettingChange::ShelfClearClipboard),
+        );
+        self.heading("settings-shelf-files");
+        self.info_row(Icon::Dosya, "settings-shelf-location");
+    }
+
     fn privacy(&mut self) {
         let hide = self.state.config.general.hide_from_capture;
         self.toggle(
@@ -2096,6 +2140,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::Focus => b.focus(),
         Tab::SystemEvents => b.system_events(),
         Tab::Calendar => b.calendar(),
+        Tab::Shelf => b.shelf(),
         Tab::Privacy => b.privacy(),
         Tab::Shortcuts => b.shortcuts(),
         Tab::About => b.about(),

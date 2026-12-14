@@ -43,13 +43,14 @@ pub enum Tab {
     Focus,
     SystemEvents,
     Calendar,
+    Shelf,
     Privacy,
     Shortcuts,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
@@ -58,6 +59,7 @@ impl Tab {
         Tab::Focus,
         Tab::SystemEvents,
         Tab::Calendar,
+        Tab::Shelf,
         Tab::Privacy,
         Tab::Shortcuts,
         Tab::About,
@@ -74,6 +76,7 @@ impl Tab {
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
             Tab::SystemEvents => ("settings-tab-system", Icon::Bilgi),
             Tab::Calendar => ("settings-tab-calendar", Icon::Takvim),
+            Tab::Shelf => ("settings-tab-shelf", Icon::Raf),
             Tab::Privacy => ("settings-tab-privacy", Icon::Kalkan),
             Tab::Shortcuts => ("settings-tab-shortcuts", Icon::Klavye),
             Tab::About => ("settings-tab-about", Icon::Bilgi),
@@ -163,6 +166,8 @@ pub enum Slider {
     Speed,
     /// Sistem olayı gösterim süresi (E-01; ondalık saniye, 10..=50 → 1,0..=5,0 sn).
     SystemDuration,
+    /// Pano geçmişi üst sınırı (R-02; 10..=200).
+    ShelfLimit,
 }
 
 /// Ok tuşunun adımı.
@@ -171,7 +176,7 @@ pub const SLIDER_STEP: i32 = 5;
 impl Slider {
     /// En küçük ve en büyük değer.
     pub fn range(self) -> (i32, i32) {
-        use ng_core::config::ranges as r;
+        use ng_core::config::{Shelf, ranges as r};
         let pair = |(lo, hi): (u8, u8)| (i32::from(lo), i32::from(hi));
         match self {
             Slider::Surface | Slider::Grain | Slider::Tint => (0, 100),
@@ -179,6 +184,7 @@ impl Slider {
             Slider::Corner => pair(r::CORNER),
             Slider::Speed => pair(r::SPEED),
             Slider::SystemDuration => (10, 50),
+            Slider::ShelfLimit => (i32::from(Shelf::MIN_LIMIT), i32::from(Shelf::MAX_LIMIT)),
         }
     }
 
@@ -193,6 +199,7 @@ impl Slider {
             Slider::Corner => SettingChange::Corner(v as u8),
             Slider::Speed => SettingChange::Speed(v as u8),
             Slider::SystemDuration => SettingChange::SystemDuration(v as u16 * 100),
+            Slider::ShelfLimit => SettingChange::ShelfLimit(v as u16),
         }
     }
 }
