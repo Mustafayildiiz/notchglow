@@ -571,6 +571,8 @@ pub struct Texts {
     pub reply_offer: String,
     pub reply_writing: String,
     pub reply_sent: String,
+    pub pill_reply: String,
+    pub pill_writing: String,
     pub disconnected: String,
     pub hint: String,
     /// [`AgentVerb`] sırasıyla: süren ve biten iş adları.
@@ -633,6 +635,8 @@ impl Texts {
             reply_offer: t("agent-reply-offer"),
             reply_writing: t("agent-reply-writing"),
             reply_sent: t("agent-reply-sent"),
+            pill_reply: t("agent-pill-reply"),
+            pill_writing: t("agent-pill-writing"),
             disconnected: t("agent-disconnected"),
             hint: t("agent-disconnected-hint"),
             doing: verbs.map(|v| t(&format!("agent-doing-{v}"))),
@@ -732,39 +736,78 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, _v: &ViewState, d: &Agen
     }
 }
 
-/// Kapalı, hover ve kısa genişleme hapı: ışık, durum, saat. Işıl açıksa solda o, sağda
-/// durum ve ışık (Figma `248:20331`).
+/// Kapalı hapta biten oturumun aktif yanıt teklifi ipucu (Figma `363:43052`).
+/// Yalnız en yüksek öncelikli ışık `Done` iken gösterilir; başka oturum çalışıyor ya da
+/// onay bekliyorsa onun durumu korunur.
+fn reply_hint(d: &AgentDetail, t: &Texts, now: SystemTime) -> Option<String> {
+    if d.light() != Some(AgentLight::Done) {
+        return None;
+    }
+    let o = d.rows.iter().find_map(|r| r.reply.as_ref())?;
+    Some(match o.draft {
+        Some(_) => t.pill_writing.clone(),
+        None => {
+            let left = o.deadline.duration_since(now).map_or(0, |d| d.as_secs());
+            t.pill_reply.replace("{n}", &left.to_string())
+        }
+    })
+}
+
+/// Kapalı, hover ve kısa genişleme hapı: ışık, durum, saat (ya da yanıt teklifi ipucu,
+/// Figma `363:43052`). Işıl açıksa solda o, sağda durum/ipucu ve ışık (Figma `248:20331`).
 fn pill(p: &mut Painter<'_>, c: &Ctx<'_>, d: &AgentDetail) {
     let Some(l) = d.light() else { return };
     let (w, h) = (c.shape.rect.w, c.shape.rect.h);
     let label = c.texts.agent.state(l);
     let size = tokens::r#type::TYPE_13;
     let line = |x: f32, width: f32| c.at(RectDip::new(x, (h - 18.0) / 2.0, width, 18.0));
+    let hint = reply_hint(d, &c.texts.agent, SystemTime::now());
     if let Some(pose) = c.mascot {
         if !c.in_flight {
             crate::firefly::paint_mascot(p, c.look, c.at(crate::panel::mascot(w, h)), pose);
         }
         let lx = w - INSET - LIGHT;
         light(p, c, l, lx, (h - LIGHT) / 2.0);
+        let (text, text_style) = match hint.as_deref() {
+            Some(h) => (
+                h,
+                style(tokens::r#type::TYPE_12, 600, c.look.accent(), Align::End),
+            ),
+            None => (label, style(size, 500, label_color(c, l), Align::End)),
+        };
         p.text(
-            label,
-            line(INSET + 40.0, lx - 8.0 - INSET - 40.0),
-            style(size, 500, label_color(c, l), Align::End),
+            text,
+            line(INSET + 40.0, (lx - 8.0 - INSET - 40.0).max(0.0)),
+            text_style,
         );
         return;
     }
     light(p, c, l, INSET, (h - LIGHT) / 2.0);
     let x = INSET + LIGHT + 8.0;
-    p.text(
-        label,
-        line(x, (w / 2.0 - x).max(0.0)),
-        style(size, 500, label_color(c, l), Align::Start),
-    );
-    p.text(
-        &clock_text(),
-        line(w / 2.0, w / 2.0 - INSET),
-        style(size, 600, c.c(tokens::color::TEXT_PRIMARY), Align::End),
-    );
+    if let Some(h) = hint {
+        let mid = w * 0.44;
+        p.text(
+            label,
+            line(x, (mid - x).max(0.0)),
+            style(size, 500, label_color(c, l), Align::Start),
+        );
+        p.text(
+            &h,
+            line(mid, (w - INSET - mid).max(0.0)),
+            style(tokens::r#type::TYPE_12, 600, c.look.accent(), Align::End),
+        );
+    } else {
+        p.text(
+            label,
+            line(x, (w / 2.0 - x).max(0.0)),
+            style(size, 500, label_color(c, l), Align::Start),
+        );
+        p.text(
+            &clock_text(),
+            line(w / 2.0, w / 2.0 - INSET),
+            style(size, 600, c.c(tokens::color::TEXT_PRIMARY), Align::End),
+        );
+    }
 }
 
 /// Temalı yazılı düğme (Figma "Bileşen/Düğme"): birincil, ikincil, hayalet.
@@ -1213,5 +1256,35 @@ mod tests {
                 "{b:?}"
             );
         }
+    }
+
+    #[test]
+    fn pill_reply_hint_follows_offer_and_priority() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let texts = Texts {
+            pill_reply: "Yanıtla · {n}s".into(),
+            pill_writing: "Yazıyorsun".into(),
+            ..Texts::default()
+        };
+        let mut d = detail(vec![row(AgentLight::Done, 1)]);
+        assert_eq!(reply_hint(&d, &texts, now), None);
+
+        d.rows[0].reply = Some(ng_core::AgentReply {
+            id: 1,
+            said: "bitti".into(),
+            draft: None,
+            deadline: now + Duration::from_secs(18),
+        });
+        assert_eq!(
+            reply_hint(&d, &texts, now).as_deref(),
+            Some("Yanıtla · 18s")
+        );
+
+        d.rows[0].reply.as_mut().unwrap().draft = Some(("evet".into(), 4));
+        assert_eq!(reply_hint(&d, &texts, now).as_deref(), Some("Yazıyorsun"));
+
+        // Başka bir oturum çalışıyor ya da onay bekliyorsa onun durumu korunur.
+        d.rows.insert(0, row(AgentLight::Running, 2));
+        assert_eq!(reply_hint(&d, &texts, now), None);
     }
 }

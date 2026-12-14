@@ -16,8 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ng_core::config::{self, MonitorMode, Visibility};
 use ng_core::hotkey::{self, HotkeySlot};
 use ng_core::{
-    Command, Event, EventSender, LyricLine, LyricsCommand, LyricsState, MediaCommand, ModuleId,
-    PomodoroCommand, PomodoroDetail, TrackKey, ViewState, Waker, logging,
+    AgentLight, Command, Event, EventSender, LyricLine, LyricsCommand, LyricsState, MediaCommand,
+    ModuleId, PomodoroCommand, PomodoroDetail, TrackKey, ViewState, Waker, logging,
 };
 use ng_platform::event_loop::{APP_TIMER_BASE, EventLoop, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
@@ -1041,13 +1041,15 @@ impl Notch {
             let age = (phase == Phase::Open)
                 .then(|| agent::age_wait(d, std::time::SystemTime::now()))
                 .flatten();
-            // İzin ekranında kalan saniye.
+            // İzin ekranında ve kapalı haptaki yanıt teklifinde (Figma `363:43052`) kalan
+            // saniye; yalnızca görünürken ve teklif sürerken (NF-04).
             let offering = d
                 .rows
                 .iter()
                 .any(|r| r.reply.as_ref().is_some_and(|o| o.draft.is_none()));
-            let count =
-                (phase == Phase::Open && (d.ask.is_some() || offering)).then_some(CLOCK_TICK);
+            let pill_offer = pill && !v.hiding && d.light() == Some(AgentLight::Done) && offering;
+            let count = (phase == Phase::Open && (d.ask.is_some() || offering) || pill_offer)
+                .then_some(CLOCK_TICK);
             // Hover büyümesi sürerken kare kare çizilir.
             let grow = (phase == Phase::Open && v.ui.agent.growing(Instant::now()))
                 .then_some(Duration::from_millis(15));
@@ -1721,12 +1723,9 @@ impl Notch {
         }
     }
 
-    fn reevaluate(&mut self, i: usize) {
-        if self.dev.state.is_some() {
-            return;
-        }
+    fn env_for(&self, i: usize) -> Env {
         let v = &self.views[i];
-        let env = Env {
+        Env {
             fullscreen: self.fullscreen(i),
             covered: v.covered,
             peeking: v.peeking,
@@ -1734,7 +1733,27 @@ impl Notch {
             engaged: v.machine.engaged() || v.animating,
             dismissed: self.dismissed,
             asked: self.awaiting(),
-        };
+        }
+    }
+
+    pub(super) fn reveal_for_pulse(&mut self, i: usize) -> bool {
+        if !self.views[i].machine.is_hidden() {
+            return true;
+        }
+        if !visibility::pulse_reveals(self.cfg.visibility, self.env_for(i)) {
+            return false;
+        }
+        logging::info("notch", "shown_pulse");
+        self.step(i, Input::Show);
+        self.views[i].show_strip(false);
+        true
+    }
+
+    fn reevaluate(&mut self, i: usize) {
+        if self.dev.state.is_some() {
+            return;
+        }
+        let env = self.env_for(i);
         match visibility::decide(self.cfg.visibility, env) {
             Show::Shown => {
                 if self.views[i].machine.is_hidden() {
@@ -2267,10 +2286,10 @@ impl Notch {
             return;
         }
         for i in 0..self.views.len() {
-            let v = &mut self.views[i];
-            if v.machine.is_hidden() {
+            if !self.reveal_for_pulse(i) {
                 continue;
             }
+            let v = &mut self.views[i];
             let showing_now = v.machine.phase() == Phase::Closed && !v.pointer_in;
             if showing_now {
                 v.pulse = Some((module, view.clone()));

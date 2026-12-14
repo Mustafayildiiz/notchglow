@@ -17,7 +17,8 @@ tek doğrudan yolu "channels"dır; araştırma önizlemesindedir ve geliştirici
 - **Aynı kanal:** teklif soru-yanıt kanalından gider (ADR 0034, sunucu doğrulaması dahil).
 - **Süre:** 20 sn teklif; "Yanıtla"ya basınca durur, üst sınır 10 dk. Hook `timeout`'u bunun üstünde (630).
 - **Görünürlük:** teklif sürerken, sorulardaki gibi, bir pencerenin altında kalan notch görünür ve açılışta
-  Agent sayfası gelir.
+  Agent sayfası gelir. Kapalı hapta da (en yüksek öncelikli ışık `Bitti` iken) saatin yerinde `Yanıtla · N s` /
+  `Yazıyorsun` ipucu görünür ve kalan saniye yalnızca hap görünürken saniyede bir güncellenir (Figma `363:43052`).
 - **Beklemeden geçer:** NotchGlow kapalıysa, notch gizliyse, ayar kapalıysa, agent'ın penceresi zaten
   öndeyse ya da "Gerek yok" / "Vazgeç" denirse hook çıktısız biter.
 - **Taslak modülde:** yazım durumu ve düzenleme agent modülündedir (saf, testli); notch yalnız tuş iletir.

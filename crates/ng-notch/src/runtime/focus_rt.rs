@@ -417,18 +417,22 @@ impl Notch {
     pub(super) fn focus_toast(&mut self) {
         let view = self.focus_toast_view();
         for i in 0..self.views.len() {
-            let v = &mut self.views[i];
-            v.pulses.retain(|(m, _)| *m != ID);
-            if v.machine.phase() == Phase::Short && v.pulse.as_ref().is_some_and(|p| p.0 == ID) {
-                v.pulse = Some((ID, view.clone()));
+            let is_same = {
+                let v = &mut self.views[i];
+                v.pulses.retain(|(m, _)| *m != ID);
+                v.machine.phase() == Phase::Short && v.pulse.as_ref().is_some_and(|p| p.0 == ID)
+            };
+            if is_same {
+                self.views[i].pulse = Some((ID, view.clone()));
                 self.timers
                     .start(ViewTimer::Machine(Timer::Pulse).id(i), PULSE_HOLD);
                 self.settle(i);
                 continue;
             }
-            if v.machine.is_hidden() || !self.triggers.auto_open {
+            if !self.triggers.auto_open || !self.reveal_for_pulse(i) {
                 continue;
             }
+            let v = &mut self.views[i];
             if v.machine.phase() == Phase::Closed && !v.pointer_in {
                 v.pulse = Some((ID, view.clone()));
             } else {

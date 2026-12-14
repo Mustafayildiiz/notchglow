@@ -183,7 +183,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 ## 4. Kısa genişleme (anlık olay)
 
-- **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez.
+- **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez. Akıllı görünürlük modunda (N-10) bir pencerenin altında gizliyken gelen kısa genişleme de üst kenardan inip gösterir ve bitince geri çekilir (tam ekran N-07 ve kullanıcı gizlemesi hariç).
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
 - Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi güncelleme bildirimi (S-09), Pomodoro bitişi (P-03) ve odak modu kısayolu (F-06) kullanıyor (3. bölüm).
 
@@ -252,8 +252,8 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Çubuğa tıklayınca pencere 93 DIP alta uzar (ekran altına taşacaksa yukarı kayar), kontroller çubuğun üstünde açılır; yine tıklayınca kapanır. Açılıp kapanma aşımsız yayla, compositor'da oynar; kapanışta kontroller hemen kaybolur ve yay daha hızlıdır. Saklanan boyut kapalı boyuttur.
 - Ayarlar › Medya: "Medya butonlarını küçült" (kapalıyken eski görünüm) ve "Süzülen pencerede söz hizası" (Sola, Ortala, Sağa).
 
-### Agent (A-02, A-03, A-05; ADR 0032; Figma `246:5170`, `248:20103`, `248:20125`, `248:20147`, `248:20331`, `17:225`)
-- Kapalı hap: solda ışık ve durum yazısı, sağda saat; Işıl açıksa solda Işıl, sağda durum ve ışık. Çalışıyor yazısı ikincil renk, onay bekliyor `warning`, bitti `success`.
+### Agent (A-02, A-03, A-05; ADR 0032; Figma `246:5170`, `248:20103`, `248:20125`, `248:20147`, `248:20331`, `17:225`, `363:43052`)
+- Kapalı hap: solda ışık ve durum yazısı, sağda saat; Işıl açıksa solda Işıl, sağda durum ve ışık. Çalışıyor yazısı ikincil renk, onay bekliyor `warning`, bitti `success`. Biten oturumda yanıt teklifi açıkken (Figma `363:43052`) ve üst öncelikli durum `Bitti` iken sağda saatin (Işıl açıksa durum yazısının) yerinde `accent` renginde `Yanıtla · 18s` (yazarken `Yazıyorsun`) ipucu gösterilir.
 - Işık 16×16: çalışıyor `accent`, halo opaklığı 0,3↔0, 1,2 sn; onay bekliyor `warning`, 2 sn; bitti `success` onay işareti, 3 sn sonra söner. Nabız 8 kaba adımla çizilir, yalnızca durum sürerken ve görünürken zamanlayıcı kurulur (NF-13); "hareketi azalt"ta halo sabit.
 - Onay bekleyen oturum kapalı notch'ta öne geçer (öncelik sınıfı Agent onayı) ve kısa genişleme yapar; çalışan ve biten en düşük sınıftadır.
 - Panel (9 sekmenin 8.'si; ADR 0036, Figma `354:42188`): başlık ve rozet yok. Oturum başına 54 yüksekliğinde çerçeveli kart (ışık, proje, "durum · agent", "şimdi / N dk", ok), en çok 4; bekleyenin çerçevesi ve alt yazısı `warning`. Üstüne gelince kart 6 yana ve 32 aşağı büyür (140 ms), ayırıcının altında tek satır bilgi verir. Tıklayınca ayrıntı: ortak başlık (geri, proje, agent, durum), "Şu an" kartı, "Az önce" zaman çizgisi (en çok 4), "Agent'a git". Biten ya da hata veren oturum 2 saat kalır; kartı büyüyünce (40) bilgi satırı yerine "Agent'a git" ve "Kaldır" düğmeleri (26), ayrıntıda aynı ikili (232 + 120) görünür; pencere kapalıysa yalnız "Kaldır" (Figma `355:42612`). Oturum yoksa "Agent bağlı değil" ve bir satır açıklama.
