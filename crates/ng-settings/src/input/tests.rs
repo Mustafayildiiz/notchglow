@@ -820,3 +820,46 @@ fn calendar_address_can_be_typed() {
         ))]
     );
 }
+
+#[test]
+fn system_events_page_has_duration_and_toggles() {
+    use ng_core::SystemEventKind;
+
+    let mut r = Rig::new(Tab::SystemEvents);
+    let dur = r.scene.get(pages::SYS_DURATION).expect("süre");
+    assert_eq!(dur.text, "2.0");
+    // Sağ ok 5 adım (0,5 sn = +500 ms) artırır.
+    r.ui.focus = Some(pages::SYS_DURATION);
+    assert_eq!(
+        r.key(AppKey::Right),
+        [Effect::Change(SettingChange::SystemDuration(2500))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_POWER),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Power,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_LOCKS),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Locks,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_DISPLAY),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Display,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_POWER_MODE),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::PowerMode,
+            false
+        ))]
+    );
+}

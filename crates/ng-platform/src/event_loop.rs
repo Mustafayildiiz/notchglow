@@ -18,8 +18,8 @@ use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
-    WM_APP, WM_ENDSESSION, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
-    WS_EX_TOOLWINDOW,
+    WM_APP, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST,
+    WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -37,6 +37,8 @@ pub(crate) const WM_APP_SHELL: u32 = WM_APP + 2;
 pub(crate) const WM_APP_APPBAR: u32 = WM_APP + 3;
 /// Bildirim alanı simgesinin geri çağırması (`tray` modülü).
 pub(crate) const WM_APP_TRAY: u32 = WM_APP + 4;
+/// Kilit tuşu basıldı (`locks`; wparam: [`LockKey`] sıra sayısı).
+pub(crate) const WM_APP_LOCK: u32 = WM_APP + 5;
 
 /// Zamanlayıcı kimlik aralıkları (tek yer; ADR 0008):
 /// - `1..`: `ng_core::timer::TimerRegistry` (modül zamanlayıcıları, `Event::TimerFired`)
@@ -71,6 +73,12 @@ pub enum Signal {
     Resume,
     /// Pil yüzdesi veya güç kaynağı değişti (`PBT_APMPOWERSTATUSCHANGE`, B-01).
     PowerStatus,
+    /// Güç modu değişti (pil tasarrufu / dengeli / en iyi performans; E-06).
+    PowerMode(crate::power::PowerMode),
+    /// Caps Lock ya da Num Lock basıldı; `bool`: şimdi açık mı (E-04, E-11).
+    LockChanged(crate::locks::LockKey, bool),
+    /// Ekran bağlantısı ya da çözünürlük değişti (`WM_DISPLAYCHANGE`; E-09).
+    DisplayChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +152,19 @@ pub struct EventLoop {
     hwnd: HWND,
 }
 
+/// Caps/Num Lock izlemesini döngü başladıktan sonra da açıp kapatmak için tutamak (E-10).
+#[derive(Debug, Clone, Copy)]
+pub struct LockHandle {
+    hwnd: isize,
+}
+
+impl LockHandle {
+    /// Raw Input klavye kaydını açar ya da kapatır; başarılıysa `true`.
+    pub fn set(self, enable: bool) -> bool {
+        crate::locks::set_registered(HWND(self.hwnd as *mut _), enable)
+    }
+}
+
 impl EventLoop {
     pub fn new() -> windows::core::Result<Self> {
         let class = wide(CLASS_NAME);
@@ -197,6 +218,18 @@ impl EventLoop {
     pub fn timers(&self) -> TimerHandle {
         TimerHandle {
             hwnd: self.hwnd.0 as isize,
+        }
+    }
+
+    /// Güç modu bildirimlerine abone olur (E-06); düşerse abonelik biter.
+    pub fn register_power_settings(&self) -> crate::power::PowerSettings {
+        crate::power::PowerSettings::register(self.hwnd)
+    }
+
+    /// Caps/Num Lock izlemeyi açar ya da kapatır (E-10). Kapalıyken Raw Input kaydı yoktur.
+    pub fn locks(&self) -> LockHandle {
+        LockHandle {
+            hwnd: self.raw_hwnd(),
         }
     }
 
@@ -270,6 +303,36 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_POWERBROADCAST if wparam.0 == 0x0A => {
             call_handler(Signal::PowerStatus);
             LRESULT(1)
+        }
+        // PBT_POWERSETTINGCHANGE (0x8013): pil tasarrufu ya da güç şeması kişiliği (E-06).
+        WM_POWERBROADCAST if wparam.0 == 0x8013 => {
+            // SAFETY: Bu mesajda lparam geçerli bir POWERBROADCAST_SETTING göstericisidir.
+            if let Some(mode) = unsafe { crate::power::on_setting_change(lparam.0) } {
+                call_handler(Signal::PowerMode(mode));
+            }
+            LRESULT(1)
+        }
+        // E-11: her tuş bu pencereye ulaşır; yalnızca kilit tuşları `locks::read_raw`
+        // sınırından geçer, diğerleri orada atılır.
+        WM_INPUT => {
+            if let Some(key) = crate::locks::read_raw(lparam) {
+                repost(hwnd, WM_APP_LOCK, WPARAM(key as usize), LPARAM(0));
+            }
+            // SAFETY: WM_INPUT için DefWindowProc temizlik yapar.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_APP_LOCK => {
+            let key = if wparam.0 == crate::locks::LockKey::Caps as usize {
+                crate::locks::LockKey::Caps
+            } else {
+                crate::locks::LockKey::Num
+            };
+            call_handler(Signal::LockChanged(key, crate::locks::is_on(key)));
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            call_handler(Signal::DisplayChanged);
+            LRESULT(0)
         }
         WM_ENDSESSION if wparam.0 != 0 => {
             call_handler(Signal::EndSession);

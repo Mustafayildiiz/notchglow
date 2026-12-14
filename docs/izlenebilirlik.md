@@ -63,18 +63,18 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık, kapalı hapta yanıt ipucu Figma `363:43052`), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
 | A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031, 0039; crates/ng-mod-agent protokol, oturum takibi, Claude Code ve Antigravity (`antigravity.rs`) eşlemesi, yerel kanal |
-| E-01 | Z | 3 | planlandı |  |
-| E-02 | O | 3 | planlandı |  |
+| E-01 | Z | 3 | yapıldı | ADR 0041; `ng-mod-system`, `ng-notch/src/system.rs` kısa genişleme, `[system_events] duration_ms` (1–5 sn) |
+| E-02 | O | 3 | yapıldı | ADR 0041; `ng-mod-system::SystemTracker::on_battery` (şarj tak/çıkar, %20/%10 uyarıları, kalan süre), `PBT_APMPOWERSTATUSCHANGE` |
 | E-03 | O | 3 | planlandı |  |
-| E-04 | O | 3 | yapılıyor | spike 06: Raw Input |
+| E-04 | O | 3 | yapıldı | ADR 0041; spike 06: Raw Input (`ng-platform/src/locks.rs`), `on_lock` |
 | E-05 | O | 3 | planlandı |  |
-| E-06 | O | 3 | planlandı |  |
+| E-06 | O | 3 | yapıldı | ADR 0041; `RegisterPowerSettingNotification` (`GUID_POWER_SAVING_STATUS`, `GUID_POWERSCHEME_PERSONALITY`), `on_power_mode` |
 | E-07 | O | 3 | planlandı |  |
 | E-08 | Ol | 3 | yapılıyor | spike 06: Radio.StateChanged, "radyolar kapandı/açıldı" |
-| E-09 | Ol | 3 | planlandı |  |
-| E-10 | Z | 3 | planlandı |  |
-| E-11 | Z | 3 | yapılıyor | spike 06: on_key süzgeci |
-| E-12 | O | 3 | planlandı |  |
+| E-09 | Ol | 3 | yapılıyor | ekran takma/çıkarma yapıldı (ADR 0041, `WM_DISPLAYCHANGE`); parlaklık HUD (X-04) Dilim 4b'de |
+| E-10 | Z | 3 | yapıldı | ADR 0041; Ayarlar › Sistem olayları (`ng-settings`, `SystemToggle`), canlı Raw Input aç/kapa |
+| E-11 | Z | 3 | yapıldı | ADR 0041; `ng_platform::locks::filter_vk` tek giriş noktası, birim testli (hiçbir tuş vuruşu saklanmaz/loglanmaz) |
+| E-12 | O | 3 | yapıldı | ADR 0041; `state::Machine` kuyruğu (`QUEUE_STEP`), `system::paint` nokta göstergesi + `"Sırada: …"` |
 | B-01 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0040; `ng-core::config::IdleContent` (`clock \| date \| battery \| empty`, varsayılan `clock`), `SettingChange::IdleContent`, Ayarlar › Notch › "Boşta görünüm", `ng-platform::power` (`PBT_APMPOWERSTATUSCHANGE`), `ng-notch::paint::paint_idle_pill` (Figma `248:19868`–`248:19924`) |
 | B-02 | O | 3 | yapıldı | ADR 0040; `ng-notch::runtime::idle_timer_wait`: zamanlayıcı yalnızca görünürken ve `Saat` (dakika sınırı) ya da `Tarih` (gece yarısı) seçiliyken çalışır; `Pil yüzdesi` ve `Boş` modlarında sıfır zamanlayıcı (NF-04) |
 | A-05 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |

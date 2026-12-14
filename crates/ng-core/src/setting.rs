@@ -8,7 +8,7 @@
 use crate::config::{
     Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
     IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
-    ThemeChoice, ToneChoice, Visibility, ranges,
+    SystemEvents, ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -32,8 +32,21 @@ pub enum Trigger {
     AutoOpen,
 }
 
+/// Sistem olayı türleri (E-10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemEventKind {
+    Power,
+    Display,
+    Locks,
+    PowerMode,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingChange {
+    /// Kısa genişleme gösterim süresi, ms (E-01).
+    SystemDuration(u16),
+    /// Sistem olayı türünü aç/kapat (E-10).
+    SystemToggle(SystemEventKind, bool),
     Language(Language),
     HideFromCapture(bool),
     Theme(ThemeChoice),
@@ -115,6 +128,18 @@ pub enum SettingChange {
 impl SettingChange {
     pub fn apply(&self, c: &mut Config) {
         match self {
+            Self::SystemDuration(v) => {
+                c.system_events.duration_ms = SystemEvents::clamp_duration(*v)
+            }
+            Self::SystemToggle(k, v) => {
+                let s = &mut c.system_events;
+                *match k {
+                    SystemEventKind::Power => &mut s.power,
+                    SystemEventKind::Display => &mut s.display,
+                    SystemEventKind::Locks => &mut s.locks,
+                    SystemEventKind::PowerMode => &mut s.power_mode,
+                } = *v;
+            }
             Self::Language(v) => c.general.language = *v,
             Self::HideFromCapture(v) => c.general.hide_from_capture = *v,
             Self::Theme(v) => c.notch.theme = *v,

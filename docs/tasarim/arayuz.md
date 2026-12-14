@@ -185,7 +185,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Yalnızca olay anında görünür.** Haptan açılır, kısa süre durur (Figma 09: 2 s), sonra kendiliğinden kapanır. Sürekli durum göstermez. Akıllı görünürlük modunda (N-10) bir pencerenin altında gizliyken gelen kısa genişleme de üst kenardan inip gösterir ve bitince geri çekilir (tam ekran N-07 ve kullanıcı gizlemesi hariç).
 - **Az yazı:** solda ikon, sağda en fazla kısa bir değer. Mümkünse yalnızca ikon.
-- Düzen kaynağı Figma 03 ekranlarıdır (2026-11-30'da yazıları azaltıldı); v2 sayfasında "03 · Kısa genişleme — v2 biçimi" bölümünde. Olay modülleri Faz 3'te; kodda kısa genişlemeyi güncelleme bildirimi (S-09), Pomodoro bitişi (P-03) ve odak modu kısayolu (F-06) kullanıyor (3. bölüm).
+- **Düzen kaynağı (Figma `248:20573`, ADR 0041):** yükseklik 40, genişlik içeriğe göre 240–400 DIP, solda 20×20 ikon, ortada başlık ve varsa alt satır, sağda rozet veya 24×12 `Bileşen/Pil` (şarj/düşük/kritik renkli). Kuyrukta olay varsa alt satırda `"Sırada: …"` ve sağda 5 px nokta göstergesi (E-12). Ayarlar › Sistem olayları (`250:133851`) altından olay başına gösterim süresi (`1,0`–`5,0` sn, E-01) ve olay türleri (E-10) seçilir. Olay modüllerinden güncelleme (S-09), Pomodoro bitişi (P-03), odak kısayolu (F-06) ve Sistem olayları (E-02/04/06/09) çalışıyor; ses/mikrofon, Bluetooth, Wi-Fi, radyolar Dilim 4b'de.
 
 | Olay | Görünüm (v2) |
 |---|---|

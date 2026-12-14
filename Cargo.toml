@@ -24,6 +24,7 @@ ng-mod-lyrics = { path = "crates/ng-mod-lyrics" }
 ng-mod-pomodoro = { path = "crates/ng-mod-pomodoro" }
 ng-mod-agent = { path = "crates/ng-mod-agent" }
 ng-mod-calendar = { path = "crates/ng-mod-calendar" }
+ng-mod-system = { path = "crates/ng-mod-system" }
 ng-mod-update = { path = "crates/ng-mod-update" }
 windows = "0.62"
 windows-core = "0.62"

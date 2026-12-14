@@ -493,6 +493,8 @@ impl View {
             idle_content: style.idle_content,
             battery: style.battery,
             in_flight: true,
+            pulse_queued: self.pulses.len(),
+            pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),
             lyrics: lyrics.filter(|_| to == Phase::Open),
         };
         // Eski sahne: son çizilen görünüm; geçiş sürüyorsa onun hedefi (öğeler oraya
@@ -529,6 +531,8 @@ impl View {
             idle_content: style.idle_content,
             battery: style.battery,
             in_flight: true,
+            pulse_queued: self.pulses.len(),
+            pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),
             lyrics: old_pane.filter(|_| d.phase == Phase::Open),
         });
         let old_scene = old.as_ref().map(paint::scene).unwrap_or_default();
@@ -736,6 +740,8 @@ impl View {
             idle_content: style.idle_content,
             battery: style.battery,
             in_flight: false,
+            pulse_queued: self.pulses.len(),
+            pulse_next: self.pulses.front().map(|(_, s)| s.primary.as_str()),
             lyrics: lyrics.filter(|_| phase == Phase::Open),
         };
         // Kulaklar çizgiliyse gövdenin üstteki yan çizgisi kulakla gövdenin birleşiminde

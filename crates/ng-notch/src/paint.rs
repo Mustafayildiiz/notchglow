@@ -20,7 +20,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{agent, calendar, firefly, focus, pomodoro, update};
+use crate::{agent, calendar, firefly, focus, pomodoro, system, update};
 
 /// Boşta kapalı notch metinleri (B-01).
 #[derive(Debug, Clone, Default)]
@@ -123,6 +123,8 @@ pub struct Texts {
     pub focus: focus::Texts,
     /// Boşta kapalı notch metinleri (B-01).
     pub idle: IdleTexts,
+    /// Kısa genişlemede sıradaki sistem olayı ipucu; `{next}` doldurulur (E-12).
+    pub system_next: String,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -186,6 +188,11 @@ impl Texts {
             agent: agent::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             idle: IdleTexts::from_i18n(i),
+            system_next: {
+                let mut a = ng_core::i18n::FluentArgs::new();
+                a.set("next", "{next}".to_owned());
+                i.t_args("system-queue-next", Some(&a))
+            },
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -308,6 +315,9 @@ pub(crate) struct Ctx<'a> {
     /// Bu bağlam geçiş katmanını çiziyor: Işıl yerini ayırır ama çizilmez; yerleşince belirir
     /// (şekil küçülürken Işıl'ın hedef yerinde asılı kalması bozuk görünüyordu).
     pub in_flight: bool,
+    /// Kısa genişlemede sırada bekleyen olay sayısı ve sıradakinin başlığı (E-12).
+    pub pulse_queued: usize,
+    pub pulse_next: Option<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -589,31 +599,91 @@ fn paint_battery_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
     );
     let ix = start_x + text_w + gap;
     let iy = r.y + (r.h - icon_h) / 2.0;
-    p.stroke_shape(
-        rounded(RectDip::new(ix, iy, 21.0, icon_h), 3.5),
-        secondary,
-        1.0,
-    );
+    let level_color = if c.battery.charging {
+        c.c(tokens::color::SUCCESS)
+    } else if pct <= 15 {
+        c.c(tokens::color::DANGER)
+    } else {
+        c.c(tokens::color::TEXT_PRIMARY)
+    };
+    battery_gauge(p, ix, iy, pct, level_color, secondary);
+}
+
+/// Figma `Bileşen/Pil` gövdesi (24×12): çerçeve, uç ve yüzdeye göre dolgu.
+pub(crate) fn battery_gauge(
+    p: &mut Painter<'_>,
+    ix: f32,
+    iy: f32,
+    pct: u8,
+    level_color: Color,
+    outline: Color,
+) {
+    p.stroke_shape(rounded(RectDip::new(ix, iy, 21.0, 12.0), 3.5), outline, 1.0);
     p.fill_shape(
         rounded(RectDip::new(ix + 22.0, iy + 4.0, 2.0, 4.0), 1.0),
-        secondary,
+        outline,
     );
     let level_w = (17.0 * f32::from(pct.min(100)) / 100.0)
         .round()
         .clamp(0.0, 17.0);
     if level_w > 0.0 {
-        let level_color = if c.battery.charging {
-            c.c(tokens::color::SUCCESS)
-        } else if pct <= 15 {
-            c.c(tokens::color::DANGER)
-        } else {
-            c.c(tokens::color::TEXT_PRIMARY)
-        };
         p.fill_shape(
             rounded(RectDip::new(ix + 2.0, iy + 2.0, level_w, 8.0), 2.0),
             level_color,
         );
     }
+}
+
+/// Kısa genişlemedeki sağ pil rozeti (Figma `Bileşen/Pil`, `248:20573`): yüzde metni, 24×12
+/// gövde ve şarjdaysa şimşek. Sağ kenar `right`, dikey orta `cy` (ikisi de mutlak); sol kenarı döner.
+pub(crate) fn draw_battery_badge(
+    p: &mut Painter<'_>,
+    c: &Ctx<'_>,
+    right: f32,
+    cy: f32,
+    pct: u8,
+    charging: bool,
+) -> f32 {
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let (text_color, level_color) = if charging {
+        let s = c.c(tokens::color::SUCCESS);
+        (s, s)
+    } else if pct <= 10 {
+        let d = c.c(tokens::color::DANGER);
+        (d, d)
+    } else if pct <= 20 {
+        let w = c.c(tokens::color::WARNING);
+        (w, w)
+    } else {
+        (secondary, c.c(tokens::color::TEXT_PRIMARY))
+    };
+    let size = tokens::r#type::TYPE_12;
+    let label = c.texts.idle.battery(pct);
+    let text_w = p.text_width(&label, size, 400).ceil();
+    let gap = 6.0;
+    let bolt = if charging { 14.0 + gap } else { 0.0 };
+    let left = right - bolt - 24.0 - gap - text_w;
+    p.text(
+        &label,
+        RectDip::new(left, cy - 8.0, text_w + 1.0, 16.0),
+        style(size, 400, text_color, Align::Start),
+    );
+    battery_gauge(
+        p,
+        left + text_w + gap,
+        cy - 6.0,
+        pct,
+        level_color,
+        secondary,
+    );
+    if charging {
+        p.icon(
+            Icon::Sarj,
+            RectDip::new(right - 14.0, cy - 7.0, 14.0, 14.0),
+            c.c(tokens::color::SUCCESS),
+        );
+    }
+    left
 }
 
 /// Medya dışı modüllerin (adım 3 deseni) metni: kısa genişlemede ana metin, açıkta iki satır.
@@ -623,6 +693,11 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let r = c.shape.rect;
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     match c.phase {
+        Phase::Short if v.icon == system::ID => {
+            if let Some(n) = v.system() {
+                system::paint(p, c, n);
+            }
+        }
         Phase::Short if v.icon == update::NOTICE => notice(p, c, v),
         Phase::Short if v.icon == focus::ID => {
             p.icon(

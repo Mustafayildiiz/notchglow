@@ -36,6 +36,7 @@ use crate::placement;
 use crate::priority::Selector;
 use crate::scroll::{BROWSE_BACK, Scroll};
 use crate::state::{Effect, Input, Phase, SpringKind, Timer, Triggers};
+use crate::system;
 use crate::update::NOTICE_HOLD;
 use crate::view::{Inbox, Src, Style, View};
 
@@ -314,6 +315,8 @@ pub struct Notch {
     custom: config::Custom,
     /// Sistem pil durumu (B-01).
     battery: ng_platform::power::Battery,
+    /// Sistem olayı kısa genişlemesinin gösterim süresi (E-01).
+    system_hold: Duration,
     _appbar: Option<AppBar>,
     /// Yalnızca bulanıklığı olan temada tutulur.
     effects_watch: Option<EffectsWatch>,
@@ -405,6 +408,7 @@ impl Notch {
             views: Vec::new(),
             gpu: Some(gpu),
             battery: ng_platform::power::battery(),
+            system_hold: Duration::from_millis(u64::from(config.system_events.duration_ms)),
             _appbar: AppBar::register(lp),
             effects_watch: watch,
             winrt,
@@ -757,6 +761,37 @@ impl Notch {
         (self.views[i].layout.shape(Phase::Open).rect.h - before).abs() > 0.5
     }
 
+    /// Kısa genişlemenin içerik genişliği: güncelleme bildirimi ya da sistem olayı yazısına göre
+    /// (DirectWrite ölçümü), diğerleri en küçük genişlikte (`0.0`).
+    fn short_width(&self, i: usize) -> f32 {
+        if let Some(n) = self.notice_of(i) {
+            return n.width;
+        }
+        let v = &self.views[i];
+        let Some((_, s)) = v.pulse.as_ref() else {
+            return 0.0;
+        };
+        let (Some(n), Some(gpu)) = (s.system(), self.gpu.as_ref()) else {
+            return 0.0;
+        };
+        let next = v.pulses.front().map(|(_, s)| s.primary.as_str());
+        system::width(n, v.pulses.len(), next, |t, size, weight| {
+            gpu.text_width(t, size, weight)
+        })
+    }
+
+    /// Şu an kullanıcıya bir sistem olayı gösteriliyor mu (E-01, E-12).
+    fn shows_system(&self, i: usize) -> bool {
+        let v = &self.views[i];
+        v.machine.phase() == Phase::Short
+            && v.pulse.as_ref().is_some_and(|(_, s)| s.icon == system::ID)
+    }
+
+    /// Sistem olayı gösterim süresini günceller (E-01; yeniden kurulum gerekmez).
+    pub fn set_system_duration(&mut self, ms: u16) {
+        self.system_hold = Duration::from_millis(u64::from(ms));
+    }
+
     fn step(&mut self, i: usize, input: Input) {
         let fx = self.views[i].machine.step(input);
         self.apply(i, fx);
@@ -774,6 +809,13 @@ impl Notch {
                     if !(notice && t == Timer::Dwell) {
                         let d = if notice && t == Timer::Pulse {
                             NOTICE_HOLD
+                        } else if t == Timer::Pulse && self.shows_system(i) {
+                            // E-01: ayarlı gösterim süresi; E-12: sıradakiler en az 1,5 sn.
+                            if d == crate::state::QUEUE_STEP {
+                                self.system_hold.max(crate::state::QUEUE_STEP)
+                            } else {
+                                self.system_hold
+                            }
                         } else {
                             d
                         };
@@ -890,7 +932,7 @@ impl Notch {
         }
         if to == Phase::Short {
             // Bildirim yazısına göre genişler; diğer kısa genişlemeler en küçük genişlikte.
-            let w = self.notice_of(i).map_or(0.0, |n| n.width);
+            let w = self.short_width(i);
             self.views[i].layout.set_short_content(w);
         }
         let style = self.style();
@@ -2297,6 +2339,10 @@ impl Notch {
                 v.pulses.push_back((module, view.clone()));
             }
             self.step(i, Input::Pulse);
+            // Kısa genişleme sürerken kuyruk büyüdüyse noktalar ve "Sırada" ipucu güncellenir (E-12).
+            if self.shows_system(i) {
+                self.redraw(i);
+            }
         }
     }
 

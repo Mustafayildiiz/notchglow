@@ -221,6 +221,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-system"
+version = "0.3.0-alpha.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+]
+
+[[package]]
 name = "ng-mod-update"
 version = "0.3.0-alpha.1"
 dependencies = [
@@ -316,6 +324,7 @@ dependencies = [
  "ng-mod-lyrics",
  "ng-mod-media",
  "ng-mod-pomodoro",
+ "ng-mod-system",
  "ng-mod-update",
  "ng-notch",
  "ng-platform",
