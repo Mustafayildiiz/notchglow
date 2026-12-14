@@ -14,11 +14,22 @@ use ng_platform::pipe::server_exe;
 
 use crate::antigravity;
 use crate::claude::from_hook;
+use crate::codex;
 use crate::module::{ask_name, pipe_name};
 use crate::permission::{self, Answer, Ask, Decision};
 use crate::protocol::Message;
 use crate::question;
 use crate::reply;
+
+/// Hook kaynağını açıkça belirtir; `Auto` girdi şemasından algılar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HookSource {
+    #[default]
+    Auto,
+    Claude,
+    Antigravity,
+    Codex,
+}
 
 /// Girdiden okunan en çok bayt (araç girdisi büyük dosya içerebilir).
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
@@ -99,59 +110,179 @@ pub fn run_question(input: impl Read, dev: bool) -> Option<String> {
 /// Yanıt hook'u (`--agent-reply`, `Stop`): notch'ta yanıt yazılırsa agent devam eder.
 /// NotchGlow kapalıysa hemen döner; Antigravity katı JSON çıktısı beklediği için `{}` döner.
 pub fn run_reply(input: impl Read, dev: bool) -> Option<String> {
+    run_reply_with(input, dev, HookSource::Auto)
+}
+
+/// Açık kaynak seçimiyle `Stop` yanıt hook'u (`--agent-reply --source <kaynak>`).
+pub fn run_reply_with(input: impl Read, dev: bool, source: HookSource) -> Option<String> {
     let (text, ts) = read_input(input)?;
     let text = text.as_str();
-    if let Some(mut offer) = reply::from_hook(text, ts) {
-        offer.pids = ancestors();
-        let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
-        if answer.decision != Decision::Reply {
-            return None;
-        }
-        return reply::hook_output(&answer.text);
-    }
-    if antigravity::is_hook(text) {
-        if let Some(mut offer) = antigravity::from_stop_reply(text, ts)
-            && let Some(name) = ask_name(dev)
-        {
-            offer.pids = ancestors();
-            if let Some(answer) = ask(&name, &offer, reply::CLIENT_WAIT)
-                && answer.decision == Decision::Reply
-                && let Some(out) = antigravity::reply_hook_output(&answer.text)
-            {
-                return Some(out);
+    match source {
+        HookSource::Codex => {
+            if let Some(mut offer) = codex::from_stop_reply(text, ts) {
+                offer.pids = ancestors();
+                let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+                if answer.decision != Decision::Reply {
+                    return None;
+                }
+                return codex::reply_hook_output(&answer.text);
             }
+            None
         }
-        return Some("{}".to_owned());
+        HookSource::Claude => {
+            if let Some(mut offer) = reply::from_hook(text, ts) {
+                offer.pids = ancestors();
+                let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+                if answer.decision != Decision::Reply {
+                    return None;
+                }
+                return reply::hook_output(&answer.text);
+            }
+            None
+        }
+        HookSource::Antigravity => {
+            if let Some(mut offer) = antigravity::from_stop_reply(text, ts)
+                && let Some(name) = ask_name(dev)
+            {
+                offer.pids = ancestors();
+                if let Some(answer) = ask(&name, &offer, reply::CLIENT_WAIT)
+                    && answer.decision == Decision::Reply
+                    && let Some(out) = antigravity::reply_hook_output(&answer.text)
+                {
+                    return Some(out);
+                }
+            }
+            Some("{}".to_owned())
+        }
+        HookSource::Auto => {
+            if codex::is_hook(text) {
+                if let Some(mut offer) = codex::from_stop_reply(text, ts) {
+                    offer.pids = ancestors();
+                    let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+                    if answer.decision != Decision::Reply {
+                        return None;
+                    }
+                    return codex::reply_hook_output(&answer.text);
+                }
+                return None;
+            }
+            if let Some(mut offer) = reply::from_hook(text, ts) {
+                offer.pids = ancestors();
+                let answer = ask(&ask_name(dev)?, &offer, reply::CLIENT_WAIT)?;
+                if answer.decision != Decision::Reply {
+                    return None;
+                }
+                return reply::hook_output(&answer.text);
+            }
+            if antigravity::is_hook(text) {
+                if let Some(mut offer) = antigravity::from_stop_reply(text, ts)
+                    && let Some(name) = ask_name(dev)
+                {
+                    offer.pids = ancestors();
+                    if let Some(answer) = ask(&name, &offer, reply::CLIENT_WAIT)
+                        && answer.decision == Decision::Reply
+                        && let Some(out) = antigravity::reply_hook_output(&answer.text)
+                    {
+                        return Some(out);
+                    }
+                }
+                return Some("{}".to_owned());
+            }
+            None
+        }
     }
-    None
 }
 
 /// Hook girdisini okur: durumsa yollar, izin isteğiyse yanıt bekler. Dönen metin hook'un
 /// standart çıktısıdır.
 pub fn run_hook(input: impl Read, dev: bool) -> Option<&'static str> {
+    run_hook_with(input, dev, HookSource::Auto)
+}
+
+/// Açık kaynak seçimiyle durum/izin hook'u (`--agent-hook --source <kaynak>`).
+pub fn run_hook_with(input: impl Read, dev: bool, source: HookSource) -> Option<&'static str> {
     let (text, ts) = read_input(input)?;
     let text = text.as_str();
-    if let Some(question) = permission::from_hook(text, ts) {
-        let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
-        return permission::hook_output(answer.decision);
+    match source {
+        HookSource::Codex => {
+            if let Some(mut message) = codex::from_hook(text, ts)
+                && let Some(name) = pipe_name(dev)
+            {
+                message.pids = ancestors();
+                send(&name, &message);
+            }
+            None
+        }
+        HookSource::Claude => {
+            if let Some(question) = permission::from_hook(text, ts) {
+                let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
+                return permission::hook_output(answer.decision);
+            }
+            if let Some(mut message) = from_hook(text, ts) {
+                message.pids = ancestors();
+                if let Some(name) = pipe_name(dev) {
+                    send(&name, &message);
+                }
+            }
+            None
+        }
+        HookSource::Antigravity => {
+            if let Some(mut message) = antigravity::from_hook(text, ts)
+                && let Some(name) = pipe_name(dev)
+            {
+                message.pids = ancestors();
+                send(&name, &message);
+            }
+            Some("{}")
+        }
+        HookSource::Auto => {
+            if codex::is_hook(text) {
+                if let Some(mut message) = codex::from_hook(text, ts)
+                    && let Some(name) = pipe_name(dev)
+                {
+                    message.pids = ancestors();
+                    send(&name, &message);
+                }
+                return None;
+            }
+            if let Some(question) = permission::from_hook(text, ts) {
+                let answer = ask(&ask_name(dev)?, &question, ANSWER_WAIT)?;
+                return permission::hook_output(answer.decision);
+            }
+            if let Some(mut message) = from_hook(text, ts) {
+                message.pids = ancestors();
+                if let Some(name) = pipe_name(dev) {
+                    send(&name, &message);
+                }
+                return None;
+            }
+            if antigravity::is_hook(text) {
+                if let Some(mut message) = antigravity::from_hook(text, ts)
+                    && let Some(name) = pipe_name(dev)
+                {
+                    message.pids = ancestors();
+                    send(&name, &message);
+                }
+                return Some("{}");
+            }
+            None
+        }
     }
-    if let Some(mut message) = from_hook(text, ts) {
+}
+
+/// Codex `config.toml` `notify` komutundan argüman olarak gelen JSON yükünü yollar (`--codex-notify`).
+pub fn run_codex_notify(payload: &str, dev: bool) -> bool {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+    let payload = payload.trim_start_matches('\u{feff}');
+    if let Some(mut message) = codex::from_hook(payload, ts)
+        && let Some(name) = pipe_name(dev)
+    {
         message.pids = ancestors();
-        if let Some(name) = pipe_name(dev) {
-            send(&name, &message);
-        }
-        return None;
+        return send(&name, &message);
     }
-    if antigravity::is_hook(text) {
-        if let Some(mut message) = antigravity::from_hook(text, ts)
-            && let Some(name) = pipe_name(dev)
-        {
-            message.pids = ancestors();
-            send(&name, &message);
-        }
-        return Some("{}");
-    }
-    None
+    false
 }
 
 #[cfg(test)]
@@ -234,5 +365,15 @@ mod tests {
         let m = from_hook(r#"{"hook_event_name":"Stop","session_id":"s"}"#, 1).unwrap();
         assert!(!send(name, &m));
         assert!(run_hook("bozuk".as_bytes(), true).is_none());
+        assert!(!run_codex_notify("bozuk", true));
+    }
+
+    #[test]
+    fn explicit_codex_source_overrides_claude_event_name() {
+        let hook = br#"{"hook_event_name":"PreToolUse","session_id":"c1","cwd":"C:\\p\\Notchglow","tool_name":"Bash","tool_input":{"command":"cargo test"}}"#;
+        // Kaynak belirtilince aynı olay adı Codex olarak eşlenir ve boş döndürür.
+        assert!(run_hook_with(&hook[..], true, HookSource::Codex).is_none());
+        let parsed = codex::from_hook(std::str::from_utf8(hook).unwrap(), 1).unwrap();
+        assert_eq!(parsed.source, "codex");
     }
 }
