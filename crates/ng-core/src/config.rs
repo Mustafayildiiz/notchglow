@@ -503,7 +503,7 @@ pub struct Media {
     /// Albüm kapağının baskın rengiyle parıltı (X-01, "ayarlardan kapatılabilir").
     pub glow: bool,
     /// Müzik çalarken kapalı notch'ta ses dalgası yerine Işıl dans eder (X-03). `[notch] mascot`tan
-    /// bağımsız: boşta Işıl kapalıyken de müzikte dans edebilir.
+    /// bağımsız: boşta Işıl kapalıyken de müzikte dans edebilir. Varsayılan kapalı.
     pub dancer: bool,
     /// İlerleme çubuğunun biçimi (kullanıcı isteği 2026-11-29; ileride başka biçimler).
     pub progress_style: ProgressStyle,
@@ -524,7 +524,7 @@ impl Default for Media {
     fn default() -> Self {
         Self {
             glow: true,
-            dancer: true,
+            dancer: false,
             progress_style: ProgressStyle::default(),
         }
     }
@@ -735,8 +735,8 @@ pub struct Notch {
     /// `open_screen = "fixed"` iken açılacak modülün kimliği (ör. `"media"`).
     #[serde(deserialize_with = "lenient_module")]
     pub open_screen_module: String,
-    /// Kapalı notch'ta piksel maskot Işıl (X-03; "ayarlardan kapatılabilir"). Varsayılan açık.
-    #[serde(deserialize_with = "lenient_true")]
+    /// Kapalı notch'ta piksel maskot Işıl (X-03; "ayarlardan açılıp kapatılabilir"). Varsayılan kapalı.
+    #[serde(deserialize_with = "lenient_false")]
     pub mascot: bool,
     /// Boşta kapalı notch içeriği (B-01).
     #[serde(deserialize_with = "lenient")]
@@ -746,10 +746,10 @@ pub struct Notch {
 pub const DEFAULT_HOTKEY: &str = "Win+Alt+N";
 pub const DEFAULT_OPEN_MODULE: &str = "media";
 
-/// Varsayılanı `true` olan mantıksal alan; bozuk değer varsayılana (açık) düşer.
-fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+/// Varsayılanı `false` olan mantıksal alan; bozuk değer varsayılana (kapalı) düşer.
+fn lenient_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     let v = toml::Value::deserialize(d)?;
-    Ok(v.as_bool().unwrap_or(true))
+    Ok(v.as_bool().unwrap_or(false))
 }
 
 fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -783,7 +783,7 @@ impl Default for Notch {
             priority: PriorityItem::DEFAULT_ORDER.to_vec(),
             open_screen: OpenScreen::default(),
             open_screen_module: DEFAULT_OPEN_MODULE.to_owned(),
-            mascot: true,
+            mascot: false,
             idle_content: IdleContent::default(),
         }
     }
@@ -1313,8 +1313,8 @@ auto_open = false
     }
 
     #[test]
-    fn dancer_defaults_on_and_survives_bad_value() {
-        assert!(Media::default().dancer);
+    fn dancer_defaults_off_and_survives_bad_value() {
+        assert!(!Media::default().dancer);
         let d = temp_dir("dancer");
         let p = d.join(FILE_NAME);
         fs::write(
@@ -1324,20 +1324,20 @@ dancer = 3
 ",
         )
         .unwrap();
-        assert!(load(&p).0.media.dancer, "bozuk değer varsayılana düşer");
+        assert!(!load(&p).0.media.dancer, "bozuk değer varsayılana düşer");
         fs::write(
             &p,
             "[media]
-dancer = false
+dancer = true
 ",
         )
         .unwrap();
-        assert!(!load(&p).0.media.dancer);
+        assert!(load(&p).0.media.dancer);
     }
 
     #[test]
-    fn mascot_defaults_on_and_survives_bad_value() {
-        assert!(Notch::default().mascot, "X-03 varsayılan açık");
+    fn mascot_defaults_off_and_survives_bad_value() {
+        assert!(!Notch::default().mascot, "X-03 varsayılan kapalı");
         let d = temp_dir("mascot");
         let p = d.join(FILE_NAME);
         fs::write(
@@ -1349,15 +1349,15 @@ mascot = \"belki\"
         .unwrap();
         let (cfg, out) = load(&p);
         assert_eq!(out, LoadOutcome::Loaded);
-        assert!(cfg.notch.mascot, "bozuk değer varsayılana düşer");
+        assert!(!cfg.notch.mascot, "bozuk değer varsayılana düşer");
         fs::write(
             &p,
             "[notch]
-mascot = false
+mascot = true
 ",
         )
         .unwrap();
-        assert!(!load(&p).0.notch.mascot);
+        assert!(load(&p).0.notch.mascot);
     }
 
     #[test]
