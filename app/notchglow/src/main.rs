@@ -21,7 +21,7 @@ use ng_core::i18n::I18n;
 use ng_core::timer::TimerId;
 use ng_core::{
     Command, Event, EventBus, EventSender, ModuleHost, PomodoroCommand, SettingChange,
-    UpdateCommand, logging,
+    SystemSignal, UpdateCommand, logging,
 };
 use ng_notch::{DevOptions, Notch, Texts};
 use ng_platform::event_loop::{APP_TIMER_BASE, Control, EventLoop, Signal};
@@ -445,6 +445,28 @@ fn main() {
         let _ = accent_tx.send(Event::AccentChanged);
     })
     .ok();
+    let audio_tx = bus.sender();
+    let _audio_watch = ng_platform::audio_watch::AudioWatch::start(move |c| {
+        let sig = match c {
+            ng_platform::audio_watch::AudioChange::Volume { percent, muted } => {
+                SystemSignal::Volume { percent, muted }
+            }
+            ng_platform::audio_watch::AudioChange::Mic { muted } => SystemSignal::Mic { muted },
+        };
+        let _ = audio_tx.send(Event::System(sig));
+    });
+    let wifi_tx = bus.sender();
+    let _wifi_watch = ng_platform::wifi::WifiWatch::start(move |connected, ssid| {
+        let _ = wifi_tx.send(Event::System(SystemSignal::Wifi { connected, ssid }));
+    });
+    let radio_tx = bus.sender();
+    let _radio_watch = ng_platform::radio::RadioWatch::start(move |ev| {
+        let sig = match ev {
+            ng_platform::radio::RadioEvent::Bluetooth(on) => SystemSignal::BluetoothRadio(on),
+            ng_platform::radio::RadioEvent::AllOff(off) => SystemSignal::RadiosOff(off),
+        };
+        let _ = radio_tx.send(Event::System(sig));
+    });
     let loop_host = Rc::clone(&host);
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);
@@ -496,6 +518,14 @@ fn main() {
             Signal::DisplayChanged => {
                 let count = ng_platform::monitor::all().len();
                 if let Some(v) = system.on_monitors(count) {
+                    let _ = tx.send(Event::Pulse {
+                        module: ng_mod_system::ID,
+                        view: Box::new(v),
+                    });
+                }
+            }
+            Signal::Brightness(pct) => {
+                if let Some(v) = system.on_brightness(pct) {
                     let _ = tx.send(Event::Pulse {
                         module: ng_mod_system::ID,
                         view: Box::new(v),
@@ -561,6 +591,15 @@ fn main() {
                 Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win)),
                 Event::CalendarStatus(st) => settings.on_calendar(st, &shown(&cfg, win)),
+                Event::System(sig) => {
+                    if let Some(v) = system.on_signal(sig) {
+                        let pulse = Event::Pulse {
+                            module: ng_mod_system::ID,
+                            view: Box::new(v),
+                        };
+                        with_notch(&mut notch, |n| n.on_event(&pulse));
+                    }
+                }
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
                     next = Some(apply_setting(cfg_file.as_mut(), &base, change));

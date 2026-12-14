@@ -75,6 +75,8 @@ pub enum Signal {
     PowerStatus,
     /// Güç modu değişti (pil tasarrufu / dengeli / en iyi performans; E-06).
     PowerMode(crate::power::PowerMode),
+    /// Ekran parlaklığı değişti (0..=100; E-09 / X-04).
+    Brightness(u8),
     /// Caps Lock ya da Num Lock basıldı; `bool`: şimdi açık mı (E-04, E-11).
     LockChanged(crate::locks::LockKey, bool),
     /// Ekran bağlantısı ya da çözünürlük değişti (`WM_DISPLAYCHANGE`; E-09).
@@ -304,11 +306,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             call_handler(Signal::PowerStatus);
             LRESULT(1)
         }
-        // PBT_POWERSETTINGCHANGE (0x8013): pil tasarrufu ya da güç şeması kişiliği (E-06).
+        // PBT_POWERSETTINGCHANGE (0x8013): pil tasarrufu, güç şeması kişiliği ya da parlaklık (E-06, E-09).
         WM_POWERBROADCAST if wparam.0 == 0x8013 => {
             // SAFETY: Bu mesajda lparam geçerli bir POWERBROADCAST_SETTING göstericisidir.
-            if let Some(mode) = unsafe { crate::power::on_setting_change(lparam.0) } {
-                call_handler(Signal::PowerMode(mode));
+            match unsafe { crate::power::on_setting_change(lparam.0) } {
+                Some(crate::power::PowerBroadcast::Mode(mode)) => {
+                    call_handler(Signal::PowerMode(mode));
+                }
+                Some(crate::power::PowerBroadcast::Brightness(pct)) => {
+                    call_handler(Signal::Brightness(pct));
+                }
+                None => {}
             }
             LRESULT(1)
         }

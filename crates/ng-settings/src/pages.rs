@@ -106,6 +106,10 @@ pub const SYS_POWER: u32 = 1601;
 pub const SYS_DISPLAY: u32 = 1602;
 pub const SYS_LOCKS: u32 = 1603;
 pub const SYS_POWER_MODE: u32 = 1604;
+pub const SYS_AUDIO: u32 = 1605;
+pub const SYS_BLUETOOTH: u32 = 1606;
+pub const SYS_WIFI: u32 = 1607;
+pub const SYS_RADIOS: u32 = 1608;
 pub const ID_CAL_ADD_OK: u32 = 2200;
 pub const ID_CAL_FIELD: u32 = 2201;
 /// Alanda görünen en çok karakter.
@@ -1372,8 +1376,15 @@ impl Builder<'_> {
                 SystemEventKind::Power,
             ),
             (
+                SYS_AUDIO,
+                Icon::Ses,
+                "settings-system-audio",
+                s.audio,
+                SystemEventKind::Audio,
+            ),
+            (
                 SYS_DISPLAY,
-                Icon::Ekran,
+                Icon::Parlaklik,
                 "settings-system-display",
                 s.display,
                 SystemEventKind::Display,
@@ -1386,11 +1397,32 @@ impl Builder<'_> {
                 SystemEventKind::Locks,
             ),
             (
+                SYS_BLUETOOTH,
+                Icon::Bluetooth,
+                "settings-system-bluetooth",
+                s.bluetooth,
+                SystemEventKind::Bluetooth,
+            ),
+            (
                 SYS_POWER_MODE,
                 Icon::Yaprak,
                 "settings-system-power-mode",
                 s.power_mode,
                 SystemEventKind::PowerMode,
+            ),
+            (
+                SYS_WIFI,
+                Icon::Wifi,
+                "settings-system-wifi",
+                s.wifi,
+                SystemEventKind::Wifi,
+            ),
+            (
+                SYS_RADIOS,
+                Icon::Ucak,
+                "settings-system-radios",
+                s.radios,
+                SystemEventKind::Radios,
             ),
         ];
         for (id, icon, key, on, kind) in rows {

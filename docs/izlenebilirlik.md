@@ -65,16 +65,16 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031, 0039; crates/ng-mod-agent protokol, oturum takibi, Claude Code ve Antigravity (`antigravity.rs`) eşlemesi, yerel kanal |
 | E-01 | Z | 3 | yapıldı | ADR 0041; `ng-mod-system`, `ng-notch/src/system.rs` kısa genişleme, `[system_events] duration_ms` (1–5 sn) |
 | E-02 | O | 3 | yapıldı | ADR 0041; `ng-mod-system::SystemTracker::on_battery` (şarj tak/çıkar, %20/%10 uyarıları, kalan süre), `PBT_APMPOWERSTATUSCHANGE` |
-| E-03 | O | 3 | planlandı |  |
+| E-03 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; Core Audio (`ng-platform/src/audio_watch.rs`), `on_volume`/`on_mic`, ses HUD (320 DIP) ve mikrofon açık/kapalı |
 | E-04 | O | 3 | yapıldı | ADR 0041; spike 06: Raw Input (`ng-platform/src/locks.rs`), `on_lock` |
-| E-05 | O | 3 | planlandı |  |
+| E-05 | O | 3 | kısmen (kullanıcı denemesi bekliyor) | ADR 0041; WinRT `Radio` Bluetooth radyo açık/kapalı (`on_bluetooth_radio`); aygıt bağlama/pil Dilim 4c'de |
 | E-06 | O | 3 | yapıldı | ADR 0041; `RegisterPowerSettingNotification` (`GUID_POWER_SAVING_STATUS`, `GUID_POWERSCHEME_PERSONALITY`), `on_power_mode` |
-| E-07 | O | 3 | planlandı |  |
-| E-08 | Ol | 3 | yapılıyor | spike 06: Radio.StateChanged, "radyolar kapandı/açıldı" |
-| E-09 | Ol | 3 | yapılıyor | ekran takma/çıkarma yapıldı (ADR 0041, `WM_DISPLAYCHANGE`); parlaklık HUD (X-04) Dilim 4b'de |
-| E-10 | Z | 3 | yapıldı | ADR 0041; Ayarlar › Sistem olayları (`ng-settings`, `SystemToggle`), canlı Raw Input aç/kapa |
-| E-11 | Z | 3 | yapıldı | ADR 0041; `ng_platform::locks::filter_vk` tek giriş noktası, birim testli (hiçbir tuş vuruşu saklanmaz/loglanmaz) |
-| E-12 | O | 3 | yapıldı | ADR 0041; `state::Machine` kuyruğu (`QUEUE_STEP`), `system::paint` nokta göstergesi + `"Sırada: …"` |
+| E-07 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `ng-platform/src/wifi.rs` (`WlanRegisterNotification`), `on_wifi` (SSID loglanmaz/saklanmaz) |
+| E-08 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041, spike 06; `ng-platform/src/radio.rs` (`Radio::StateChanged`), `on_radios_off` |
+| E-09 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `WM_DISPLAYCHANGE` ekran takma/çıkarma + `GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS` parlaklık HUD (`X-04`) |
+| E-10 | Z | 3 | yapıldı | ADR 0041; Ayarlar › Sistem olayları 8 anahtar (Figma `250:133851`, `ng-settings`, `SystemToggle`) |
+| E-11 | Z | 3 | yapıldı | ADR 0041; `ng_platform::locks::filter_vk` tek giriş noktası (tuş vuruşu/SSID saklanmaz/loglanmaz) |
+| E-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `system::coalesce` aynı grup yerinde güncelleme, farklı gruplarda `state::Machine` kuyruğu (`QUEUE_STEP`), nokta göstergesi + `"Sırada: …"` |
 | B-01 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0040; `ng-core::config::IdleContent` (`clock \| date \| battery \| empty`, varsayılan `clock`), `SettingChange::IdleContent`, Ayarlar › Notch › "Boşta görünüm", `ng-platform::power` (`PBT_APMPOWERSTATUSCHANGE`), `ng-notch::paint::paint_idle_pill` (Figma `248:19868`–`248:19924`) |
 | B-02 | O | 3 | yapıldı | ADR 0040; `ng-notch::runtime::idle_timer_wait`: zamanlayıcı yalnızca görünürken ve `Saat` (dakika sınırı) ya da `Tarih` (gece yarısı) seçiliyken çalışır; `Pil yüzdesi` ve `Boş` modlarında sıfır zamanlayıcı (NF-04) |
 | A-05 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |
@@ -85,7 +85,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-01 | O | 1 | yapıldı | kapaktan baskın renk (`ng_mod_media::color`); v2 (2026-11-30): gövde albüm tonunda, ton temanın yüzey rengine `fx/album-tint-strength` oranında karışır (`paint::album_tint`); dış parıltı Liquid Glass'ta kapalı (`fx/glow-strength` 0), diğer temalarda duruyor; `[media] glow` ile kapatılır |
 | X-02 | O | 4 | planlandı |  |
 | X-03 | D | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0027; `firefly::paint_mascot`, `Mood`, `[notch] mascot`. Boşta ve odak çalışıyor; müzikte dalganın yerinde dans (`[media] dancer`); agent durumları (çalışıyor/soru/hata) çizili, kaynak Faz 3 agent modülü |
-| X-04 | O | 3 | planlandı |  |
+| X-04 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; Figma `248:20691` & `248:20817` ses ve parlaklık 320 DIP kaydırıcı HUD (`SystemNotice::slider`) |
 | X-05 | D | 6 | planlandı |  |
 | X-06 | D | 6 | planlandı |  |
 | X-07 | O | 3 | planlandı |  |

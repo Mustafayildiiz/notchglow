@@ -13,8 +13,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
-    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, TrackKey,
-    UpdateStatus, ViewState, Volume,
+    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, SystemSignal,
+    TrackKey, UpdateStatus, ViewState, Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -95,6 +95,8 @@ pub enum Event {
     CalendarSetup(Box<CalendarSetup>),
     /// Takvim bağlantılarının durumu (ayarlar sayfası gösterir).
     CalendarStatus(Vec<CalendarSourceStatus>),
+    /// Arka plan sistem olayı izleyicilerinden gelen sinyal (ses, Wi-Fi, radyo; E-03..E-08).
+    System(SystemSignal),
     /// Uygulama kapanıyor.
     Shutdown,
 }

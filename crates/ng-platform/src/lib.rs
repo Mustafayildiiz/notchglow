@@ -22,7 +22,10 @@
 //! - [`uia`]: kendi çizdiğimiz pencerenin UI Automation sağlayıcısı
 //! - [`pipe`]: yalnızca aynı kullanıcıya açık yerel isimlendirilmiş kanal
 //! - [`power`]: sistem pil yüzdesi, şarj durumu ve güç modu (B-01, E-06)
+//! - [`audio_watch`]: sistem ses düzeyi ve mikrofon durumu (E-03, X-04)
 //! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
+//! - [`radio`]: kablosuz radyolar ve Bluetooth durumu (E-05, E-08)
+//! - [`wifi`]: Wi-Fi bağlantı olayları (E-07)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
@@ -37,6 +40,7 @@ pub mod alarm;
 pub mod app_icon;
 pub mod appwin;
 pub mod audio;
+pub mod audio_watch;
 pub mod autostart;
 pub mod clipboard;
 pub mod clock;
@@ -58,12 +62,14 @@ pub mod open;
 pub mod pipe;
 pub mod power;
 pub mod process;
+pub mod radio;
 pub mod shell;
 pub mod single_instance;
 pub mod sound;
 pub mod tray;
 pub mod uia;
 pub mod watch;
+pub mod wifi;
 pub mod window;
 
 mod wide;
