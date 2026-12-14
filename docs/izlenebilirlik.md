@@ -59,9 +59,9 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | R-04 | O | 4 | planlandı |  |
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
-| A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033, 0039; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code ve Antigravity `PostToolUse`); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
-| A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık, kapalı hapta yanıt ipucu Figma `363:43052`), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
-| A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
+| A-01 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0030, 0031, 0033, 0039, 0043; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code, Antigravity `PostToolUse` ve Codex `--source codex` / `--codex-notify`); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
+| A-02 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık, kapalı hapta yanıt ipucu Figma `363:43052`), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
+| A-03 | Ol | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0030, 0031, 0039, 0043; crates/ng-mod-agent protokol, oturum takibi, Claude Code, Antigravity (`antigravity.rs`) ve Codex CLI (`codex.rs`, `--source codex` / `--codex-notify`) bağlayıcıları, yerel kanal |
 | E-01 | Z | 3 | yapıldı | ADR 0041; `ng-mod-system`, `ng-notch/src/system.rs` kısa genişleme, `[system_events] duration_ms` (1–5 sn) |
 | E-02 | O | 3 | yapıldı | ADR 0041; `ng-mod-system::SystemTracker::on_battery` (şarj tak/çıkar, %20/%10 uyarıları, kalan süre), `PBT_APMPOWERSTATUSCHANGE` |
@@ -77,7 +77,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `system::coalesce` aynı grup yerinde güncelleme, farklı gruplarda `state::Machine` kuyruğu (`QUEUE_STEP`), nokta göstergesi + `"Sırada: …"` |
 | B-01 | Z | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0040; `ng-core::config::IdleContent` (`clock \| date \| battery \| empty`, varsayılan `clock`), `SettingChange::IdleContent`, Ayarlar › Notch › "Boşta görünüm", `ng-platform::power` (`PBT_APMPOWERSTATUSCHANGE`), `ng-notch::paint::paint_idle_pill` (Figma `248:19868`–`248:19924`) |
 | B-02 | O | 3 | yapıldı | ADR 0040; `ng-notch::runtime::idle_timer_wait`: zamanlayıcı yalnızca görünürken ve `Saat` (dakika sınırı) ya da `Tarih` (gece yarısı) seçiliyken çalışır; `Pil yüzdesi` ve `Boş` modlarında sıfır zamanlayıcı (NF-04) |
-| A-05 | O | 3 | yapılıyor | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |
+| A-05 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0032; crates/ng-notch/src/agent.rs ışık nabzı, Işıl agent duruşları |
 | U-01 | O | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-02 | Z | 4 | yapılıyor | spike 05, ADR 0007 |
 | U-03 | O | 4 | planlandı | ADR 0007 |
@@ -124,8 +124,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-09 | O | 5 | planlandı |  |
 | X-11 | D | 2 | kısmen | ADR 0027; göz kırpma (4–8 sn) ve hareketi azalt hazır. Uçuş ve pil %15 animasyonu bildirim/pil modülü gelince |
 | S-10 | O | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0025; seçimler anında ayar olarak yazılır: gerçek notch ve pencerenin kendisi temalanır. Işıl ve taskbar önizlemesi o modüller gelince |
-| NF-01 | — | 0→2 | yapılıyor | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50) |
-| NF-02 | — | 0→2 | yapılıyor | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50) |
+| NF-01 | — | 0→3 | yapıldı | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50); Faz 3 kapanış: ürün derlemesi boşta %0,020 (`364bf94`, `olcumler.md`) |
+| NF-02 | — | 0→3 | yapıldı | ADR 0004; ng-platform `process::trim_working_set`; notchglow.exe statik hap 0,94 MB; adım 3 kapı (45d6cda): ürün varsayılanı 1,08 MB, Liquid Glass görünür 0,98 MB, her monitörde 1,08 MB (olcumler.md); Faz 1 kapanış: private WS 3,40 MB (d7eeb50); Faz 3 kapanış: private WS 0,91 MB (`364bf94`) |
 | NF-03 | — | 1 | yapılıyor | spike 01: 144 Hz, geç kare 0; elle kare denetimi v1 kapısında (Faz 2) |
 | NF-04 | — | 0 | yapılıyor | crates/ng-core/src/event.rs, timer.rs; ng-platform/src/event_loop.rs; ayar klasörü değişim bildirimiyle izlenir (ng-platform/src/watch.rs) |
 | NF-05 | — | 2 | kısmen (çoklu monitör denenmedi) | Ekran/çözünürlük/DPI değişimi: `WM_DISPLAYCHANGE`/`WM_DPICHANGED` görünümleri yeniden kurar. Uykudan dönüş: `WM_POWERBROADCAST` (`PBT_APMRESUMEAUTOMATIC`) → `Signal::Resume` → `Notch::on_resume` yeniden kurar; sahte mesajla denendi, gerçek uyku denenmedi. Gezgin yeniden başlayınca tepsi simgesi yenilenir (`TaskbarCreated`); notch Gezgin'e bağlı değil. Görev çubuğunu gizleme Faz 5 |
@@ -136,4 +136,4 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | NF-10 | — | 0 | yapılıyor | crates/ng-core/src/i18n.rs; i18n/*.ftl |
 | NF-11 | — | 0 | yapılıyor | crates/ng-core/src/module.rs, event.rs, present.rs (ADR 0008: `Present`/`Withdraw`/`Pulse`) |
 | NF-12 | — | 2 | yapıldı | Tek taşınabilir exe, kurulum yok; ayar ve durum kullanıcı klasöründe (ADR 0007, ADR 0016). Bildirim kimlik paketi isteğe bağlı kalır |
-| NF-13 | — | 3 | yapılıyor | spike 01 mod C (compositor animasyonu); agent ışığı yalnızca durum sürerken, kaba adımlı (ADR 0032); Antigravity `PreToolUse` nabzı ölçüldü (`docs/olcumler.md`: CPU %0,052, Private WS 2,62 MB, 30 s) |
+| NF-13 | — | 3 | yapıldı | spike 01 mod C (compositor animasyonu); agent ışığı yalnızca durum sürerken, kaba adımlı (ADR 0032); Antigravity `PreToolUse` nabzı ölçüldü (`docs/olcumler.md`: CPU %0,052, Private WS 2,62 MB, 30 s) |
