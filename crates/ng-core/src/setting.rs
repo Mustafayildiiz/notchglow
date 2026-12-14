@@ -8,7 +8,7 @@
 use crate::config::{
     Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
     IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
-    SystemEvents, ThemeChoice, ToneChoice, Visibility, ranges,
+    Shelf, SystemEvents, ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -96,6 +96,14 @@ pub enum SettingChange {
     /// Karartılmayacak uygulama ekler (exe adı; F-03).
     AllowAdd(String),
     AllowRemove(String),
+    /// Pano geçmişi üst sınırı (10..=200; R-02).
+    ShelfLimit(u16),
+    /// Parola yöneticisi içeriklerini atlama (R-03).
+    ShelfSkipPasswords(bool),
+    /// Pano görsellerini saklama (8.1 #15).
+    ShelfSaveImages(bool),
+    /// Pano geçmişini temizle düğmesi (dosyada alan değiştirmez).
+    ShelfClearClipboard,
     /// Bütün ayarları varsayılana döndürür.
     Reset,
     /// Özelleştirme (V-06): `None` temanın vurgusu.
@@ -214,6 +222,10 @@ impl SettingChange {
                 }
             }
             Self::AllowRemove(exe) => c.focus.allow.retain(|e| e != exe),
+            Self::ShelfLimit(v) => c.shelf.limit = Shelf::clamp_limit(*v),
+            Self::ShelfSkipPasswords(v) => c.shelf.skip_passwords = *v,
+            Self::ShelfSaveImages(v) => c.shelf.save_images = *v,
+            Self::ShelfClearClipboard => {}
             Self::Reset => {
                 // Karşılama bir daha açılmaz.
                 let done = c.general.first_run_done;
@@ -592,5 +604,21 @@ language = \"en\"
         )
         .expect("okunur");
         assert!(old.general.first_run_done);
+    }
+
+    #[test]
+    fn shelf_settings_apply_and_clamp() {
+        use SettingChange as S;
+        let mut c = Config::default();
+        S::ShelfLimit(5).apply(&mut c);
+        assert_eq!(c.shelf.limit, Shelf::MIN_LIMIT);
+        S::ShelfLimit(500).apply(&mut c);
+        assert_eq!(c.shelf.limit, Shelf::MAX_LIMIT);
+        S::ShelfSkipPasswords(false).apply(&mut c);
+        assert!(!c.shelf.skip_passwords);
+        S::ShelfSaveImages(false).apply(&mut c);
+        assert!(!c.shelf.save_images);
+        S::ShelfClearClipboard.apply(&mut c);
+        assert_eq!(c.shelf.limit, Shelf::MAX_LIMIT);
     }
 }

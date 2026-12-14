@@ -31,6 +31,7 @@ pub struct Config {
     pub agent: Agent,
     pub calendar: Calendar,
     pub focus: Focus,
+    pub shelf: Shelf,
     pub custom: Custom,
     /// Sistem olayları (E-01, E-10; ADR 0041).
     pub system_events: SystemEvents,
@@ -503,6 +504,62 @@ impl<'de> Deserialize<'de> for Calendar {
     }
 }
 
+/// Raf ve pano ayarları (R-01..R-03, 8.1 #15).
+///
+/// Varsayılanı `true` olan alanlar hoşgörülü okuma için elle ayrıştırılır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Shelf {
+    /// Pano geçmişinde tutulacak en fazla öğe sayısı (10..=200; varsayılan 50).
+    pub limit: u16,
+    /// Parola yöneticilerinin işaretlediği içerikler geçmişe alınmaz (R-03).
+    pub skip_passwords: bool,
+    /// Pano görselleri diskte saklanır; kapalıyken yalnız metin tutulur (8.1 #15).
+    pub save_images: bool,
+}
+
+impl Shelf {
+    pub const MIN_LIMIT: u16 = 10;
+    pub const MAX_LIMIT: u16 = 200;
+    pub const DEFAULT_LIMIT: u16 = 50;
+
+    pub fn clamp_limit(limit: u16) -> u16 {
+        limit.clamp(Self::MIN_LIMIT, Self::MAX_LIMIT)
+    }
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Self {
+            limit: Self::DEFAULT_LIMIT,
+            skip_passwords: true,
+            save_images: true,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Shelf {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let limit = v
+            .get("limit")
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| u16::try_from(n).ok())
+            .map_or(def.limit, Self::clamp_limit);
+        Ok(Self {
+            limit,
+            skip_passwords: v
+                .get("skip_passwords")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.skip_passwords),
+            save_images: v
+                .get("save_images")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.save_images),
+        })
+    }
+}
+
 /// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
 ///
 /// Varsayılanı `true` olan alan [`lenient`] ile okunamaz (bkz. [`Triggers`]); elle okunur.
@@ -827,6 +884,7 @@ impl Default for Config {
             agent: Agent::default(),
             calendar: Calendar::default(),
             focus: Focus::default(),
+            shelf: Shelf::default(),
             system_events: SystemEvents::default(),
             custom: Custom::default(),
             themes: Vec::new(),
@@ -1470,5 +1528,24 @@ font = 110
         }
         let bad: Config = toml::from_str("[notch]\nidle_content = \"sicaklik\"\n").unwrap();
         assert_eq!(bad.notch.idle_content, IdleContent::Clock);
+    }
+
+    #[test]
+    fn shelf_defaults_clamp_and_survive_bad_fields() {
+        let cfg = Config::default();
+        assert_eq!(cfg.shelf.limit, 50);
+        assert!(cfg.shelf.skip_passwords);
+        assert!(cfg.shelf.save_images);
+
+        let parsed: Config = toml::from_str(
+            "[shelf]\nlimit = 999\nskip_passwords = false\nsave_images = \"hayir\"\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.shelf.limit, Shelf::MAX_LIMIT);
+        assert!(!parsed.shelf.skip_passwords);
+        assert!(parsed.shelf.save_images);
+
+        let low: Config = toml::from_str("[shelf]\nlimit = 1\n").unwrap();
+        assert_eq!(low.shelf.limit, Shelf::MIN_LIMIT);
     }
 }

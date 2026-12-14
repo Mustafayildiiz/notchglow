@@ -13,6 +13,9 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::DataExchange::{
+    AddClipboardFormatListener, RemoveClipboardFormatListener,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
@@ -21,9 +24,9 @@ use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, MSG,
     PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage, WINDOW_STYLE,
-    WM_APP, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_POWERBROADCAST,
-    WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    WM_APP, WM_CLIPBOARDUPDATE, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_HOTKEY, WM_INPUT,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::PCWSTR;
 
@@ -91,6 +94,8 @@ pub enum Signal {
     LockChanged(crate::locks::LockKey, bool),
     /// Ekran bağlantısı ya da çözünürlük değişti (`WM_DISPLAYCHANGE`; E-09).
     DisplayChanged,
+    /// Sistem panosu güncellendi (`WM_CLIPBOARDUPDATE`; R-02).
+    ClipboardUpdate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +168,7 @@ impl TimerHandle {
 pub struct EventLoop {
     hwnd: HWND,
     session_notified: bool,
+    clipboard_listened: bool,
 }
 
 /// Caps/Num Lock izlemesini döngü başladıktan sonra da açıp kapatmak için tutamak (E-10).
@@ -210,9 +216,11 @@ impl EventLoop {
             shell::LOOP_HWND.with(|h| h.set(hwnd.0 as isize));
             let session_notified =
                 WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
+            let clipboard_listened = AddClipboardFormatListener(hwnd).is_ok();
             Ok(Self {
                 hwnd,
                 session_notified,
+                clipboard_listened,
             })
         }
     }
@@ -268,6 +276,10 @@ impl EventLoop {
         };
         HANDLER.with(|h| *h.borrow_mut() = None);
         shell::LOOP_HWND.with(|h| h.set(0));
+        if self.clipboard_listened {
+            // SAFETY: Pencere bu iş parçacığında `AddClipboardFormatListener` ile kaydedildi.
+            let _ = unsafe { RemoveClipboardFormatListener(self.hwnd) };
+        }
         if self.session_notified {
             // SAFETY: Pencere bu iş parçacığında `WTSRegisterSessionNotification` ile kaydedildi.
             let _ = unsafe { WTSUnRegisterSessionNotification(self.hwnd) };
@@ -377,6 +389,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         }
         WM_DISPLAYCHANGE => {
             call_handler(Signal::DisplayChanged);
+            LRESULT(0)
+        }
+        WM_CLIPBOARDUPDATE => {
+            call_handler(Signal::ClipboardUpdate);
             LRESULT(0)
         }
         WM_ENDSESSION if wparam.0 != 0 => {
