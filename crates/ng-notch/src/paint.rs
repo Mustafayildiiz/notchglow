@@ -129,6 +129,10 @@ pub struct Texts {
     pub system_volume: String,
     /// Sistem olayı HUD sessiz etiketi ("Sessiz" / "Muted").
     pub system_volume_muted: String,
+    /// Gizlilik noktası ipucu başlıkları (N-12).
+    pub privacy_camera: String,
+    pub privacy_mic: String,
+    pub privacy_unknown_app: String,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -199,6 +203,9 @@ impl Texts {
             },
             system_volume: i.t("system-volume"),
             system_volume_muted: i.t("system-volume-muted"),
+            privacy_camera: i.t("privacy-camera"),
+            privacy_mic: i.t("privacy-mic"),
+            privacy_unknown_app: i.t("privacy-unknown-app"),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -320,6 +327,8 @@ pub(crate) struct Ctx<'a> {
     pub idle_content: IdleContent,
     /// Sistem pil durumu (B-01).
     pub battery: Battery,
+    /// Kapalı/hover notch gizlilik göstergesi: `(kamera, mikrofon)` (N-12).
+    pub privacy: (bool, bool),
     /// Bu bağlam geçiş katmanını çiziyor: Işıl yerini ayırır ama çizilmez; yerleşince belirir
     /// (şekil küçülürken Işıl'ın hedef yerinde asılı kalması bozuk görünüyordu).
     pub in_flight: bool,
@@ -399,6 +408,7 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
         }
         agent::content(p, c, v, d);
+        paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;
     }
@@ -407,6 +417,7 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
         }
         calendar::content(p, c, v, d);
+        paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;
     }
@@ -415,11 +426,53 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
         }
         pomodoro::paint::content(p, c, v, d);
+        paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;
     }
     open_content(p, c);
+    paint_privacy_dots(p, c);
     focus_ring(p, c);
+}
+
+/// Kapalı / hover notch'ta gizlenemeyen kamera ve mikrofon noktaları (N-12, Figma `108:4718`).
+fn paint_privacy_dots(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    if !matches!(c.phase, Phase::Closed | Phase::Hover) {
+        return;
+    }
+    let Some(area) = panel::privacy_dots_rect(
+        c.shape.rect.w,
+        c.shape.rect.h,
+        c.content.is_some(),
+        c.privacy,
+    ) else {
+        return;
+    };
+    let mut x = area.x;
+    let dots = [
+        (c.privacy.0, c.c(tokens::color::SUCCESS)),
+        (c.privacy.1, c.c(tokens::color::WARNING)),
+    ];
+    for (on, color) in dots {
+        if !on {
+            continue;
+        }
+        let dot = c.at(RectDip::new(
+            x,
+            area.y,
+            panel::PRIVACY_DOT,
+            panel::PRIVACY_DOT,
+        ));
+        if c.content.is_some() {
+            // Modül içeriğinin üstünde ayırt edici ince gövde halkası.
+            p.fill_shape(
+                rounded(dot.inflate(1.5), panel::PRIVACY_DOT / 2.0 + 1.5),
+                c.look.surface(),
+            );
+        }
+        p.fill_shape(rounded(dot, panel::PRIVACY_DOT / 2.0), color);
+        x += panel::PRIVACY_DOT + panel::PRIVACY_GAP;
+    }
 }
 
 /// V-08 klavye odak halkası (Figma `128:1898`): `color/focus-ring`, 2 px çizgi, öğeden 2 px
@@ -541,14 +594,25 @@ fn paint_idle_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
         let at = c.at(panel::mascot(r.w, r.h));
         crate::firefly::paint_mascot(p, c.look, at, pose);
     }
+    let dots_pad =
+        panel::privacy_dots_rect(r.w, r.h, false, c.privacy).map_or(0.0, |d| r.w - d.x + 8.0);
     let align = if c.mascot.is_some() {
         Align::End
+    } else if dots_pad > 0.0 {
+        Align::Start
     } else {
         Align::Center
     };
-    let text_rect = match c.mascot {
-        Some(_) => RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
-        None => r,
+    let text_rect = match (c.mascot, dots_pad > 0.0) {
+        (Some(_), true) => RectDip::new(r.x + 44.0, r.y, (r.w - 44.0 - dots_pad).max(0.0), r.h),
+        (Some(_), false) => RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
+        (None, true) => RectDip::new(
+            r.x + panel::MASCOT_PAD,
+            r.y,
+            (r.w - panel::MASCOT_PAD - dots_pad).max(0.0),
+            r.h,
+        ),
+        (None, false) => r,
     };
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     match c.idle_content {
@@ -567,23 +631,36 @@ fn paint_idle_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 style(tokens::r#type::TYPE_13, 600, primary, align),
             );
         }
-        IdleContent::Battery => paint_battery_pill(p, c),
+        IdleContent::Battery => paint_battery_pill(p, c, dots_pad),
         IdleContent::Empty => {}
     }
 }
 
 /// Figma `Bileşen/Pil` (`I248:19903;24:117`): yüzde metni + 24×12 pil gövdesi.
-fn paint_battery_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
+fn paint_battery_pill(p: &mut Painter<'_>, c: &Ctx<'_>, dots_pad: f32) {
     let r = c.shape.rect;
     let secondary = c.c(tokens::color::TEXT_SECONDARY);
     let size = tokens::r#type::TYPE_12;
     let Some(pct) = c.battery.percent else {
-        let (rect, align) = match c.mascot {
-            Some(_) => (
+        let (rect, align) = match (c.mascot, dots_pad > 0.0) {
+            (Some(_), true) => (
+                RectDip::new(r.x + 44.0, r.y, (r.w - 44.0 - dots_pad).max(0.0), r.h),
+                Align::End,
+            ),
+            (Some(_), false) => (
                 RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
                 Align::End,
             ),
-            None => (r, Align::Center),
+            (None, true) => (
+                RectDip::new(
+                    r.x + panel::MASCOT_PAD,
+                    r.y,
+                    (r.w - panel::MASCOT_PAD - dots_pad).max(0.0),
+                    r.h,
+                ),
+                Align::Start,
+            ),
+            (None, false) => (r, Align::Center),
         };
         p.text("\u{2014}", rect, style(size, 400, secondary, align));
         return;
@@ -594,10 +671,11 @@ fn paint_battery_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let icon_w = 24.0;
     let icon_h = 12.0;
     let total_w = text_w + gap + icon_w;
-    let start_x = if c.mascot.is_some() {
-        r.right() - panel::MASCOT_PAD - total_w
-    } else {
-        r.x + (r.w - total_w) / 2.0
+    let start_x = match (c.mascot, dots_pad > 0.0) {
+        (Some(_), true) => r.right() - dots_pad - total_w,
+        (Some(_), false) => r.right() - panel::MASCOT_PAD - total_w,
+        (None, true) => r.x + panel::MASCOT_PAD,
+        (None, false) => r.x + (r.w - total_w) / 2.0,
     };
     let text_y = r.y + (r.h - 16.0) / 2.0;
     p.text(

@@ -48,6 +48,7 @@ pub struct Texts {
     pub mic_off: String,
     pub brightness: String,
     pub bluetooth: String,
+    pub bt_disconnected: String,
     pub wifi_connected: String,
     pub wifi_disconnected: String,
     pub radios: String,
@@ -82,6 +83,7 @@ impl Texts {
             mic_off: t("system-mic-off"),
             brightness: t("system-brightness"),
             bluetooth: t("system-bluetooth"),
+            bt_disconnected: t("system-bt-disconnected"),
             wifi_connected: t("system-wifi-connected"),
             wifi_disconnected: t("system-wifi-disconnected"),
             radios: t("system-radios"),
@@ -178,6 +180,12 @@ impl SystemTracker {
             SystemSignal::Mic { muted } => self.on_mic(*muted),
             SystemSignal::Wifi { connected, ssid } => self.on_wifi(*connected, ssid),
             SystemSignal::BluetoothRadio(on) => self.on_bluetooth_radio(*on),
+            SystemSignal::BluetoothDevice {
+                name,
+                audio,
+                connected,
+                battery,
+            } => self.on_bluetooth_device(name, *audio, *connected, *battery),
             SystemSignal::RadiosOff(off) => self.on_radios_off(*off),
         }
     }
@@ -451,6 +459,59 @@ impl SystemTracker {
         }))
     }
 
+    /// Bluetooth aygıt bağlandı veya ayrıldı (E-05, X-07; Figma `248:21022` & `248:21052`).
+    /// Aygıt adı yalnızca ekranda göstermek için geçicidir; saklanmaz veya loglanmaz (NF-09).
+    pub fn on_bluetooth_device(
+        &self,
+        name: &str,
+        audio: bool,
+        connected: bool,
+        battery: Option<u8>,
+    ) -> Option<ViewState> {
+        if !self.cfg.bluetooth {
+            return None;
+        }
+        if connected {
+            let title = if name.trim().is_empty() {
+                self.texts.bluetooth.clone()
+            } else {
+                name.trim().to_owned()
+            };
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Accent,
+                title,
+                battery: battery.map(|p| (p.min(100), false)),
+                ..notice(
+                    SystemGroup::BluetoothDevice,
+                    if audio {
+                        SystemIcon::Headphones
+                    } else {
+                        SystemIcon::Bluetooth
+                    },
+                )
+            }))
+        } else if audio {
+            // Ses aygıtı ayrıldı: yalnızca kırmızı üstü çizili kulaklık ikonu (Figma `248:21052`).
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Danger,
+                ..notice(SystemGroup::BluetoothDevice, SystemIcon::HeadphonesOff)
+            }))
+        } else {
+            let title = if name.trim().is_empty() {
+                self.texts.bluetooth.clone()
+            } else {
+                name.trim().to_owned()
+            };
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Danger,
+                title,
+                badge: self.texts.bt_disconnected.clone(),
+                badge_tone: NoticeTone::Danger,
+                ..notice(SystemGroup::BluetoothDevice, SystemIcon::Bluetooth)
+            }))
+        }
+    }
+
     /// Kablosuz radyoların tümü kapatıldı veya yeniden açıldı (E-08).
     pub fn on_radios_off(&self, off: bool) -> Option<ViewState> {
         if !self.cfg.radios {
@@ -503,6 +564,7 @@ mod tests {
             mic_off: "Mikrofon kapalı".into(),
             brightness: "Parlaklık".into(),
             bluetooth: "Bluetooth".into(),
+            bt_disconnected: "Ayrıldı".into(),
             wifi_connected: "Wi-Fi bağlandı".into(),
             wifi_disconnected: "Wi-Fi ayrıldı".into(),
             radios: "Kablosuz radyolar".into(),
@@ -666,6 +728,46 @@ mod tests {
         let n = v.system().unwrap();
         assert_eq!(n.group, SystemGroup::Radio);
         assert_eq!(n.badge_tone, NoticeTone::Warning);
+    }
+
+    #[test]
+    fn bluetooth_device_connect_battery_and_disconnect() {
+        let t = SystemTracker::new(SystemEvents::default(), texts());
+        let v = t
+            .on_bluetooth_device("AirPods Pro", true, true, Some(78))
+            .unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::BluetoothDevice);
+        assert_eq!(n.icon, SystemIcon::Headphones);
+        assert_eq!(n.title, "AirPods Pro");
+        assert_eq!(n.battery, Some((78, false)));
+        assert!(n.subtitle.is_empty());
+
+        let v = t
+            .on_bluetooth_device("AirPods Pro", true, false, None)
+            .unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.icon, SystemIcon::HeadphonesOff);
+        assert_eq!(n.icon_tone, NoticeTone::Danger);
+        assert!(n.title.is_empty() && n.badge.is_empty() && n.battery.is_none());
+
+        let v = t
+            .on_bluetooth_device("MX Master", false, false, None)
+            .unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.icon, SystemIcon::Bluetooth);
+        assert_eq!(n.title, "MX Master");
+        assert_eq!(n.badge, "Ayrıldı");
+
+        let off = SystemEvents {
+            bluetooth: false,
+            ..SystemEvents::default()
+        };
+        assert!(
+            SystemTracker::new(off, texts())
+                .on_bluetooth_device("AirPods Pro", true, true, Some(90))
+                .is_none()
+        );
     }
 
     #[test]

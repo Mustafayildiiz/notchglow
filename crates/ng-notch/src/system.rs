@@ -223,6 +223,8 @@ fn icon_of(i: SystemIcon) -> Icon {
         SystemIcon::MicMute => Icon::MikrofonKapali,
         SystemIcon::Brightness => Icon::Parlaklik,
         SystemIcon::Bluetooth => Icon::Bluetooth,
+        SystemIcon::Headphones => Icon::Kulaklik,
+        SystemIcon::HeadphonesOff => Icon::KulaklikKapali,
         SystemIcon::Wifi => Icon::Wifi,
         SystemIcon::WifiOff => Icon::WifiKapali,
         SystemIcon::Radio => Icon::Ucak,

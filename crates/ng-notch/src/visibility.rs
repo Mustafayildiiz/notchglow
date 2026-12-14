@@ -26,6 +26,8 @@ pub struct Env {
     pub dismissed: bool,
     /// Notch'tan yanıt bekleyen soru var (ADR 0034, 0035).
     pub asked: bool,
+    /// Kamera veya mikrofon kullanımda (gizlilik noktası gizlenemez; N-12).
+    pub privacy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +45,10 @@ pub fn decide(mode: Visibility, env: Env) -> Show {
     }
     // Soru görünmezse agent boşuna bekler: örtülme ve göz atma modu onu gizlemez.
     if env.asked {
+        return Show::Shown;
+    }
+    // Gizlilik noktası (N-12): kamera veya mikrofon kullanılırken Sabit/Akıllı modda gizlenmez.
+    if env.privacy && mode != Visibility::Peek {
         return Show::Shown;
     }
     let peek = || {
@@ -97,10 +103,20 @@ mod tests {
                 engaged,
                 dismissed: false,
                 asked: false,
+                privacy: false,
             };
             assert_eq!(decide(Visibility::Fixed, env), fixed, "{env:?}");
             assert_eq!(decide(Visibility::Peek, env), peek, "{env:?}");
             assert_eq!(decide(Visibility::Smart, env), smart, "{env:?}");
+            // Gizlilik noktası: Sabit ve Akıllı modda örtülme gizleyemez (tam ekran/kullanıcı hariç).
+            let priv_env = Env {
+                privacy: true,
+                ..env
+            };
+            for m in [Visibility::Fixed, Visibility::Smart] {
+                let want = if fullscreen { none } else { s };
+                assert_eq!(decide(m, priv_env), want, "{priv_env:?}");
+            }
             // Bekleyen soru: tam ekran dışında her modda görünür.
             let ask = Env { asked: true, ..env };
             for m in [Visibility::Fixed, Visibility::Peek, Visibility::Smart] {

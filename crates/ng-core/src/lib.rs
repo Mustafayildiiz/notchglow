@@ -33,8 +33,8 @@ pub use present::{
     AgentRow, AgentStep, AgentVerb, CalendarCommand, CalendarDetail, CalendarEvent, CalendarSetup,
     CalendarSourceStatus, CalendarStatus, Command, Detail, ImageHandle, LyricLine, LyricsCommand,
     LyricsState, MediaCommand, MediaDetail, NoticeTone, PlayStatus, PomodoroCommand,
-    PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass, PriorityItem, Progress, ReplyKey,
-    SessionItem, SystemControl, SystemGroup, SystemIcon, SystemNotice, SystemSignal, TrackKey,
-    UpdateCommand, UpdateStatus, ViewState, Volume, agent_text_weight,
+    PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass, PriorityItem, PrivacyState,
+    Progress, ReplyKey, SessionItem, SystemControl, SystemGroup, SystemIcon, SystemNotice,
+    SystemSignal, TrackKey, UpdateCommand, UpdateStatus, ViewState, Volume, agent_text_weight,
 };
 pub use setting::{SettingChange, SystemEventKind, Trigger};

@@ -78,6 +78,8 @@ pub enum Hit {
     Agent(crate::agent::Button),
     /// Sistem olayı HUD kaydırıcı/ikon etkileşimi (E-03, E-09, X-04).
     System(crate::system::SystemHit),
+    /// Kapalı/hover notch sağ ucundaki kamera/mikrofon gizlilik noktası (N-12).
+    PrivacyDot,
 }
 
 impl Hit {
@@ -135,6 +137,31 @@ pub fn mascot(_w: f32, h: f32) -> RectDip {
 }
 /// Işıl'ın ve sağdaki saatin kenar boşluğu.
 pub const MASCOT_PAD: f32 = 16.0;
+/// Kapalı/hover notch gizlilik noktası çapı ve iki nokta arası boşluk (N-12, Figma `108:4718`).
+pub const PRIVACY_DOT: f32 = 7.0;
+pub const PRIVACY_GAP: f32 = 4.0;
+
+/// Kapalı/hover notch'ta kamera/mikrofon gizlilik noktalarının alanı (şeklin sol üstüne göre DIP).
+pub fn privacy_dots_rect(w: f32, h: f32, has_content: bool, dots: (bool, bool)) -> Option<RectDip> {
+    if !dots.0 && !dots.1 {
+        return None;
+    }
+    let dots_w = if dots.0 && dots.1 {
+        2.0 * PRIVACY_DOT + PRIVACY_GAP
+    } else {
+        PRIVACY_DOT
+    };
+    if has_content {
+        Some(r(w - 8.0 - dots_w, 6.0, dots_w, PRIVACY_DOT))
+    } else {
+        Some(r(
+            w - MASCOT_PAD - dots_w,
+            (h - PRIVACY_DOT) / 2.0,
+            dots_w,
+            PRIVACY_DOT,
+        ))
+    }
+}
 
 pub fn closed_cover(w: f32, h: f32) -> RectDip {
     pill_cover(w, h)
@@ -684,5 +711,16 @@ mod tests {
         assert_eq!(hit_test_lyrics(x, y, Lines, false), Hit::Line(SYNC_ROW));
         assert_eq!(hit_test_lyrics(40.0, y, Lines, true), Hit::None);
         assert!(b.bottom() <= source().y);
+    }
+
+    #[test]
+    fn privacy_dots_align_idle_and_module_pills() {
+        assert_eq!(privacy_dots_rect(220.0, 36.0, false, (false, false)), None);
+        let one = privacy_dots_rect(220.0, 36.0, false, (true, false)).unwrap();
+        assert_eq!((one.w, one.h, one.right()), (7.0, 7.0, 204.0));
+        let both = privacy_dots_rect(220.0, 36.0, false, (true, true)).unwrap();
+        assert_eq!((both.w, both.h, both.right()), (18.0, 7.0, 204.0));
+        let media = privacy_dots_rect(220.0, 36.0, true, (true, true)).unwrap();
+        assert_eq!((media.y, media.right()), (6.0, 212.0));
     }
 }

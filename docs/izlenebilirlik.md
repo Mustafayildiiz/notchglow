@@ -67,7 +67,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | E-02 | O | 3 | yapıldı | ADR 0041; `ng-mod-system::SystemTracker::on_battery` (şarj tak/çıkar, %20/%10 uyarıları, kalan süre), `PBT_APMPOWERSTATUSCHANGE` |
 | E-03 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; Core Audio (`ng-platform/src/audio_watch.rs`), `on_volume`/`on_mic`, ses HUD (320 DIP) ve mikrofon açık/kapalı |
 | E-04 | O | 3 | yapıldı | ADR 0041; spike 06: Raw Input (`ng-platform/src/locks.rs`), `on_lock` |
-| E-05 | O | 3 | kısmen (kullanıcı denemesi bekliyor) | ADR 0041; WinRT `Radio` Bluetooth radyo açık/kapalı (`on_bluetooth_radio`); aygıt bağlama/pil Dilim 4c'de |
+| E-05 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `ng_platform::radio::RadioWatch` (Bluetooth radyo) + `ng_platform::bluetooth::BluetoothWatch` (`BluetoothDevice`/`BluetoothLEDevice` + `ContainerId` tekilleştirme; Figma `248:21022` & `248:21052`) |
 | E-06 | O | 3 | yapıldı | ADR 0041; `RegisterPowerSettingNotification` (`GUID_POWER_SAVING_STATUS`, `GUID_POWERSCHEME_PERSONALITY`), `on_power_mode` |
 | E-07 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `ng-platform/src/wifi.rs` (`WlanRegisterNotification`), `on_wifi` (SSID loglanmaz/saklanmaz) |
 | E-08 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041, spike 06; `ng-platform/src/radio.rs` (`Radio::StateChanged`), `on_radios_off` |
@@ -88,7 +88,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-04 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; Figma `248:20691` & `248:20817` ses ve parlaklık 320 DIP kaydırıcı HUD (`SystemNotice::slider`, tıklama/sürükleme/tekerlek/sessiz etkileşimi, `BrightnessController`) |
 | X-05 | D | 6 | planlandı |  |
 | X-06 | D | 6 | planlandı |  |
-| X-07 | O | 3 | planlandı |  |
+| X-07 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; `ng_platform::bluetooth::query_battery` (`DEVPKEY_Bluetooth_Battery` CfgMgr32 sorgusu, bağlanma anında yüzde + `Bileşen/Pil` rozeti) |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
 | N-10 | Z | 1 | yapıldı | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` ve `pulse_reveals` (Akıllı modda pencere altında gelen Pulse kısa süreli gösterir; karar tablosu testli); Sabit ve Göz atma modları için kullanıcı denemesi bekliyor |
@@ -106,7 +106,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-15 | Z | 5 | planlandı |  |
 | T-16 | Z | 5 | planlandı |  |
 | T-17 | O | 5 | planlandı |  |
-| N-12 | O | 3 | planlandı |  |
+| N-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0042; `ng_platform::privacy::PrivacyWatch` (`ConsentStore\webcam` + `microphone`, `RegNotifyChangeKeyValue`), `paint_privacy_dots` + `runtime/privacy_rt.rs` hover kartı (ekran paylaşımı kapsam dışı) |
 | S-07 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0025; `ng-settings::wizard` (5 adım, 720×520), `SettingsWindow::open_wizard`, `[general] first_run_done`, `SettingChange::FirstRunDone`. Yazılmamış özellikler (taskbar, bildirim/konum/takvim/agent izinleri, maskot, olmayan kısayollar) gösterilmez |
 | T-18 | O | 5 | planlandı |  |
 | T-19 | O | 6 | planlandı |  |
