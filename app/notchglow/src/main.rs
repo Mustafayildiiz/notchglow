@@ -218,16 +218,53 @@ fn instance_lock() -> &'static str {
     INSTANCE_LOCK
 }
 
+fn parse_hook_source() -> ng_mod_agent::HookSource {
+    let mut args = std::env::args().skip(2);
+    while let Some(arg) = args.next() {
+        if arg == "--source"
+            && let Some(val) = args.next()
+        {
+            return match val.as_str() {
+                "codex" => ng_mod_agent::HookSource::Codex,
+                "claude" | "claude-code" => ng_mod_agent::HookSource::Claude,
+                "antigravity" => ng_mod_agent::HookSource::Antigravity,
+                _ => ng_mod_agent::HookSource::Auto,
+            };
+        }
+    }
+    ng_mod_agent::HookSource::Auto
+}
+
 fn main() {
-    // Claude Code hook'u (ADR 0033): girdiyi kanala iletip çıkar; pencere, kilit ve günlük yok.
-    // `--agent-hook-dev` geliştirme örneğinin kanalına yazar.
+    // Agent hook'u (ADR 0033, 0039, 0043): girdiyi kanala iletip çıkar; pencere, kilit ve günlük yok.
+    // `--agent-hook-dev` geliştirme örneğinin kanalına yazar; `--source` kaynağı açıkça belirtir.
     if let Some(arg) = std::env::args().nth(1)
         && (arg == "--agent-hook" || arg == "--agent-hook-dev")
     {
-        let output = ng_mod_agent::run_hook(std::io::stdin().lock(), arg == "--agent-hook-dev");
+        let output = ng_mod_agent::run_hook_with(
+            std::io::stdin().lock(),
+            arg == "--agent-hook-dev",
+            parse_hook_source(),
+        );
         if let Some(text) = output {
             use std::io::Write;
             let _ = std::io::stdout().write_all(text.as_bytes());
+        }
+        return;
+    }
+    // Codex `config.toml` `notify` komutu (JSON argüman veya stdin; ADR 0043).
+    if let Some(arg) = std::env::args().nth(1)
+        && (arg == "--codex-notify" || arg == "--codex-notify-dev")
+    {
+        let dev = arg == "--codex-notify-dev";
+        if let Some(payload) = std::env::args().nth(2) {
+            ng_mod_agent::run_codex_notify(&payload, dev);
+        } else {
+            let _ = ng_mod_agent::run_hook_with(
+                std::io::stdin().lock(),
+                dev,
+                ng_mod_agent::HookSource::Codex,
+            );
         }
         return;
     }
@@ -242,11 +279,15 @@ fn main() {
         }
         return;
     }
-    // Bitince yanıtlama (ADR 0037): `Stop` hook'u; notch'ta yazılan yanıt hook çıktısıdır.
+    // Bitince yanıtlama (ADR 0037, 0043): `Stop` hook'u; notch'ta yazılan yanıt hook çıktısıdır.
     if let Some(arg) = std::env::args().nth(1)
         && (arg == "--agent-reply" || arg == "--agent-reply-dev")
     {
-        let output = ng_mod_agent::run_reply(std::io::stdin().lock(), arg == "--agent-reply-dev");
+        let output = ng_mod_agent::run_reply_with(
+            std::io::stdin().lock(),
+            arg == "--agent-reply-dev",
+            parse_hook_source(),
+        );
         if let Some(text) = output {
             use std::io::Write;
             let _ = std::io::stdout().write_all(text.as_bytes());
