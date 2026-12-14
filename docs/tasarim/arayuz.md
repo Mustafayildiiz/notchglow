@@ -280,7 +280,7 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 
 ### Işıl, piksel maskot (X-03, X-11; kullanıcı onayı 2026-12-06, Figma `141:9283`, `248:20172`)
 
-- Boşta kapalı notch'ta solda (16, dikeyde ortada, 24×22), saat sağda. Ayarlar › Notch › "Boşta Işıl" ile kapatılır; kapalıyken saat ortada. Medya çalarken yalnızca "Müzikte Işıl" ile dalganın yerinde görünür; iki ayar birbirinden bağımsızdır.
+- Boşta kapalı notch'ta solda (16, dikeyde ortada, 24×22), saat sağda. Ayarlar › Notch › "Boşta Işıl" ile açılıp kapatılır (yeni kurulumda varsayılan kapalı); kapalıyken saat ortada. Medya çalarken yalnızca "Müzikte Işıl" ile dalganın yerinde görünür; iki ayar birbirinden bağımsızdır.
 - Durumlar: Boşta (amber kuyruk), Odak (kısa kuyruk, bakış aşağıda), agent: çalışıyor amber, soru mavi, hata kırmızı kuyruk; geniş kuyruk, bakış yanda, yanında kıvılcım (agent renkleri kullanıcı isteği).
 - Göz kırpma 4–8 sn'de bir; hareketi azalt açıkken yalnızca statik kareler.
-- Müzik çalarken kapalı/hover notch'ta ses dalgasının yerinde Işıl dans eder (iki hücre zıplama, sallanma, kanat; 16 karelik döngü, 14 kare/sn; geçişte gizli, yerleşince belirir). Ayarlar › Medya › "Müzikte Işıl" kapatınca dalga döner. Kullanıcı isteği 2026-12-06; kareler Figma'da çizili değil, kodda türetildi.
+- Müzik çalarken kapalı/hover notch'ta ses dalgasının yerinde Işıl dans eder (iki hücre zıplama, sallanma, kanat; 16 karelik döngü, 14 kare/sn; geçişte gizli, yerleşince belirir). Ayarlar › Medya › "Müzikte Işıl" ile açılır (yeni kurulumda varsayılan kapalı). Kullanıcı isteği 2026-12-06; kareler Figma'da çizili değil, kodda türetildi.

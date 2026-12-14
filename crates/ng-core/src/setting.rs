@@ -417,6 +417,7 @@ mod tests {
         assert!(!applied(S::Glow(false)).media.glow);
         assert!(!applied(S::Mascot(false)).notch.mascot);
         assert!(applied(S::Mascot(true)).notch.mascot);
+        assert!(applied(S::Dancer(true)).media.dancer);
         assert!(!applied(S::Dancer(false)).media.dancer);
         assert_eq!(
             applied(S::Progress(ProgressStyle::Wave))
