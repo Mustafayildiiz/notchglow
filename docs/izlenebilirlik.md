@@ -60,7 +60,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | Y-01 | O | 6 | planlandı |  |
 | Y-02 | Z | 6 | planlandı |  |
 | A-01 | O | 3 | yapılıyor | ADR 0030, 0031, 0033, 0039; crates/ng-mod-agent protokol, oturum takibi, yerel kanal ve hook istemcisi (`--agent-hook`, Claude Code ve Antigravity `PostToolUse`); ADR 0034 notch'tan izin onayı (`permission.rs`, soru kanalı); ADR 0035 soruları yanıtlama (`question.rs`, `--agent-ask`); ADR 0036 etkinlik bilgisi; ADR 0037 bitince notch'tan yanıt (`--agent-reply`, `Stop` hook'u, `reply.rs`); `Ask.source` genelleştirildi |
-| A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
+| A-02 | O | 3 | yapılıyor | ADR 0032, 0039; crates/ng-notch/src/agent.rs (hap, panel, ışık, kapalı hapta yanıt ipucu Figma `363:43052`), crates/ng-mod-agent module; ADR 0036 kart listesi, ayrıntı, "Agent'a git" (agent/pages.rs, ng-platform/jump.rs); ADR 0037 yanıt kutusu (agent/reply.rs), aynı projede tek bitmiş kart; ADR 0039 kart/düğme/seçenek/yanıt klavye gezinmesi ve `color/focus-ring` (`agent::kbd_items`, `agent::focus_rect`, `kbd_rt.rs`) |
 | A-03 | Ol | 3 | yapılıyor | ADR 0030, 0032; oturum takibi ve Agent paneli (en çok 4 satır) |
 | A-04 | Z | 3 | yapılıyor | ADR 0030, 0031, 0039; crates/ng-mod-agent protokol, oturum takibi, Claude Code ve Antigravity (`antigravity.rs`) eşlemesi, yerel kanal |
 | E-01 | Z | 3 | planlandı |  |
@@ -91,7 +91,7 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | X-07 | O | 3 | planlandı |  |
 | X-08 | D | 6 | planlandı |  |
 | X-09 | D | — | kapsam dışı | SRS 5.9: eklenti SDK v1 ve sonrası dışında |
-| N-10 | Z | 1 | yapıldı | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` (karar tablosu testi); Sabit ve Göz atma modları için kullanıcı denemesi bekliyor |
+| N-10 | Z | 1 | yapıldı | ng-core `config::Visibility` (varsayılan Akıllı); ng-notch `visibility::decide` ve `pulse_reveals` (Akıllı modda pencere altında gelen Pulse kısa süreli gösterir; karar tablosu testli); Sabit ve Göz atma modları için kullanıcı denemesi bekliyor |
 | N-11 | O | 1 | yapıldı | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
 | M-07 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | süzülen pencere: `ng_platform::window::PopupWindow::new_float` (her zaman üstte, etkinleşmez, başlıktan taşınır, sağ alttan boyutlanır, en az 300×200), `ng_notch::float` (yerleşim, çizim, isabet; 3 test), `runtime/float_rt.rs` (Pencereye al / Notch'a geri dön / Kapat, sözler pencere açıkken istenir, satır zamanlayıcısı); konum `state.toml`; Figma v2 `89:29795` ile 5 tema × 2 ton karşılaştırıldı |
 | M-08 | O | 1 | yapıldı | `[lyrics] open_in` = notch / window / last; "last" `state.toml` `lyrics_last` (`ng_core::state`); ayar penceresi Faz 2 |

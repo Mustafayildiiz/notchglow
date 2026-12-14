@@ -60,6 +60,13 @@ pub fn decide(mode: Visibility, env: Env) -> Show {
     }
 }
 
+/// Akıllı modda örtülme yüzünden gizliyken gelen kısa genişleme (Pulse) notch'u üst
+/// kenardan indirip gösterir; tam ekran (N-07), kullanıcı gizlemesi (T-24) ve Göz atma
+/// modu hariçtir.
+pub fn pulse_reveals(mode: Visibility, env: Env) -> bool {
+    mode == Visibility::Smart && !env.fullscreen && !env.dismissed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +116,37 @@ mod tests {
                 assert_eq!(decide(m, env), none, "{env:?}");
             }
         }
+    }
+
+    #[test]
+    fn pulse_reveals_only_in_smart_outside_fullscreen_and_dismissed() {
+        let base = Env {
+            covered: true,
+            ..Env::default()
+        };
+        assert!(pulse_reveals(Visibility::Smart, base));
+        assert!(pulse_reveals(
+            Visibility::Smart,
+            Env {
+                covered: false,
+                ..base
+            }
+        ));
+        assert!(!pulse_reveals(
+            Visibility::Smart,
+            Env {
+                fullscreen: true,
+                ..base
+            }
+        ));
+        assert!(!pulse_reveals(
+            Visibility::Smart,
+            Env {
+                dismissed: true,
+                ..base
+            }
+        ));
+        assert!(!pulse_reveals(Visibility::Fixed, base));
+        assert!(!pulse_reveals(Visibility::Peek, base));
     }
 }
