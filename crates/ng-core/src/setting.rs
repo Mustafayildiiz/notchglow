@@ -43,6 +43,8 @@ pub enum SystemEventKind {
     Bluetooth,
     Wifi,
     Radios,
+    Camera,
+    Welcome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,6 +148,8 @@ impl SettingChange {
                     SystemEventKind::Bluetooth => &mut s.bluetooth,
                     SystemEventKind::Wifi => &mut s.wifi,
                     SystemEventKind::Radios => &mut s.radios,
+                    SystemEventKind::Camera => &mut s.camera,
+                    SystemEventKind::Welcome => &mut s.welcome,
                 } = *v;
             }
             Self::Language(v) => c.general.language = *v,

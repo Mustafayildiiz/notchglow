@@ -207,9 +207,12 @@ pub enum SystemGroup {
     BluetoothDevice,
     Wifi,
     Radio,
+    AudioOutput,
+    Camera,
+    Welcome,
 }
 
-/// Sistem olayı ikonu (E-02..E-09).
+/// Sistem olayı ikonu (E-02..E-13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemIcon {
     Charge,
@@ -232,6 +235,8 @@ pub enum SystemIcon {
     Wifi,
     WifiOff,
     Radio,
+    Camera,
+    Power,
 }
 
 /// Arka plan olay kaynaklarının UI döngüsüne ilettiği tipli sistem sinyali.
@@ -243,6 +248,9 @@ pub enum SystemSignal {
     },
     Mic {
         muted: bool,
+    },
+    OutputDevice {
+        name: String,
     },
     Wifi {
         connected: bool,
@@ -295,6 +303,8 @@ pub struct SystemNotice {
     pub battery: Option<(u8, bool)>,
     /// Varsa ortada HUD kaydırıcısı (0..=100; Ses / Parlaklık, X-04).
     pub slider: Option<u8>,
+    /// Varsa sağda 8 px durum noktası (Figma `248:21388` kamera bildirimi).
+    pub dot: Option<NoticeTone>,
 }
 
 /// Açık panelin modüle özgü verisi (ADR 0008 eki). Genel alanlar (`primary`, kapak,
