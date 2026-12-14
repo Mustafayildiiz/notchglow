@@ -162,6 +162,7 @@ impl ViewState {
         matches!(self.pomodoro(), Some(PomodoroDetail::Setup { .. }))
             || self.calendar().is_some_and(|c| !c.pill)
             || self.agent().is_some_and(|a| !a.lit)
+            || self.shelf().is_some()
     }
 
     /// Agent ayrıntısı varsa.
@@ -176,6 +177,14 @@ impl ViewState {
     pub fn system(&self) -> Option<&SystemNotice> {
         match self.detail.as_deref() {
             Some(Detail::System(n)) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// Raf ve pano ayrıntısı varsa (R-01, R-02).
+    pub fn shelf(&self) -> Option<&ShelfDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Shelf(s)) => Some(s),
             _ => None,
         }
     }
@@ -316,6 +325,7 @@ pub enum Detail {
     Calendar(CalendarDetail),
     Agent(AgentDetail),
     System(SystemNotice),
+    Shelf(ShelfDetail),
 }
 
 /// Agent ışığının durumu (A-02, A-05); bir oturumun ya da öne çıkan durumun görünümü.
@@ -722,6 +732,66 @@ pub enum Command {
     Agent(AgentCommand),
     /// Takvim modülüne (C-03).
     Calendar(CalendarCommand),
+    /// Raf ve pano modülüne (R-01, R-02).
+    Shelf(ShelfCommand),
+}
+
+/// Raftaki tek dosya veya klasör girdisi (`R-01`: yalnızca yol saklanır, kopya yok).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfFile {
+    pub id: u64,
+    pub path: String,
+    pub name: String,
+    /// Büyük harfli uzantı (`PDF`, `PNG`, `DIR`…); yoksa boş.
+    pub ext: String,
+    /// Kaynak dosya/klasör mevcut değilse `true` (`R-04`).
+    pub missing: bool,
+}
+
+/// Pano öğesinin türü (`Metin` / `Bağlantı` / `Görsel`; `R-02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipKind {
+    Text,
+    Link,
+    Image,
+}
+
+/// Pano geçmişindeki tek öğe (`R-02`). Veridir, log'a yazılmaz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipItem {
+    pub id: u64,
+    pub kind: ClipKind,
+    pub preview: String,
+    pub size_bytes: u64,
+    pub thumb: Option<ImageHandle>,
+    pub at: SystemTime,
+}
+
+/// Raf ve pano sekmesinin verisi (`R-01..R-04`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ShelfDetail {
+    pub files: Vec<ShelfFile>,
+    pub clips: Vec<ClipItem>,
+    pub clip_limit: u16,
+}
+
+/// Notch'tan raf ve pano modülüne komutlar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShelfCommand {
+    /// Dosya/klasörü varsayılan uygulamasıyla aç (`R-01`).
+    OpenFile(u64),
+    /// Dosyayı raftan çıkar (`R-01`).
+    RemoveFile(u64),
+    /// Kayıp dosyaları raftan temizle (`R-04`).
+    ClearMissing,
+    /// Pano öğesini panoya geri kopyala (`R-02`).
+    CopyClip(u64),
+    /// Tek pano öğesini geçmişten sil.
+    RemoveClip(u64),
+    /// Tüm pano geçmişini temizle (`R-02`).
+    ClearClips,
+    /// Raf sekmesi açıldığında eksik dosyaları yeniden denetle (`R-04`).
+    RefreshMissing,
 }
 
 /// Takvim modülünün çalışma ayarı (ayarlar değişince yeniden gönderilir).

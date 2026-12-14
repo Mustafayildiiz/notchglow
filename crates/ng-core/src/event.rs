@@ -6,6 +6,7 @@
 //! bekleyen bir uyandırma varken yeni bir uyandırma gönderilmez, böylece yoğun olay
 //! akışında Windows mesaj kuyruğu şişmez.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -101,6 +102,16 @@ pub enum Event {
     SystemControl(SystemControl),
     /// Kamera / mikrofon kullanım durumu değişti (N-12).
     Privacy(PrivacyState),
+    /// Sistem panosu güncellendi; raf/pano modülü okuyup geçmişe ekler (`R-02`).
+    ClipboardUpdate,
+    /// Raf penceresine/notch'a sürüklenen dosya yolları (`R-01`).
+    ShelfDrop(Vec<PathBuf>),
+    /// Raf ve pano çalışma ayarları güncellendi (`R-02`, `R-03`).
+    ShelfSetup {
+        limit: u16,
+        skip_passwords: bool,
+        save_images: bool,
+    },
     /// Uygulama kapanıyor.
     Shutdown,
 }

@@ -11,7 +11,10 @@
 //! mesaj düşürülür (panik yerine).
 
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::mem::size_of;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -25,6 +28,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT,
     VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
+use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GW_HWNDNEXT, GW_HWNDPREV,
     GWL_EXSTYLE, GWLP_USERDATA, GetWindow, GetWindowLongPtrW, GetWindowRect, HTBOTTOMRIGHT,
@@ -33,10 +37,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WA_INACTIVE,
     WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DROPFILES, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE,
+    WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
@@ -133,6 +137,8 @@ pub enum WindowMsg {
     Deactivated,
     /// Metin yazımı ([`PopupWindow::set_text_input`]).
     Text(TextKey),
+    /// Pencereye dosya sürüklendi ([`PopupWindow::take_dropped_files`]; R-01).
+    DropFiles,
 }
 
 /// Metin yazarken anlamı olan tuşlar.
@@ -255,6 +261,8 @@ struct Slot {
     /// Tuşlar metin yazımı olarak iletilir; `high`: bekleyen vekil yarısı.
     text: std::cell::Cell<bool>,
     high: std::cell::Cell<u16>,
+    /// `WM_DROPFILES` ile bırakılan dosya yolları.
+    dropped: RefCell<Vec<PathBuf>>,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -532,6 +540,7 @@ impl PopupWindow {
             keys: std::cell::Cell::new(false),
             text: std::cell::Cell::new(false),
             high: std::cell::Cell::new(0),
+            dropped: RefCell::new(Vec::new()),
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -631,6 +640,17 @@ impl PopupWindow {
         let _ = unsafe { ReleaseCapture() };
     }
 
+    /// Pencereye dosya sürükle-bırak desteğini açar veya kapatır (R-01).
+    pub fn set_accept_files(&self, accept: bool) {
+        // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
+        unsafe { DragAcceptFiles(self.hwnd, accept) };
+    }
+
+    /// `WM_DROPFILES` ile gelen dosya yollarını alır ve kuyruğu temizler.
+    pub fn take_dropped_files(&self) -> Vec<PathBuf> {
+        std::mem::take(&mut *self._slot.dropped.borrow_mut())
+    }
+
     /// Fare isabet alanını şekle göre ayarlar (N-08). Bölge içeriği de sert kırpar; spike
     /// 03'e göre çağıran şekle pay (kapalı +2, açık +8 DIP) ekler.
     pub fn set_region(&self, shape: RegionShape) -> bool {
@@ -701,6 +721,28 @@ fn point(lparam: LPARAM) -> (i32, i32) {
         i32::from(v as u16 as i16),
         i32::from((v >> 16) as u16 as i16),
     )
+}
+
+fn read_drop_files(hdrop: HDROP) -> Vec<PathBuf> {
+    // SAFETY: `hdrop` geçerli bir `WM_DROPFILES` tanıtıcısıdır; sorgulanan tampon
+    // boyutunda yerel vektör ayrılır.
+    unsafe {
+        let count = DragQueryFileW(hdrop, u32::MAX, None);
+        let mut out = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let len = DragQueryFileW(hdrop, i, None);
+            if len == 0 {
+                continue;
+            }
+            let mut buf = vec![0u16; len as usize + 1];
+            let written = DragQueryFileW(hdrop, i, Some(&mut buf));
+            if written > 0 {
+                let n = (written as usize).min(buf.len());
+                out.push(PathBuf::from(OsString::from_wide(&buf[..n])));
+            }
+        }
+        out
+    }
 }
 
 /// # Safety
@@ -870,6 +912,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 WM_EXITSIZEMOVE => dispatch(slot, WindowMsg::MoveSizeEnd),
                 WM_DISPLAYCHANGE => dispatch(slot, WindowMsg::DisplayChanged),
                 WM_SETTINGCHANGE => dispatch(slot, WindowMsg::SettingChanged),
+                WM_DROPFILES => {
+                    let hdrop = HDROP(wparam.0 as *mut _);
+                    let files = read_drop_files(hdrop);
+                    // SAFETY: `WM_DROPFILES` tanıtıcısı burada serbest bırakılır.
+                    unsafe { DragFinish(hdrop) };
+                    if !files.is_empty() {
+                        slot.dropped.borrow_mut().extend(files);
+                        dispatch(slot, WindowMsg::DropFiles);
+                    }
+                    return LRESULT(0);
+                }
                 _ => {}
             }
         }

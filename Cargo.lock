@@ -221,6 +221,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-shelf"
+version = "0.3.0-beta.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "ng-mod-system"
 version = "0.3.0-beta.1"
 dependencies = [

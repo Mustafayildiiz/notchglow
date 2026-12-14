@@ -622,6 +622,7 @@ fn main() {
             Signal::Tray(TrayEvent::Menu { x, y }) => {
                 with_notch(&mut notch, |n| n.open_menu(x, y));
             }
+            Signal::ClipboardUpdate => {}
         }
         if notch.is_none() {
             tray.set_fallback_exit(&exit_label);
