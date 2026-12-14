@@ -284,3 +284,10 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Durumlar: Boşta (amber kuyruk), Odak (kısa kuyruk, bakış aşağıda), agent: çalışıyor amber, soru mavi, hata kırmızı kuyruk; geniş kuyruk, bakış yanda, yanında kıvılcım (agent renkleri kullanıcı isteği).
 - Göz kırpma 4–8 sn'de bir; hareketi azalt açıkken yalnızca statik kareler.
 - Müzik çalarken kapalı/hover notch'ta ses dalgasının yerinde Işıl dans eder (iki hücre zıplama, sallanma, kanat; 16 karelik döngü, 14 kare/sn; geçişte gizli, yerleşince belirir). Ayarlar › Medya › "Müzikte Işıl" ile açılır (yeni kurulumda varsayılan kapalı). Kullanıcı isteği 2026-12-06; kareler Figma'da çizili değil, kodda türetildi.
+
+### Raf ve Pano (`R-01..R-04`; ADR 0044; Figma `246:2397`, `246:2623`, `246:2835`, `246:3023`, `250:134384`)
+
+- Panel (`TAB_SHELF = 3`, `Icon::Raf`): üstte `Dosyalar` / `Pano` alt sekmeleri; boş durumda kesik çizgili bırakma kartı (`208` DIP).
+- Dosyalar (`246:2397`, `246:2835`): 4 sütunlu 80×88 karolar (`44×52` uzantı rozeti), dosya sürükleyip bırakınca (`WM_DROPFILES`) yalnızca yollar `shelf.toml`'a eklenir. Tıklama varsayılan uygulamayla açar; kayıp dosyalarda `%45` opaklık + `Uyari` ikonu ve `"Kayıpları temizle"` düğmesi görünür. `"Seç"` düğmesiyle toplu silme başlığı (`"N öğe seçildi"`, `"Vazgeç"`, `"Sil"`) açılır.
+- Pano geçmişi (`246:2623`): `WM_CLIPBOARDUPDATE` ile metin, bağlantı ve görseller (`48 px` önizleme veya tür ikonu, göreli zaman, tekli silme `×` ve `"Temizle"`) listelenir; tıklama kendi yankısını süzerek panoya geri kopyalar.
+- Ayarlar › Raf ve Pano (`250:134384`): pano geçmişi sınırı (`10..=200`, varsayılan `50`), parola yöneticisi içeriklerini atlama (varsayılan açık), görselleri saklama, `"Temizle"` ve `shelf.toml` konum bilgisi.

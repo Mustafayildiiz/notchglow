@@ -28,6 +28,7 @@ pub mod pomodoro;
 pub mod priority;
 pub mod runtime;
 mod scroll;
+pub mod shelf;
 pub mod state;
 mod system;
 mod update;
