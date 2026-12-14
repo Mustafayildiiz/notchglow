@@ -8,8 +8,10 @@
 
 use std::time::Instant;
 
+use ng_core::config::IdleContent;
 use ng_core::i18n::I18n;
 use ng_core::{LyricLine, LyricsState, MediaDetail, PlayStatus, ViewState};
+use ng_platform::power::Battery;
 use ng_render::{
     Align, Icon, Image, Painter, ProgressSpec, Radii, RectDip, ShapeDip, TextStyle, WaveSpec,
 };
@@ -19,6 +21,44 @@ use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
 use crate::{agent, calendar, firefly, focus, pomodoro, update};
+
+/// Boşta kapalı notch metinleri (B-01).
+#[derive(Debug, Clone, Default)]
+pub struct IdleTexts {
+    pub days: [String; 7],
+    pub months: [String; 12],
+    pub date_fmt: String,
+    pub battery_fmt: String,
+}
+
+impl IdleTexts {
+    pub fn from_i18n(i: &I18n) -> Self {
+        let mut args = ng_core::i18n::FluentArgs::new();
+        args.set("day", "{day}".to_owned());
+        args.set("n", "{n}".to_owned());
+        args.set("month", "{month}".to_owned());
+        Self {
+            days: [0, 1, 2, 3, 4, 5, 6].map(|d| i.t(&format!("idle-day-{d}"))),
+            months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                .map(|m| i.t(&format!("idle-month-{m}"))),
+            date_fmt: i.t_args("idle-date", Some(&args)),
+            battery_fmt: i.t_args("idle-battery", Some(&args)),
+        }
+    }
+
+    pub(crate) fn date(&self, t: ng_platform::clock::LocalTime) -> String {
+        let day = &self.days[usize::from(t.weekday).min(6)];
+        let month = &self.months[usize::from(t.month.saturating_sub(1)).min(11)];
+        self.date_fmt
+            .replace("{day}", day)
+            .replace("{n}", &t.day.to_string())
+            .replace("{month}", month)
+    }
+
+    pub(crate) fn battery(&self, pct: u8) -> String {
+        self.battery_fmt.replace("{n}", &pct.to_string())
+    }
+}
 
 /// Güncelleme satırı ve bildirimi (S-09).
 #[derive(Debug, Clone, Default)]
@@ -81,6 +121,8 @@ pub struct Texts {
     pub agent: agent::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
+    /// Boşta kapalı notch metinleri (B-01).
+    pub idle: IdleTexts,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -143,6 +185,7 @@ impl Texts {
             calendar: calendar::Texts::from_i18n(i),
             agent: agent::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
+            idle: IdleTexts::from_i18n(i),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -258,6 +301,10 @@ pub(crate) struct Ctx<'a> {
     pub mascot: Option<crate::firefly::Pose>,
     /// Medya çalarken kapalı/hover notch'ta ses dalgasının yerindeki Işıl.
     pub dancer: Option<crate::firefly::Pose>,
+    /// Boşta kapalı notch içeriği (B-01).
+    pub idle_content: IdleContent,
+    /// Sistem pil durumu (B-01).
+    pub battery: Battery,
     /// Bu bağlam geçiş katmanını çiziyor: Işıl yerini ayırır ama çizilmez; yerleşince belirir
     /// (şekil küçülürken Işıl'ın hedef yerinde asılı kalması bozuk görünüyordu).
     pub in_flight: bool,
@@ -458,36 +505,114 @@ fn open_content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
             empty(p, c);
         }
-        // Boşta: ortada saat (Figma 02 "Boşta — Saat").
+        // Boşta: saat, tarih, pil yüzdesi veya boş hap (B-01, Figma 248:19868..248:19924).
         (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
-            // Işıl açıkken solda, saat sağda (Figma v2 "02 · Kapalı"); kapalıyken saat ortada.
-            let r = c.shape.rect;
-            let (rect, align) = match c.mascot {
-                Some(pose) => {
-                    if !c.in_flight {
-                        let at = c.at(panel::mascot(r.w, r.h));
-                        crate::firefly::paint_mascot(p, c.look, at, pose);
-                    }
-                    (
-                        RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
-                        Align::End,
-                    )
-                }
-                None => (r, Align::Center),
-            };
-            p.text(
-                &clock_text(),
-                rect,
-                style(
-                    tokens::r#type::TYPE_13,
-                    600,
-                    c.c(tokens::color::TEXT_PRIMARY),
-                    align,
-                ),
-            );
+            paint_idle_pill(p, c);
         }
         (Phase::Closed | Phase::Hover, None) => {}
         (_, _) => generic(p, c),
+    }
+}
+
+/// Boşta kapalı/hover hapı: saat, tarih, pil yüzdesi veya boş hap (B-01; Figma `248:19868`..`248:19924`).
+fn paint_idle_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    let r = c.shape.rect;
+    if let Some(pose) = c.mascot
+        && !c.in_flight
+    {
+        let at = c.at(panel::mascot(r.w, r.h));
+        crate::firefly::paint_mascot(p, c.look, at, pose);
+    }
+    let align = if c.mascot.is_some() {
+        Align::End
+    } else {
+        Align::Center
+    };
+    let text_rect = match c.mascot {
+        Some(_) => RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
+        None => r,
+    };
+    let primary = c.c(tokens::color::TEXT_PRIMARY);
+    match c.idle_content {
+        IdleContent::Clock => {
+            p.text(
+                &clock_text(),
+                text_rect,
+                style(tokens::r#type::TYPE_13, 600, primary, align),
+            );
+        }
+        IdleContent::Date => {
+            let text = c.texts.idle.date(ng_platform::clock::now());
+            p.text(
+                &text,
+                text_rect,
+                style(tokens::r#type::TYPE_13, 600, primary, align),
+            );
+        }
+        IdleContent::Battery => paint_battery_pill(p, c),
+        IdleContent::Empty => {}
+    }
+}
+
+/// Figma `Bileşen/Pil` (`I248:19903;24:117`): yüzde metni + 24×12 pil gövdesi.
+fn paint_battery_pill(p: &mut Painter<'_>, c: &Ctx<'_>) {
+    let r = c.shape.rect;
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    let size = tokens::r#type::TYPE_12;
+    let Some(pct) = c.battery.percent else {
+        let (rect, align) = match c.mascot {
+            Some(_) => (
+                RectDip::new(r.x, r.y, r.w - panel::MASCOT_PAD, r.h),
+                Align::End,
+            ),
+            None => (r, Align::Center),
+        };
+        p.text("\u{2014}", rect, style(size, 400, secondary, align));
+        return;
+    };
+    let label = c.texts.idle.battery(pct);
+    let text_w = p.text_width(&label, size, 400).ceil();
+    let gap = 6.0;
+    let icon_w = 24.0;
+    let icon_h = 12.0;
+    let total_w = text_w + gap + icon_w;
+    let start_x = if c.mascot.is_some() {
+        r.right() - panel::MASCOT_PAD - total_w
+    } else {
+        r.x + (r.w - total_w) / 2.0
+    };
+    let text_y = r.y + (r.h - 16.0) / 2.0;
+    p.text(
+        &label,
+        RectDip::new(start_x, text_y, text_w + 1.0, 16.0),
+        style(size, 400, secondary, Align::Start),
+    );
+    let ix = start_x + text_w + gap;
+    let iy = r.y + (r.h - icon_h) / 2.0;
+    p.stroke_shape(
+        rounded(RectDip::new(ix, iy, 21.0, icon_h), 3.5),
+        secondary,
+        1.0,
+    );
+    p.fill_shape(
+        rounded(RectDip::new(ix + 22.0, iy + 4.0, 2.0, 4.0), 1.0),
+        secondary,
+    );
+    let level_w = (17.0 * f32::from(pct.min(100)) / 100.0)
+        .round()
+        .clamp(0.0, 17.0);
+    if level_w > 0.0 {
+        let level_color = if c.battery.charging {
+            c.c(tokens::color::SUCCESS)
+        } else if pct <= 15 {
+            c.c(tokens::color::DANGER)
+        } else {
+            c.c(tokens::color::TEXT_PRIMARY)
+        };
+        p.fill_shape(
+            rounded(RectDip::new(ix + 2.0, iy + 2.0, level_w, 8.0), 2.0),
+            level_color,
+        );
     }
 }
 
@@ -1261,13 +1386,17 @@ pub(crate) fn scene(c: &Ctx<'_>) -> Vec<(Elem, RectDip)> {
             ],
             (Phase::Closed | Phase::Hover, None) if c.content.is_none() => {
                 let r = c.shape.rect;
-                match c.mascot {
-                    // Saat Işıl'ın sağında; Işıl öğe değil, yerleşince çizilir.
-                    Some(_) => {
-                        let left = panel::MASCOT_PAD + 24.0;
-                        vec![(Elem::Title, c.at(RectDip::new(left, 0.0, r.w - left, r.h)))]
+                if c.idle_content == IdleContent::Empty {
+                    Vec::new()
+                } else {
+                    match c.mascot {
+                        // İçerik Işıl'ın sağında; Işıl öğe değil, yerleşince çizilir.
+                        Some(_) => {
+                            let left = panel::MASCOT_PAD + 24.0;
+                            vec![(Elem::Title, c.at(RectDip::new(left, 0.0, r.w - left, r.h)))]
+                        }
+                        None => vec![(Elem::Title, r)],
                     }
-                    None => vec![(Elem::Title, r)],
                 }
             }
             (Phase::Closed | Phase::Hover, None) => Vec::new(),
@@ -1955,5 +2084,25 @@ mod tests {
         };
         let t = album_tint(light, Some(&media(false, 1)), true).expect("renk");
         assert!(hsl(t.r, t.g, t.b).2 > 0.8, "açık tonda pastel: {t:?}");
+    }
+
+    #[test]
+    fn idle_texts_format_date_and_battery() {
+        let i = I18n::new(ng_core::i18n::Language::Tr);
+        let t = IdleTexts::from_i18n(&i);
+        let d = ng_platform::clock::LocalTime {
+            day: 27,
+            month: 11,
+            weekday: 5,
+            hour: 20,
+            minute: 14,
+            second: 0,
+            millis: 0,
+        };
+        assert_eq!(t.date(d), "Cum, 27 Kas");
+        assert_eq!(t.battery(82), "%82");
+        let en = IdleTexts::from_i18n(&I18n::new(ng_core::i18n::Language::En));
+        assert_eq!(en.date(d), "Fri, 27 Nov");
+        assert_eq!(en.battery(82), "82%");
     }
 }

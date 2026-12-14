@@ -7,8 +7,8 @@
 
 use crate::config::{
     Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
-    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice,
-    ToneChoice, Visibility, ranges,
+    IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
+    ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -53,6 +53,8 @@ pub enum SettingChange {
     Glow(bool),
     /// Kapalı notch'ta maskot Işıl (X-03).
     Mascot(bool),
+    /// Boşta kapalı notch içeriği (B-01).
+    IdleContent(IdleContent),
     /// Müzik çalarken Işıl dalganın yerinde dans eder.
     Dancer(bool),
     Progress(ProgressStyle),
@@ -135,6 +137,7 @@ impl SettingChange {
             Self::MovePriority { item, up } => move_priority(&mut c.notch.priority, *item, *up),
             Self::Glow(v) => c.media.glow = *v,
             Self::Mascot(v) => c.notch.mascot = *v,
+            Self::IdleContent(v) => c.notch.idle_content = *v,
             Self::Dancer(v) => c.media.dancer = *v,
             Self::Progress(v) => c.media.progress_style = *v,
             Self::LyricsOpenIn(v) => c.lyrics.open_in = *v,

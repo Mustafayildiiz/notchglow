@@ -210,7 +210,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 
 - **Açık panel tıklamayla kapanmaz** (2026-11-30, kullanıcı: yanlışlıkla çok kapanıyordu). Panel fare çıkınca 300 ms sonra, kısayolla (Win + Alt + N) ya da tam ekranda gizlenince kapanır. Figma 09'daki "açıkta tıklama → kapalı" akışı geçersiz.
 
-- **Kapalı ada içeriği** ayardan seçilir: saat, tarih ya da pil; varsayılan saat. Medya çalarken solda dalga, sağda kapak eklenir.
+- **Kapalı ada içeriği (B-01, B-02; Figma `248:19868`–`248:19924`):** Ayarlar › Notch › "Boşta görünüm" altından `Saat` (varsayılan), `Tarih` (`Cum, 27 Kas` / `Fri, 27 Nov`), `Pil yüzdesi` (`%82` + 24×12 pil gövdesi `Bileşen/Pil`, şarjda yeşil, ≤%15 kırmızı; pil yoksa `—`) ya da `Boş` seçilir. Boşta Işıl açıksa içerik sağa dayalı, kapalıysa ortalıdır. Zamanlayıcı yalnızca `Saat` (dakika başı) ve `Tarih` (gece yarısı) seçiliyken ve hap görünürken çalışır; pil değişimi `PBT_APMPOWERSTATUSCHANGE` ile olay güdümlüdür. Medya ya da agent etkinken kapalı hap o modülün içeriğini gösterir.
 - **Tab çubuğu:** dokuz modülün ikonu çizilir. Henüz olmayan modüller soluk ve tıklanamaz.
 - **Süzülen söz penceresi** v2 biçimiyle yazılacak (sözler dalı, dilim 7).
 

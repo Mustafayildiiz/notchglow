@@ -127,10 +127,12 @@ pub fn from_hook(json: &str, ts: u64) -> Option<Message> {
         return None;
     }
     let (state, activity) = match h.hook_event_name.as_str() {
-        "SessionStart" | "PreInvocation" | "PostToolUse" => (AgentState::Running, None),
-        "PreToolUse" => match h.tool_call.as_ref() {
-            Some(tc) if tc.name == "ask_question" => (AgentState::Waiting, None),
-            Some(tc) if !tc.name.is_empty() => {
+        "SessionStart" | "PreInvocation" => (AgentState::Running, None),
+        "PreToolUse" | "PostToolUse" => match h.tool_call.as_ref() {
+            Some(tc) if h.hook_event_name == "PreToolUse" && tc.name == "ask_question" => {
+                (AgentState::Waiting, None)
+            }
+            Some(tc) if !tc.name.is_empty() && tc.name != "ask_question" => {
                 (AgentState::Running, Some(activity(&tc.name, &tc.args)))
             }
             _ => (AgentState::Running, None),
@@ -248,8 +250,14 @@ mod tests {
         let pre_inv = r#"{"hookEventName":"PreInvocation","conversationId":"c2"}"#;
         assert_eq!(from_hook(pre_inv, 2).unwrap().state, AgentState::Running);
 
-        let post_tool = r#"{"hookEventName":"PostToolUse","conversationId":"c2"}"#;
-        assert_eq!(from_hook(post_tool, 3).unwrap().state, AgentState::Running);
+        let post_tool = r#"{"hookEventName":"PostToolUse","conversationId":"c2","toolCall":{"name":"edit_file","args":{"Path":"C:\\p\\main.rs","Replacement":"gizli"}}}"#;
+        let post_m = from_hook(post_tool, 3).unwrap();
+        assert_eq!(post_m.state, AgentState::Running);
+        let post_act = post_m.activity.unwrap();
+        assert_eq!(
+            (post_act.verb, post_act.target.as_str()),
+            (AgentVerb::Edit, "main.rs")
+        );
 
         let post_inv = r#"{"hookEventName":"PostInvocation","conversationId":"c2"}"#;
         assert!(from_hook(post_inv, 4).is_none());

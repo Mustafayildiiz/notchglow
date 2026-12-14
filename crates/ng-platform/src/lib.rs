@@ -20,6 +20,8 @@
 //! - [`sound`]: Windows bildirim sesi (P-03)
 //! - [`open`]: klasörü, dosyayı ya da bağlantıyı kullanıcının uygulamasıyla açma
 //! - [`uia`]: kendi çizdiğimiz pencerenin UI Automation sağlayıcısı
+//! - [`pipe`]: yalnızca aynı kullanıcıya açık yerel isimlendirilmiş kanal
+//! - [`power`]: sistem pil yüzdesi ve şarj durumu (B-01)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
 //! - [`monitor`]: monitör dikdörtgeni ve DPI (N-05, N-06)
@@ -52,6 +54,7 @@ pub mod jump;
 pub mod monitor;
 pub mod open;
 pub mod pipe;
+pub mod power;
 pub mod process;
 pub mod shell;
 pub mod single_instance;

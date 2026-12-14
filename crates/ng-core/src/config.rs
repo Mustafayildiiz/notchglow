@@ -582,6 +582,17 @@ pub enum OpenScreen {
     Fixed,
 }
 
+/// Boşta kapalı notch içeriği (B-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IdleContent {
+    #[default]
+    Clock,
+    Date,
+    Battery,
+    Empty,
+}
+
 /// Tetikleyiciler (N-04); her biri ayrı açılıp kapanır.
 ///
 /// Varsayılanlar `true` olduğu için `bool`'un kendi varsayılanına düşen [`lenient`]
@@ -653,6 +664,9 @@ pub struct Notch {
     /// Kapalı notch'ta piksel maskot Işıl (X-03; "ayarlardan kapatılabilir"). Varsayılan açık.
     #[serde(deserialize_with = "lenient_true")]
     pub mascot: bool,
+    /// Boşta kapalı notch içeriği (B-01).
+    #[serde(deserialize_with = "lenient")]
+    pub idle_content: IdleContent,
 }
 
 pub const DEFAULT_HOTKEY: &str = "Win+Alt+N";
@@ -696,6 +710,7 @@ impl Default for Notch {
             open_screen: OpenScreen::default(),
             open_screen_module: DEFAULT_OPEN_MODULE.to_owned(),
             mascot: true,
+            idle_content: IdleContent::default(),
         }
     }
 }
@@ -1338,5 +1353,19 @@ font = 110
                 ..Custom::default()
             }
         );
+    }
+
+    #[test]
+    fn idle_content_defaults_to_clock_and_survives_bad_value() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.notch.idle_content, IdleContent::Clock);
+        for v in [IdleContent::Date, IdleContent::Battery, IdleContent::Empty] {
+            cfg.notch.idle_content = v;
+            let text = toml::to_string(&cfg).unwrap();
+            let back: Config = toml::from_str(&text).unwrap();
+            assert_eq!(back.notch.idle_content, v);
+        }
+        let bad: Config = toml::from_str("[notch]\nidle_content = \"sicaklik\"\n").unwrap();
+        assert_eq!(bad.notch.idle_content, IdleContent::Clock);
     }
 }
