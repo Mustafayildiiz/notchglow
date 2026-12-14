@@ -242,13 +242,24 @@ fn claude_and_antigravity_sessions_coexist_by_source() {
         1,
     )
     .unwrap();
+    let x = crate::codex::from_hook(
+        r#"{"hook_event_name":"SessionStart","session_id":"same","cwd":"C:\\p\\Notchglow"}"#,
+        1,
+    )
+    .unwrap();
     t.apply(c, now);
     t.apply(a, now);
+    t.apply(x, now);
     let ordered = t.ordered(now);
-    assert_eq!(ordered.len(), 2);
+    assert_eq!(ordered.len(), 3);
     let sources: Vec<&str> = ordered.iter().map(|s| s.source.as_str()).collect();
-    assert!(sources.contains(&"claude-code") && sources.contains(&"antigravity"));
+    assert!(
+        sources.contains(&"claude-code")
+            && sources.contains(&"antigravity")
+            && sources.contains(&"codex")
+    );
     let d = crate::module::detail(&t, now);
     assert!(d.rows.iter().any(|r| r.agent == "Antigravity"));
     assert!(d.rows.iter().any(|r| r.agent == "Claude Code"));
+    assert!(d.rows.iter().any(|r| r.agent == "Codex"));
 }
