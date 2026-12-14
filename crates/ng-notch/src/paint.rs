@@ -125,6 +125,10 @@ pub struct Texts {
     pub idle: IdleTexts,
     /// Kısa genişlemede sıradaki sistem olayı ipucu; `{next}` doldurulur (E-12).
     pub system_next: String,
+    /// Sistem olayı HUD ses etiketi ("Ses" / "Volume").
+    pub system_volume: String,
+    /// Sistem olayı HUD sessiz etiketi ("Sessiz" / "Muted").
+    pub system_volume_muted: String,
     /// Tema adları, `ThemeChoice` bildirim sırasıyla.
     pub themes: [String; 5],
     /// Ton adları, `ToneChoice` bildirim sırasıyla.
@@ -193,6 +197,8 @@ impl Texts {
                 a.set("next", "{next}".to_owned());
                 i.t_args("system-queue-next", Some(&a))
             },
+            system_volume: i.t("system-volume"),
+            system_volume_muted: i.t("system-volume-muted"),
             themes: [
                 "theme-liquid-glass",
                 "theme-material-you",
@@ -232,6 +238,8 @@ pub(crate) struct Ui {
     pub agent: crate::agent::Nav,
     /// Agent yanıtı için klavye bu pencerede (ADR 0037).
     pub typing: bool,
+    /// Kısa genişleme HUD kaydırıcısı sürükleniyor (Ses / Parlaklık; E-03, E-09, X-04).
+    pub hud_drag: Option<ng_core::SystemGroup>,
 }
 
 /// Açık paneldeki söz görünümü (M-06): yerleşim, son söz durumu (`None`: henüz sonuç yok,

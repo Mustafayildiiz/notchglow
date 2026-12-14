@@ -5,7 +5,7 @@
 //! `IAudioEndpointVolumeCallback`, `IMMNotificationClient`), polling yok. Varsayılan çıkış
 //! (`eRender`) ya da giriş (`eCapture`) aygıtı değişince abonelik o iş parçacığında yenilenir.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -30,10 +30,19 @@ pub enum AudioChange {
     Mic { muted: bool },
 }
 
+/// Sistem ses çıkışında uygulanacak denetim komutu (E-03, X-04 HUD etkileşimi).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioCmd {
+    SetVolume(u8),
+    ToggleMute,
+}
+
 /// Düşünce arka plan MTA iş parçacığını ve COM aboneliklerini temizler.
 pub struct AudioWatch {
     stop_ev: isize,
     rebind_ev: isize,
+    cmd_ev: isize,
+    pending_cmd: Arc<Mutex<Option<AudioCmd>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -51,26 +60,63 @@ impl AudioWatch {
                 return None;
             }
         };
+        // SAFETY: İsimsiz otomatik sıfırlamalı komut olayı.
+        let cmd_ev = unsafe { CreateEventW(None, false, false, None) };
+        let cmd_ev = match cmd_ev {
+            Ok(h) => h,
+            Err(_) => {
+                // SAFETY: `stop_ev` ve `rebind_ev` yeni açıldı.
+                unsafe {
+                    let _ = CloseHandle(stop_ev);
+                    let _ = CloseHandle(rebind_ev);
+                }
+                return None;
+            }
+        };
         let stop_raw = stop_ev.0 as isize;
         let rebind_raw = rebind_ev.0 as isize;
+        let cmd_raw = cmd_ev.0 as isize;
+        let pending_cmd: Arc<Mutex<Option<AudioCmd>>> = Arc::new(Mutex::new(None));
+        let cmd_in = Arc::clone(&pending_cmd);
         let emit: Arc<dyn Fn(AudioChange) + Send + Sync> = Arc::new(on_event);
         let thread = std::thread::Builder::new()
             .name("ng-audio".into())
-            .spawn(move || run(stop_raw, rebind_raw, emit))
+            .spawn(move || run(stop_raw, rebind_raw, cmd_raw, cmd_in, emit))
             .ok();
         let Some(thread) = thread else {
             // SAFETY: İş parçacığı başlamadığı için tanıtıcılar yalnızca bu blokta kapanır.
             unsafe {
                 let _ = CloseHandle(stop_ev);
                 let _ = CloseHandle(rebind_ev);
+                let _ = CloseHandle(cmd_ev);
             }
             return None;
         };
         Some(Self {
             stop_ev: stop_raw,
             rebind_ev: rebind_raw,
+            cmd_ev: cmd_raw,
+            pending_cmd,
             thread: Some(thread),
         })
+    }
+
+    /// Varsayılan çıkış ses düzeyini arka plan iş parçacığında ayarlar (0..=100).
+    pub fn set_volume(&self, percent: u8) {
+        self.send_cmd(AudioCmd::SetVolume(percent.min(100)));
+    }
+
+    /// Varsayılan çıkışın sessiz durumunu değiştirir.
+    pub fn toggle_mute(&self) {
+        self.send_cmd(AudioCmd::ToggleMute);
+    }
+
+    fn send_cmd(&self, cmd: AudioCmd) {
+        if let Ok(mut g) = self.pending_cmd.lock() {
+            *g = Some(cmd);
+        }
+        // SAFETY: `cmd_ev` arka plan iş parçacığı bitene kadar açık tutulur.
+        let _ = unsafe { SetEvent(HANDLE(self.cmd_ev as *mut _)) };
     }
 }
 
@@ -87,6 +133,7 @@ impl Drop for AudioWatch {
         unsafe {
             let _ = CloseHandle(HANDLE(self.stop_ev as *mut _));
             let _ = CloseHandle(HANDLE(self.rebind_ev as *mut _));
+            let _ = CloseHandle(HANDLE(self.cmd_ev as *mut _));
         }
     }
 }
@@ -201,7 +248,36 @@ fn bind(
     }
 }
 
-fn run(stop_raw: isize, rebind_raw: isize, emit: Arc<dyn Fn(AudioChange) + Send + Sync>) {
+fn apply_cmd(binding: Option<&Binding>, cmd: AudioCmd) {
+    let Some(b) = binding else { return };
+    // SAFETY: `b.endpoint` bu MTA dairesinde alındı; yalnızca ses/sessiz ayarı yazılır.
+    unsafe {
+        match cmd {
+            AudioCmd::SetVolume(pct) => {
+                let pct = pct.min(100);
+                if pct > 0 {
+                    let _ = b.endpoint.SetMute(false, std::ptr::null());
+                }
+                let _ = b
+                    .endpoint
+                    .SetMasterVolumeLevelScalar(f32::from(pct) / 100.0, std::ptr::null());
+            }
+            AudioCmd::ToggleMute => {
+                if let Ok(muted) = b.endpoint.GetMute() {
+                    let _ = b.endpoint.SetMute(!muted.as_bool(), std::ptr::null());
+                }
+            }
+        }
+    }
+}
+
+fn run(
+    stop_raw: isize,
+    rebind_raw: isize,
+    cmd_raw: isize,
+    pending_cmd: Arc<Mutex<Option<AudioCmd>>>,
+    emit: Arc<dyn Fn(AudioChange) + Send + Sync>,
+) {
     let _mta = MtaGuard::enter();
     // SAFETY: MTA başlatıldıktan sonra MMDeviceEnumerator oluşturulur.
     let Ok(enumerator): windows_core::Result<IMMDeviceEnumerator> =
@@ -218,17 +294,29 @@ fn run(stop_raw: isize, rebind_raw: isize, emit: Arc<dyn Fn(AudioChange) + Send 
 
     let mut render = bind(&enumerator, eRender, false, &emit);
     let mut capture = bind(&enumerator, eCapture, true, &emit);
-    let handles = [HANDLE(stop_raw as *mut _), HANDLE(rebind_raw as *mut _)];
+    let handles = [
+        HANDLE(stop_raw as *mut _),
+        HANDLE(rebind_raw as *mut _),
+        HANDLE(cmd_raw as *mut _),
+    ];
     loop {
-        // SAFETY: İki olay tanıtıcısı `Drop` bitene dek geçerlidir; polling yoktur.
+        // SAFETY: Üç olay tanıtıcısı `Drop` bitene dek geçerlidir; polling yoktur.
         let w = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
-        if w.0 != 1 {
-            break;
+        match w.0 {
+            1 => {
+                drop(render.take());
+                drop(capture.take());
+                render = bind(&enumerator, eRender, false, &emit);
+                capture = bind(&enumerator, eCapture, true, &emit);
+            }
+            2 => {
+                let cmd = pending_cmd.lock().ok().and_then(|mut g| g.take());
+                if let Some(c) = cmd {
+                    apply_cmd(render.as_ref(), c);
+                }
+            }
+            _ => break,
         }
-        drop(render.take());
-        drop(capture.take());
-        render = bind(&enumerator, eRender, false, &emit);
-        capture = bind(&enumerator, eCapture, true, &emit);
     }
     drop(render);
     drop(capture);

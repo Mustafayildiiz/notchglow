@@ -241,6 +241,14 @@ pub enum SystemSignal {
     RadiosOff(bool),
 }
 
+/// Notch HUD etkileşiminden sistem denetimine giden komut (E-03, E-09, X-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemControl {
+    SetVolume(u8),
+    ToggleMute,
+    SetBrightness(u8),
+}
+
 /// Kısa genişlemede gösterilen sistem olayı (Figma `248:20573`, ADR 0041). Kişisel veri
 /// taşımaz; arayüz metinleri modülde i18n'den doldurulur.
 #[derive(Debug, Clone, PartialEq, Eq)]

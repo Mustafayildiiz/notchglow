@@ -787,6 +787,20 @@ impl Notch {
             && v.pulse.as_ref().is_some_and(|(_, s)| s.icon == system::ID)
     }
 
+    /// Şu an kullanıcıya Ses / Parlaklık kaydırıcı HUD'u gösteriliyor mu (E-03, E-09, X-04).
+    fn shows_slider(&self, i: usize) -> Option<ng_core::SystemGroup> {
+        let v = &self.views[i];
+        if v.machine.phase() != Phase::Short {
+            return None;
+        }
+        let n = v.pulse.as_ref()?.1.system()?;
+        matches!(
+            n.group,
+            ng_core::SystemGroup::Volume | ng_core::SystemGroup::Brightness
+        )
+        .then_some(n.group)
+    }
+
     /// Sistem olayı gösterim süresini günceller (E-01; yeniden kurulum gerekmez).
     pub fn set_system_duration(&mut self, ms: u16) {
         self.system_hold = Duration::from_millis(u64::from(ms));
@@ -804,9 +818,10 @@ impl Notch {
             match e {
                 Effect::Animate { to, spring } => animate = Some((to, spring)),
                 Effect::Start(t, d) => {
-                    // Düğmeli bildirim üstüne gelince panele açılmaz ve daha uzun kalır.
+                    // Düğmeli bildirim ve ses/parlaklık HUD'u üstüne gelince panele açılmaz.
                     let notice = self.shows_notice(i);
-                    if !(notice && t == Timer::Dwell) {
+                    let hold_short = notice || self.shows_slider(i).is_some();
+                    if !(hold_short && t == Timer::Dwell) {
                         let d = if notice && t == Timer::Pulse {
                             NOTICE_HOLD
                         } else if t == Timer::Pulse && self.shows_system(i) {
@@ -1371,7 +1386,7 @@ impl Notch {
 
     /// Panel kapanınca etkileşim durumu sıfırlanır; sürükleme sürüyorsa yakalama bırakılır.
     fn reset_ui(&mut self, i: usize) {
-        if self.views[i].ui.drag.is_some() {
+        if self.views[i].ui.drag.is_some() || self.views[i].ui.hud_drag.is_some() {
             self.views[i].window.release();
         }
         self.views[i].ui = Ui::default();
@@ -1393,6 +1408,24 @@ impl Notch {
             let b = n.button;
             let on = dx >= b.x && dx < b.right() && dy >= b.y && dy < b.bottom();
             return Some(if on { Hit::Notice } else { Hit::None });
+        }
+        if self.shows_slider(i).is_some() {
+            if v.animating {
+                return Some(Hit::None);
+            }
+            let (dx, dy) = self.short_point(i, x, y);
+            let r = v.layout.shape(Phase::Short).rect;
+            let h = v
+                .pulse
+                .as_ref()
+                .and_then(|(_, s)| s.system())
+                .zip(self.gpu.as_ref())
+                .and_then(|(n, gpu)| {
+                    system::hit(r.w, r.h, n, v.pulses.len(), dx, dy, |t, size, weight| {
+                        gpu.text_width(t, size, weight)
+                    })
+                });
+            return Some(h.map_or(Hit::None, Hit::System));
         }
         if v.machine.phase() != Phase::Open || v.animating {
             return None;
@@ -1432,6 +1465,79 @@ impl Notch {
         let s = v.layout.scale;
         let r = v.layout.shape(Phase::Open).rect;
         (x as f32 / s - r.x, y as f32 / s - r.y)
+    }
+
+    /// Pencere pikselinden kısa genişleme şeklinin sol üstüne göre DIP.
+    fn short_point(&self, i: usize, x: i32, y: i32) -> (f32, f32) {
+        let v = &self.views[i];
+        let s = v.layout.scale;
+        let r = v.layout.shape(Phase::Short).rect;
+        (x as f32 / s - r.x, y as f32 / s - r.y)
+    }
+
+    /// Kısa genişleme Ses / Parlaklık HUD kaydırıcısına yeni yüzde uygular (E-03, E-09, X-04).
+    fn apply_hud_level(&mut self, i: usize, group: ng_core::SystemGroup, pct: u8) {
+        let pct = pct.min(100);
+        let before_w = self.short_width(i);
+        let mut changed = false;
+        if let Some((_, view)) = self.views[i].pulse.as_mut()
+            && let Some(ng_core::Detail::System(n)) = view.detail.as_deref_mut()
+            && n.group == group
+        {
+            if n.slider == Some(pct) {
+                return;
+            }
+            n.slider = Some(pct);
+            n.badge = pct.to_string();
+            if group == ng_core::SystemGroup::Volume {
+                if pct == 0 {
+                    n.icon = ng_core::SystemIcon::VolumeMute;
+                    n.title = self.texts.system_volume_muted.clone();
+                } else {
+                    n.icon = ng_core::SystemIcon::Volume;
+                    n.title = self.texts.system_volume.clone();
+                }
+            }
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        let ctrl = match group {
+            ng_core::SystemGroup::Volume => ng_core::SystemControl::SetVolume(pct),
+            ng_core::SystemGroup::Brightness => ng_core::SystemControl::SetBrightness(pct),
+            _ => return,
+        };
+        let _ = self.events.send(Event::SystemControl(ctrl));
+        if (self.short_width(i) - before_w).abs() > 0.5 {
+            self.animate(i, Phase::Short, SpringKind::Short);
+        } else {
+            self.redraw(i);
+        }
+    }
+
+    /// Fare tekerleği Ses / Parlaklık HUD üstündeyse yüzdeyi ±5 ayarlar.
+    fn hud_wheel(&mut self, i: usize, delta: i16) -> bool {
+        let Some(group) = self.shows_slider(i) else {
+            return false;
+        };
+        if self.views[i].animating {
+            return true;
+        }
+        let cur = self.views[i]
+            .pulse
+            .as_ref()
+            .and_then(|(_, s)| s.system())
+            .and_then(|n| n.slider);
+        let next = match cur {
+            Some(p) => crate::volume::wheel(p, delta),
+            None if group == ng_core::SystemGroup::Volume && delta > 0 => {
+                crate::volume::wheel(0, delta)
+            }
+            None => return true,
+        };
+        self.apply_hud_level(i, group, next);
+        true
     }
 
     fn command(&mut self, c: MediaCommand) {
@@ -1522,6 +1628,25 @@ impl Notch {
     }
 
     fn panel_move(&mut self, i: usize, x: i32, y: i32) {
+        if let Some(group) = self.views[i].ui.hud_drag {
+            let (dx, _) = self.short_point(i, x, y);
+            let v = &self.views[i];
+            let r = v.layout.shape(Phase::Short).rect;
+            if let Some(pct) = v
+                .pulse
+                .as_ref()
+                .and_then(|(_, s)| s.system())
+                .zip(self.gpu.as_ref())
+                .and_then(|(n, gpu)| {
+                    system::slider_level_at(r.w, r.h, n, v.pulses.len(), dx, |t, size, weight| {
+                        gpu.text_width(t, size, weight)
+                    })
+                })
+            {
+                self.apply_hud_level(i, group, pct);
+            }
+            return;
+        }
         if self.views[i].ui.drag.is_some() {
             let (dx, _) = self.panel_point(i, x, y);
             let t = panel::track();
@@ -1553,6 +1678,26 @@ impl Notch {
 
     /// Açık paneldeki tıklama; bir öğeye denk geldiyse `true` (makineye tıklama gitmez).
     fn panel_click(&mut self, i: usize, x: i32, y: i32) -> bool {
+        if let Some(group) = self.shows_slider(i) {
+            if let Some(hit) = self.panel_hit(i, x, y) {
+                match hit {
+                    Hit::System(system::SystemHit::Icon)
+                        if group == ng_core::SystemGroup::Volume =>
+                    {
+                        let _ = self
+                            .events
+                            .send(Event::SystemControl(ng_core::SystemControl::ToggleMute));
+                    }
+                    Hit::System(system::SystemHit::Slider(pct)) => {
+                        self.views[i].ui.hud_drag = Some(group);
+                        self.views[i].window.capture();
+                        self.apply_hud_level(i, group, pct);
+                    }
+                    _ => {}
+                }
+            }
+            return true;
+        }
         let Some(hit) = self.panel_hit(i, x, y) else {
             return false;
         };
@@ -1635,8 +1780,13 @@ impl Notch {
         };
         let lyrics_on = self.layout_of(content.as_ref()).is_some();
         match hit {
-            // Bildirim düğmesi, sekmeler, Pomodoro ve agent düğmeleri yukarıda işlendi.
-            Hit::None | Hit::Notice | Hit::Tab(_) | Hit::Pomodoro(_) | Hit::Agent(_) => {
+            // Bildirim düğmesi, HUD kaydırıcısı, sekmeler, Pomodoro ve agent düğmeleri yukarıda işlendi.
+            Hit::None
+            | Hit::Notice
+            | Hit::System(_)
+            | Hit::Tab(_)
+            | Hit::Pomodoro(_)
+            | Hit::Agent(_) => {
                 return false;
             }
             // M-08: varsayılan yer pencereyse sözler süzülen pencerede açılır.
@@ -1703,9 +1853,22 @@ impl Notch {
         }
     }
 
-    /// Sürükleme bitti: sarma gönderilir (M-04). İmleç panelin dışında bırakıldıysa
-    /// ayrılma sayılır (yakalama sürerken ayrılma yok sayılmıştı).
+    /// Sürükleme bitti: sarma gönderilir (M-04) ya da HUD kaydırıcısı bırakılır. İmleç
+    /// dışında bırakıldıysa ayrılma sayılır (yakalama sürerken ayrılma yok sayılmıştı).
     fn panel_release(&mut self, i: usize, x: i32, y: i32) {
+        if self.views[i].ui.hud_drag.take().is_some() {
+            self.views[i].window.release();
+            self.redraw(i);
+            let (dx, dy) = self.short_point(i, x, y);
+            let r = self.views[i].layout.shape(Phase::Short).rect;
+            let inside = dx >= 0.0 && dy >= 0.0 && dx < r.w && dy < r.h;
+            if !inside && self.views[i].pointer_in {
+                self.views[i].pointer_in = false;
+                self.views[i].ui.hover = Hit::None;
+                self.step(i, Input::PointerLeave);
+            }
+            return;
+        }
         let Some(r) = self.views[i].ui.drag.take() else {
             return;
         };
@@ -1908,7 +2071,9 @@ impl Notch {
                     self.panel_move(i, x, y);
                 }
                 // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
-                (Src::Notch, WindowMsg::MouseLeave) if self.views[i].ui.drag.is_none() => {
+                (Src::Notch, WindowMsg::MouseLeave)
+                    if self.views[i].ui.drag.is_none() && self.views[i].ui.hud_drag.is_none() =>
+                {
                     let owner = Owner::View(self.views[i].id);
                     if self.views[i].ui.agent.hover(None, Instant::now()) {
                         self.redraw(i);
@@ -1919,7 +2084,7 @@ impl Notch {
                             self.volume_handle(owner, false);
                             self.redraw(i);
                         }
-                        Hit::Notice => self.redraw(i),
+                        Hit::Notice | Hit::System(_) => self.redraw(i),
                         _ => {}
                     }
                     // Fare ses çubuğuna geçtiyse panel açık kalır.
@@ -1964,7 +2129,15 @@ impl Notch {
                     self.update_clock(i);
                     self.update_lyric_timer(i);
                 }
-                (Src::Notch, WindowMsg::Wheel { delta }) => self.lyrics_wheel(i, delta),
+                (Src::Notch, WindowMsg::CaptureChanged) if self.views[i].ui.hud_drag.is_some() => {
+                    self.views[i].ui.hud_drag = None;
+                    self.redraw(i);
+                }
+                (Src::Notch, WindowMsg::Wheel { delta }) => {
+                    if !self.hud_wheel(i, delta) {
+                        self.lyrics_wheel(i, delta);
+                    }
+                }
                 (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {
                     self.views[i].peeking = true;
                     self.timers.start(ViewTimer::Peek.id(i), PEEK_GRACE);
@@ -2354,6 +2527,9 @@ impl Notch {
             };
             match c {
                 system::Coalesce::ReplaceActive => {
+                    if self.views[i].ui.hud_drag == view.system().map(|s| s.group) {
+                        continue;
+                    }
                     if !self.views[i].pointer_in {
                         self.timers
                             .start(ViewTimer::Machine(Timer::Pulse).id(i), self.system_hold);

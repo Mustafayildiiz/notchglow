@@ -13,8 +13,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
-    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, SystemSignal,
-    TrackKey, UpdateStatus, ViewState, Volume,
+    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, SystemControl,
+    SystemSignal, TrackKey, UpdateStatus, ViewState, Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -97,6 +97,8 @@ pub enum Event {
     CalendarStatus(Vec<CalendarSourceStatus>),
     /// Arka plan sistem olayı izleyicilerinden gelen sinyal (ses, Wi-Fi, radyo; E-03..E-08).
     System(SystemSignal),
+    /// Notch HUD kaydırıcısından gelen ses / parlaklık komutu (E-03, E-09, X-04).
+    SystemControl(SystemControl),
     /// Uygulama kapanıyor.
     Shutdown,
 }

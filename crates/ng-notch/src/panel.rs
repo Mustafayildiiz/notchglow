@@ -76,13 +76,20 @@ pub enum Hit {
     /// Pomodoro panelinin düğmesi.
     Pomodoro(crate::pomodoro::Button),
     Agent(crate::agent::Button),
+    /// Sistem olayı HUD kaydırıcı/ikon etkileşimi (E-03, E-09, X-04).
+    System(crate::system::SystemHit),
 }
 
 impl Hit {
     /// Aynı öğe mi (ilerlemede oran farkı önemsiz).
     pub fn same_target(self, other: Hit) -> bool {
         match (self, other) {
-            (Hit::Progress(_), Hit::Progress(_)) | (Hit::Line(_), Hit::Line(_)) => true,
+            (Hit::Progress(_), Hit::Progress(_))
+            | (Hit::Line(_), Hit::Line(_))
+            | (
+                Hit::System(crate::system::SystemHit::Slider(_)),
+                Hit::System(crate::system::SystemHit::Slider(_)),
+            ) => true,
             (a, b) => a == b,
         }
     }

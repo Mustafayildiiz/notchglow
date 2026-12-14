@@ -23,6 +23,7 @@
 //! - [`pipe`]: yalnızca aynı kullanıcıya açık yerel isimlendirilmiş kanal
 //! - [`power`]: sistem pil yüzdesi, şarj durumu ve güç modu (B-01, E-06)
 //! - [`audio_watch`]: sistem ses düzeyi ve mikrofon durumu (E-03, X-04)
+//! - [`brightness`]: ekran parlaklığı ayarı (E-09, X-04)
 //! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
 //! - [`radio`]: kablosuz radyolar ve Bluetooth durumu (E-05, E-08)
 //! - [`wifi`]: Wi-Fi bağlantı olayları (E-07)
@@ -42,6 +43,7 @@ pub mod appwin;
 pub mod audio;
 pub mod audio_watch;
 pub mod autostart;
+pub mod brightness;
 pub mod clipboard;
 pub mod clock;
 pub mod com;

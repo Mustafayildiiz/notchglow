@@ -8,11 +8,12 @@
 
 use std::collections::VecDeque;
 
-use ng_core::{ModuleId, NoticeTone, SystemIcon, SystemNotice, ViewState};
+use ng_core::{ModuleId, NoticeTone, SystemGroup, SystemIcon, SystemNotice, ViewState};
 use ng_render::{Align, Icon, Painter, RectDip};
 use ng_theme::{Color, tokens};
 
 use crate::paint::{Ctx, draw_battery_badge, rounded, style};
+use crate::panel::Hit;
 use crate::state::Phase;
 
 /// Sistem olaylarını sunan modülün kimliği (`ng-mod-system`).
@@ -29,6 +30,13 @@ const DOT_GAP: f32 = 4.0;
 const MAX_DOTS: usize = 3;
 const MIN_W: f32 = 240.0;
 const MAX_W: f32 = 400.0;
+
+/// Sistem olayı HUD üzerinde fare isabet hedefi (E-03, E-09, X-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemHit {
+    Icon,
+    Slider(u8),
+}
 
 /// Kısa genişleme kuyruğunda aynı grup birleştirme sonucu (E-12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,12 +99,7 @@ pub(crate) fn width(
     if icon_only(n) {
         return MIN_W;
     }
-    let dots = if queued > 0 {
-        let k = queued.min(MAX_DOTS) + 1;
-        k as f32 * DOT + (k - 1) as f32 * DOT_GAP + GAP
-    } else {
-        0.0
-    };
+    let dots = dots_width(queued);
     if n.slider.is_some() {
         let title_w = measure(&n.title, tokens::r#type::TYPE_13, 600).ceil();
         let right = measure(&n.badge, tokens::r#type::TYPE_13, 600)
@@ -121,6 +124,76 @@ pub(crate) fn width(
     };
     let w = PAD + ICON + GAP + text.ceil() + 16.0 + right.ceil() + dots + PAD;
     w.clamp(MIN_W, MAX_W)
+}
+
+fn dots_width(queued: usize) -> f32 {
+    if queued == 0 {
+        return 0.0;
+    }
+    let k = queued.min(MAX_DOTS) + 1;
+    k as f32 * DOT + (k - 1) as f32 * DOT_GAP + GAP
+}
+
+/// Kaydırıcı HUD iz dikdörtgeni (şeklin sol üstüne göre DIP); çizim ve isabet ortak kullanır.
+fn slider_track(
+    w: f32,
+    h: f32,
+    n: &SystemNotice,
+    queued: usize,
+    measure: impl Fn(&str, f32, u16) -> f32,
+) -> Option<RectDip> {
+    n.slider?;
+    let mut right = w - PAD - dots_width(queued);
+    if !n.badge.is_empty() {
+        let badge_w = measure(&n.badge, tokens::r#type::TYPE_13, 600).ceil();
+        right -= badge_w + GAP;
+    }
+    let x = PAD + ICON + GAP;
+    let room = (right - x).max(0.0);
+    let title_w = measure(&n.title, tokens::r#type::TYPE_13, 600)
+        .ceil()
+        .min(room);
+    let bar_x = x + title_w + GAP;
+    let bar_w = (right - bar_x).max(0.0);
+    (bar_w >= 16.0).then_some(RectDip::new(bar_x, (h - 4.0) / 2.0, bar_w, 4.0))
+}
+
+fn level_at(track: RectDip, dx: f32) -> u8 {
+    (((dx - track.x) / track.w).clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+/// HUD kaydırıcısı sürüklenirken yatay konumdan 0..=100 yüzdesi üretir.
+pub(crate) fn slider_level_at(
+    w: f32,
+    h: f32,
+    n: &SystemNotice,
+    queued: usize,
+    dx: f32,
+    measure: impl Fn(&str, f32, u16) -> f32,
+) -> Option<u8> {
+    let t = slider_track(w, h, n, queued, measure)?;
+    Some(level_at(t, dx))
+}
+
+/// Ses / Parlaklık HUD kısa genişlemesi için fare isabet testi (DIP, şeklin sol üstüne göre).
+pub(crate) fn hit(
+    w: f32,
+    h: f32,
+    n: &SystemNotice,
+    queued: usize,
+    dx: f32,
+    dy: f32,
+    measure: impl Fn(&str, f32, u16) -> f32,
+) -> Option<SystemHit> {
+    if dx < 0.0 || dy < 0.0 || dx >= w || dy >= h {
+        return None;
+    }
+    if n.group == SystemGroup::Volume && dx < PAD + ICON + GAP / 2.0 {
+        return Some(SystemHit::Icon);
+    }
+    let track = slider_track(w, h, n, queued, measure)?;
+    (dx >= track.x - 8.0 && dx <= track.x + track.w + 8.0)
+        .then_some(SystemHit::Slider(level_at(track, dx)))
 }
 
 fn tone(c: &Ctx<'_>, t: NoticeTone, neutral: Color) -> Color {
@@ -169,6 +242,20 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
             icon_color,
         );
         return;
+    }
+    if n.group == SystemGroup::Volume && c.ui.hover == Hit::System(SystemHit::Icon) {
+        p.fill_shape(
+            rounded(
+                c.at(RectDip::new(
+                    PAD + ICON / 2.0 - 14.0,
+                    (h - 28.0) / 2.0,
+                    28.0,
+                    28.0,
+                )),
+                14.0,
+            ),
+            Color { a: 0.08, ..primary },
+        );
     }
     p.icon(
         icon_of(n.icon),
@@ -241,29 +328,45 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
         let bar_x = x + title_w + GAP;
         let bar_w = (right - bar_x).max(0.0);
         if bar_w >= 16.0 {
-            let track_y = (h - 4.0) / 2.0;
+            let active = c.ui.hud_drag == Some(n.group)
+                || matches!(c.ui.hover, Hit::System(SystemHit::Slider(_)));
+            let track_h = if active { 6.0 } else { 4.0 };
+            let track_y = (h - track_h) / 2.0;
             let track_bg = Color {
                 a: secondary.a * 0.28,
                 ..secondary
             };
             p.fill_shape(
-                rounded(c.at(RectDip::new(bar_x, track_y, bar_w, 4.0)), 2.0),
+                rounded(
+                    c.at(RectDip::new(bar_x, track_y, bar_w, track_h)),
+                    track_h / 2.0,
+                ),
                 track_bg,
             );
             let frac = f32::from(pct.min(100)) / 100.0;
             let fill_w = bar_w * frac;
             if fill_w > 0.5 {
                 p.fill_shape(
-                    rounded(c.at(RectDip::new(bar_x, track_y, fill_w, 4.0)), 2.0),
+                    rounded(
+                        c.at(RectDip::new(bar_x, track_y, fill_w, track_h)),
+                        track_h / 2.0,
+                    ),
                     c.look.accent(),
                 );
             }
-            let knob_x =
-                (bar_x + fill_w).clamp(bar_x + 6.0, (bar_x + bar_w - 6.0).max(bar_x + 6.0));
+            let knob_d = if active { 14.0 } else { 12.0 };
+            let knob_r = knob_d / 2.0;
+            let knob_x = (bar_x + fill_w)
+                .clamp(bar_x + knob_r, (bar_x + bar_w - knob_r).max(bar_x + knob_r));
             p.fill_shape(
                 rounded(
-                    c.at(RectDip::new(knob_x - 6.0, (h - 12.0) / 2.0, 12.0, 12.0)),
-                    6.0,
+                    c.at(RectDip::new(
+                        knob_x - knob_r,
+                        (h - knob_d) / 2.0,
+                        knob_d,
+                        knob_d,
+                    )),
+                    knob_r,
                 ),
                 primary,
             );
@@ -391,5 +494,50 @@ mod tests {
         // Kuyruk noktaları ve "Sırada" ipucu genişliği küçültmez.
         let mid = notice("Bluetooth bağlantısı", "", "Açık");
         assert!(width(&mid, 2, Some("Wi-Fi bağlandı"), m) >= width(&mid, 0, None, m));
+    }
+
+    #[test]
+    fn slider_hit_tests_icon_and_track_and_clamps() {
+        let m = |t: &str, _: f32, _: u16| t.chars().count() as f32 * 7.0;
+        let vol = SystemNotice {
+            group: SystemGroup::Volume,
+            icon: SystemIcon::Volume,
+            title: "Ses".into(),
+            badge: "50".into(),
+            slider: Some(50),
+            ..notice("", "", "")
+        };
+        let w = width(&vol, 0, None, m);
+        let t = slider_track(w, 40.0, &vol, 0, m).unwrap();
+        assert_eq!(hit(w, 40.0, &vol, 0, 20.0, 20.0, m), Some(SystemHit::Icon));
+        assert_eq!(
+            hit(w, 40.0, &vol, 0, t.x + t.w / 2.0, 20.0, m),
+            Some(SystemHit::Slider(50))
+        );
+        assert_eq!(
+            hit(w, 40.0, &vol, 0, t.x - 4.0, 20.0, m),
+            Some(SystemHit::Slider(0))
+        );
+        assert_eq!(
+            hit(w, 40.0, &vol, 0, t.x + t.w + 4.0, 20.0, m),
+            Some(SystemHit::Slider(100))
+        );
+        assert_eq!(slider_level_at(w, 40.0, &vol, 0, -100.0, m), Some(0));
+        assert_eq!(slider_level_at(w, 40.0, &vol, 0, 999.0, m), Some(100));
+
+        // Sessiz ses bildiriminde de ikon tıklanabilir; kaydırıcı yok.
+        let muted = SystemNotice {
+            group: SystemGroup::Volume,
+            icon: SystemIcon::VolumeMute,
+            title: "Sessiz".into(),
+            badge: String::new(),
+            slider: None,
+            ..notice("", "", "")
+        };
+        assert_eq!(
+            hit(240.0, 40.0, &muted, 0, 20.0, 20.0, m),
+            Some(SystemHit::Icon)
+        );
+        assert_eq!(hit(240.0, 40.0, &muted, 0, 120.0, 20.0, m), None);
     }
 }
