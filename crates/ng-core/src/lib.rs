@@ -34,7 +34,7 @@ pub use present::{
     CalendarSourceStatus, CalendarStatus, Command, Detail, ImageHandle, LyricLine, LyricsCommand,
     LyricsState, MediaCommand, MediaDetail, NoticeTone, PlayStatus, PomodoroCommand,
     PomodoroDetail, PomodoroField, PomodoroPhase, PriorityClass, PriorityItem, Progress, ReplyKey,
-    SessionItem, SystemGroup, SystemIcon, SystemNotice, SystemSignal, TrackKey, UpdateCommand,
-    UpdateStatus, ViewState, Volume, agent_text_weight,
+    SessionItem, SystemControl, SystemGroup, SystemIcon, SystemNotice, SystemSignal, TrackKey,
+    UpdateCommand, UpdateStatus, ViewState, Volume, agent_text_weight,
 };
 pub use setting::{SettingChange, SystemEventKind, Trigger};

@@ -135,10 +135,6 @@ fn run(stop_raw: isize, emit: Arc<dyn Fn(RadioEvent) + Send + Sync>) {
         if let Ok(mut tr) = tracker.lock() {
             tr.seed(idx, kind, on);
         }
-        // Bluetooth ilk değeri SystemTracker için tohumlanır; AllOff yalnız değişimde gider.
-        if kind == RadioKind::Bluetooth {
-            emit(RadioEvent::Bluetooth(on));
-        }
         let tr_cb = Arc::clone(&tracker);
         let emit_cb = Arc::clone(&emit);
         let handler =

@@ -446,7 +446,7 @@ fn main() {
     })
     .ok();
     let audio_tx = bus.sender();
-    let _audio_watch = ng_platform::audio_watch::AudioWatch::start(move |c| {
+    let audio_watch = ng_platform::audio_watch::AudioWatch::start(move |c| {
         let sig = match c {
             ng_platform::audio_watch::AudioChange::Volume { percent, muted } => {
                 SystemSignal::Volume { percent, muted }
@@ -455,6 +455,7 @@ fn main() {
         };
         let _ = audio_tx.send(Event::System(sig));
     });
+    let brightness = ng_platform::brightness::BrightnessController::start();
     let wifi_tx = bus.sender();
     let _wifi_watch = ng_platform::wifi::WifiWatch::start(move |connected, ssid| {
         let _ = wifi_tx.send(Event::System(SystemSignal::Wifi { connected, ssid }));
@@ -600,6 +601,23 @@ fn main() {
                         with_notch(&mut notch, |n| n.on_event(&pulse));
                     }
                 }
+                Event::SystemControl(ctrl) => match ctrl {
+                    ng_core::SystemControl::SetVolume(pct) => {
+                        if let Some(w) = &audio_watch {
+                            w.set_volume(*pct);
+                        }
+                    }
+                    ng_core::SystemControl::ToggleMute => {
+                        if let Some(w) = &audio_watch {
+                            w.toggle_mute();
+                        }
+                    }
+                    ng_core::SystemControl::SetBrightness(pct) => {
+                        if let Some(b) = &brightness {
+                            b.set(*pct);
+                        }
+                    }
+                },
                 Event::Setting(change) => {
                     let base = next.clone().unwrap_or_else(|| cfg.clone());
                     next = Some(apply_setting(cfg_file.as_mut(), &base, change));
