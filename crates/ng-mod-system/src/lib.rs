@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-NotchGlow
-//! NotchGlow sistem olayları (E-01, E-02, E-04, E-06, E-09, E-10, E-11; ADR 0041).
+//! NotchGlow sistem olayları (E-01..E-12, X-04; ADR 0041).
 //!
-//! Saf durum izleyici: platform olaylarını ([`Battery`], kilit tuşları, güç modu, monitör
-//! sayısı) kısa genişleme görünümlerine ([`ViewState`]) çevirir. Ağ, dosya ve log yok;
-//! hiçbir tuş vuruşu ya da kişisel veri taşınmaz (E-11). Her olay türü ayarlardan ayrı ayrı
-//! kapatılabilir (E-10); ilk gelen değer yalnızca başlangıç değeridir, olay üretmez.
+//! Saf durum izleyici: platform olaylarını ([`Battery`], ses/mikrofon, parlaklık, kilit
+//! tuşları, güç modu, monitör sayısı, Wi-Fi ve kablosuz radyolar) kısa genişleme
+//! görünümlerine ([`ViewState`]) çevirir. Ağ, dosya ve log yok; hiçbir tuş vuruşu ya da
+//! ağ adı kalıcı saklanmaz veya loglanmaz (E-11). Her olay türü ayarlardan ayrı ayrı
+//! kapatılabilir (E-10).
 #![forbid(unsafe_code)]
 
 use ng_core::config::SystemEvents;
 use ng_core::i18n::{FluentArgs, I18n};
-use ng_core::{Detail, ModuleId, NoticeTone, SystemIcon, SystemNotice, ViewState};
+use ng_core::{
+    Detail, ModuleId, NoticeTone, SystemGroup, SystemIcon, SystemNotice, SystemSignal, ViewState,
+};
 use ng_platform::locks::LockKey;
 use ng_platform::power::{Battery, PowerMode};
 
@@ -39,6 +42,15 @@ pub struct Texts {
     pub power_balanced: String,
     pub power_performance: String,
     pub display_removed: String,
+    pub volume: String,
+    pub volume_muted: String,
+    pub mic_on: String,
+    pub mic_off: String,
+    pub brightness: String,
+    pub bluetooth: String,
+    pub wifi_connected: String,
+    pub wifi_disconnected: String,
+    pub radios: String,
 }
 
 impl Texts {
@@ -64,6 +76,15 @@ impl Texts {
             power_balanced: t("system-power-balanced"),
             power_performance: t("system-power-performance"),
             display_removed: t("system-display-removed"),
+            volume: t("system-volume"),
+            volume_muted: t("system-volume-muted"),
+            mic_on: t("system-mic-on"),
+            mic_off: t("system-mic-off"),
+            brightness: t("system-brightness"),
+            bluetooth: t("system-bluetooth"),
+            wifi_connected: t("system-wifi-connected"),
+            wifi_disconnected: t("system-wifi-disconnected"),
+            radios: t("system-radios"),
         }
     }
 
@@ -91,6 +112,10 @@ pub struct SystemTracker {
     warned_critical: bool,
     mode: Option<PowerMode>,
     monitors: Option<usize>,
+    volume: Option<(u8, bool)>,
+    mic_muted: Option<bool>,
+    brightness: Option<u8>,
+    wifi: Option<bool>,
 }
 
 fn view(n: SystemNotice) -> ViewState {
@@ -107,8 +132,9 @@ fn view(n: SystemNotice) -> ViewState {
     }
 }
 
-fn notice(icon: SystemIcon) -> SystemNotice {
+fn notice(group: SystemGroup, icon: SystemIcon) -> SystemNotice {
     SystemNotice {
+        group,
         icon,
         icon_tone: NoticeTone::Neutral,
         title: String::new(),
@@ -116,6 +142,7 @@ fn notice(icon: SystemIcon) -> SystemNotice {
         badge: String::new(),
         badge_tone: NoticeTone::Neutral,
         battery: None,
+        slider: None,
     }
 }
 
@@ -129,6 +156,10 @@ impl SystemTracker {
             warned_critical: false,
             mode: None,
             monitors: None,
+            volume: None,
+            mic_muted: None,
+            brightness: None,
+            wifi: None,
         }
     }
 
@@ -138,6 +169,17 @@ impl SystemTracker {
 
     pub fn set_texts(&mut self, texts: Texts) {
         self.texts = texts;
+    }
+
+    /// Arka plan kaynaklarından gelen tipli sistem sinyalini görünüm durumuna çevirir.
+    pub fn on_signal(&mut self, sig: &SystemSignal) -> Option<ViewState> {
+        match sig {
+            SystemSignal::Volume { percent, muted } => self.on_volume(*percent, *muted),
+            SystemSignal::Mic { muted } => self.on_mic(*muted),
+            SystemSignal::Wifi { connected, ssid } => self.on_wifi(*connected, ssid),
+            SystemSignal::BluetoothRadio(on) => self.on_bluetooth_radio(*on),
+            SystemSignal::RadiosOff(off) => self.on_radios_off(*off),
+        }
     }
 
     /// Pil ya da güç kaynağı değişti (E-02). İlk çağrı başlangıç değeridir.
@@ -158,7 +200,7 @@ impl SystemTracker {
             out.push(view(SystemNotice {
                 icon_tone: NoticeTone::Success,
                 battery: b.percent.map(|p| (p, true)),
-                ..notice(SystemIcon::Charge)
+                ..notice(SystemGroup::Power, SystemIcon::Charge)
             }));
             return out;
         }
@@ -167,7 +209,7 @@ impl SystemTracker {
                 title: self.texts.on_battery.clone(),
                 subtitle: self.texts.remaining(b.life_secs),
                 battery: b.percent.map(|p| (p, false)),
-                ..notice(SystemIcon::Battery)
+                ..notice(SystemGroup::Power, SystemIcon::Battery)
             }));
         }
         let pct = b.percent.unwrap_or(100);
@@ -181,7 +223,7 @@ impl SystemTracker {
                     title: self.texts.critical_battery.clone(),
                     subtitle: self.texts.critical_battery_hint.clone(),
                     battery: Some((pct, false)),
-                    ..notice(SystemIcon::Warning)
+                    ..notice(SystemGroup::Power, SystemIcon::Warning)
                 }));
             } else if pct <= LOW && pct > CRITICAL && !self.warned_low {
                 self.warned_low = true;
@@ -191,7 +233,7 @@ impl SystemTracker {
                     title: self.texts.low_battery.clone(),
                     subtitle: self.texts.low_battery_hint.clone(),
                     battery: Some((pct, false)),
-                    ..notice(SystemIcon::Battery)
+                    ..notice(SystemGroup::Power, SystemIcon::Battery)
                 }));
             }
         }
@@ -215,9 +257,17 @@ impl SystemTracker {
         if !self.cfg.locks {
             return None;
         }
-        let (icon, name) = match key {
-            LockKey::Caps => (SystemIcon::CapsLock, &self.texts.caps_lock),
-            LockKey::Num => (SystemIcon::NumLock, &self.texts.num_lock),
+        let (group, icon, name) = match key {
+            LockKey::Caps => (
+                SystemGroup::CapsLock,
+                SystemIcon::CapsLock,
+                &self.texts.caps_lock,
+            ),
+            LockKey::Num => (
+                SystemGroup::NumLock,
+                SystemIcon::NumLock,
+                &self.texts.num_lock,
+            ),
         };
         Some(view(SystemNotice {
             title: name.clone(),
@@ -231,7 +281,7 @@ impl SystemTracker {
             } else {
                 NoticeTone::Neutral
             },
-            ..notice(icon)
+            ..notice(group, icon)
         }))
     }
 
@@ -263,7 +313,7 @@ impl SystemTracker {
             title: self.texts.power_mode.clone(),
             badge: text.clone(),
             badge_tone: tone,
-            ..notice(icon)
+            ..notice(SystemGroup::PowerMode, icon)
         }))
     }
 
@@ -276,12 +326,155 @@ impl SystemTracker {
         }
         Some(view(if count > before {
             // Ekran takıldı: yalnızca ikon (Figma `248:20843`).
-            notice(SystemIcon::Display)
+            notice(SystemGroup::Display, SystemIcon::Display)
         } else {
             SystemNotice {
                 title: self.texts.display_removed.clone(),
-                ..notice(SystemIcon::Display)
+                ..notice(SystemGroup::Display, SystemIcon::Display)
             }
+        }))
+    }
+
+    /// Ses düzeyi veya sessize alma değişti (E-03, X-04). İlk çağrı başlangıçtır.
+    pub fn on_volume(&mut self, percent: u8, muted: bool) -> Option<ViewState> {
+        let pct = percent.min(100);
+        let before = self.volume.replace((pct, muted));
+        if before.is_none() || before == Some((pct, muted)) || !self.cfg.audio {
+            return None;
+        }
+        if muted || pct == 0 {
+            Some(view(SystemNotice {
+                title: self.texts.volume_muted.clone(),
+                badge: if muted { String::new() } else { "0".to_owned() },
+                slider: if muted { None } else { Some(0) },
+                ..notice(SystemGroup::Volume, SystemIcon::VolumeMute)
+            }))
+        } else {
+            Some(view(SystemNotice {
+                title: self.texts.volume.clone(),
+                badge: pct.to_string(),
+                slider: Some(pct),
+                ..notice(SystemGroup::Volume, SystemIcon::Volume)
+            }))
+        }
+    }
+
+    /// Mikrofon sessize alma değişti (E-03). İlk çağrı başlangıçtır.
+    pub fn on_mic(&mut self, muted: bool) -> Option<ViewState> {
+        let before = self.mic_muted.replace(muted);
+        if before.is_none() || before == Some(muted) || !self.cfg.audio {
+            return None;
+        }
+        if muted {
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Danger,
+                title: self.texts.mic_off.clone(),
+                badge: self.texts.off.clone(),
+                badge_tone: NoticeTone::Danger,
+                ..notice(SystemGroup::Mic, SystemIcon::MicMute)
+            }))
+        } else {
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Success,
+                title: self.texts.mic_on.clone(),
+                badge: self.texts.on.clone(),
+                badge_tone: NoticeTone::Success,
+                ..notice(SystemGroup::Mic, SystemIcon::Mic)
+            }))
+        }
+    }
+
+    /// Ekran parlaklığı değişti (E-09, X-04). İlk çağrı başlangıçtır.
+    pub fn on_brightness(&mut self, percent: u8) -> Option<ViewState> {
+        let pct = percent.min(100);
+        let before = self.brightness.replace(pct);
+        if before.is_none() || before == Some(pct) || !self.cfg.display {
+            return None;
+        }
+        Some(view(SystemNotice {
+            title: self.texts.brightness.clone(),
+            badge: pct.to_string(),
+            slider: Some(pct),
+            ..notice(SystemGroup::Brightness, SystemIcon::Brightness)
+        }))
+    }
+
+    /// Wi-Fi bağlantısı kuruldu veya koptu (E-07). SSID hiçbir yerde saklanmaz (E-11).
+    pub fn on_wifi(&mut self, connected: bool, ssid: &str) -> Option<ViewState> {
+        let before = self.wifi.replace(connected);
+        if !connected && before == Some(false) {
+            return None;
+        }
+        if !self.cfg.wifi {
+            return None;
+        }
+        if connected {
+            Some(view(SystemNotice {
+                icon_tone: NoticeTone::Success,
+                title: self.texts.wifi_connected.clone(),
+                subtitle: ssid.to_owned(),
+                ..notice(SystemGroup::Wifi, SystemIcon::Wifi)
+            }))
+        } else {
+            Some(view(SystemNotice {
+                title: self.texts.wifi_disconnected.clone(),
+                badge: self.texts.off.clone(),
+                ..notice(SystemGroup::Wifi, SystemIcon::WifiOff)
+            }))
+        }
+    }
+
+    /// Bluetooth radyo açıldı veya kapandı (E-05). Başlangıç süzmesi `RadioWatch` içindedir.
+    pub fn on_bluetooth_radio(&self, on: bool) -> Option<ViewState> {
+        if !self.cfg.bluetooth {
+            return None;
+        }
+        let (icon_tone, badge, badge_tone) = if on {
+            (
+                NoticeTone::Accent,
+                self.texts.on.clone(),
+                NoticeTone::Accent,
+            )
+        } else {
+            (
+                NoticeTone::Neutral,
+                self.texts.off.clone(),
+                NoticeTone::Neutral,
+            )
+        };
+        Some(view(SystemNotice {
+            icon_tone,
+            title: self.texts.bluetooth.clone(),
+            badge,
+            badge_tone,
+            ..notice(SystemGroup::Bluetooth, SystemIcon::Bluetooth)
+        }))
+    }
+
+    /// Kablosuz radyoların tümü kapatıldı veya yeniden açıldı (E-08).
+    pub fn on_radios_off(&self, off: bool) -> Option<ViewState> {
+        if !self.cfg.radios {
+            return None;
+        }
+        let (icon_tone, badge, badge_tone) = if off {
+            (
+                NoticeTone::Warning,
+                self.texts.off.clone(),
+                NoticeTone::Warning,
+            )
+        } else {
+            (
+                NoticeTone::Accent,
+                self.texts.on.clone(),
+                NoticeTone::Accent,
+            )
+        };
+        Some(view(SystemNotice {
+            icon_tone,
+            title: self.texts.radios.clone(),
+            badge,
+            badge_tone,
+            ..notice(SystemGroup::Radio, SystemIcon::Radio)
         }))
     }
 }
@@ -304,6 +497,15 @@ mod tests {
             power_mode: "Güç modu".into(),
             power_saver: "Pil tasarrufu".into(),
             display_removed: "Ekran ayrıldı".into(),
+            volume: "Ses".into(),
+            volume_muted: "Sessiz".into(),
+            mic_on: "Mikrofon açık".into(),
+            mic_off: "Mikrofon kapalı".into(),
+            brightness: "Parlaklık".into(),
+            bluetooth: "Bluetooth".into(),
+            wifi_connected: "Wi-Fi bağlandı".into(),
+            wifi_disconnected: "Wi-Fi ayrıldı".into(),
+            radios: "Kablosuz radyolar".into(),
             ..Texts::default()
         }
     }
@@ -324,32 +526,25 @@ mod tests {
     #[test]
     fn battery_plug_unplug_and_thresholds() {
         let mut t = SystemTracker::new(SystemEvents::default(), texts());
-        // İlk değer başlangıçtır: olay yok.
         assert!(t.on_battery(batt(64, false)).is_empty());
-        // Şarja takıldı.
         let v = t.on_battery(batt(64, true));
         let n = only(&v);
         assert_eq!(n.icon, SystemIcon::Charge);
         assert_eq!(n.battery, Some((64, true)));
-        // Şarjdan çıkarıldı: kalan süre alt satırda.
         let v = t.on_battery(batt(64, false));
         let n = only(&v);
         assert_eq!(n.icon, SystemIcon::Battery);
         assert_eq!(n.subtitle, "Kalan ≈ 3 sa 20 dk");
-        // Yüzde değişimi tek başına olay değildir.
         assert!(t.on_battery(batt(63, false)).is_empty());
-        // %20: düşük pil, bir kez.
         let v = t.on_battery(batt(20, false));
         let n = only(&v);
         assert_eq!(n.icon_tone, NoticeTone::Warning);
         assert!(t.on_battery(batt(19, false)).is_empty());
-        // %10: kritik, bir kez.
         let v = t.on_battery(batt(10, false));
         let n = only(&v);
         assert_eq!(n.icon, SystemIcon::Warning);
         assert_eq!(n.icon_tone, NoticeTone::Danger);
         assert!(t.on_battery(batt(9, false)).is_empty());
-        // Şarj olup eşiğin üstüne çıkınca uyarılar yeniden kurulur.
         assert!(!t.on_battery(batt(40, true)).is_empty());
         assert!(!t.on_battery(batt(40, false)).is_empty());
         let v = t.on_battery(batt(20, false));
@@ -376,10 +571,12 @@ mod tests {
         let v = t.on_lock(LockKey::Caps, true).unwrap();
         let n = v.system().unwrap();
         assert_eq!((n.icon, n.badge.as_str()), (SystemIcon::CapsLock, "Açık"));
+        assert_eq!(n.group, SystemGroup::CapsLock);
         assert_eq!(n.badge_tone, NoticeTone::Accent);
         let v = t.on_lock(LockKey::Num, false).unwrap();
         let n = v.system().unwrap();
         assert_eq!((n.icon, n.badge.as_str()), (SystemIcon::NumLock, "Kapalı"));
+        assert_eq!(n.group, SystemGroup::NumLock);
         let off = SystemEvents {
             locks: false,
             ..SystemEvents::default()
@@ -407,13 +604,68 @@ mod tests {
     fn monitors_ignore_resolution_changes() {
         let mut t = SystemTracker::new(SystemEvents::default(), texts());
         assert!(t.on_monitors(1).is_none());
-        // Aynı sayı (çözünürlük değişimi): olay yok.
         assert!(t.on_monitors(1).is_none());
         let v = t.on_monitors(2).unwrap();
         let n = v.system().unwrap();
         assert!(n.title.is_empty() && n.badge.is_empty(), "yalnız ikon");
         let v = t.on_monitors(1).unwrap();
         assert_eq!(v.system().unwrap().title, "Ekran ayrıldı");
+    }
+
+    #[test]
+    fn volume_mic_and_brightness_hud() {
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
+        assert!(t.on_volume(50, false).is_none());
+        let v = t.on_volume(65, false).unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Volume);
+        assert_eq!(n.icon, SystemIcon::Volume);
+        assert_eq!(n.slider, Some(65));
+        assert_eq!(n.badge, "65");
+
+        let v = t.on_volume(65, true).unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.icon, SystemIcon::VolumeMute);
+        assert_eq!(n.title, "Sessiz");
+        assert_eq!(n.slider, None);
+
+        assert!(t.on_mic(false).is_none());
+        let n = t.on_mic(true).unwrap();
+        let n = n.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Mic);
+        assert_eq!(n.icon, SystemIcon::MicMute);
+        assert_eq!(n.badge_tone, NoticeTone::Danger);
+
+        assert!(t.on_brightness(80).is_none());
+        let n = t.on_brightness(72).unwrap();
+        let n = n.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Brightness);
+        assert_eq!(n.icon, SystemIcon::Brightness);
+        assert_eq!(n.slider, Some(72));
+        assert_eq!(n.badge, "72");
+    }
+
+    #[test]
+    fn wifi_bluetooth_and_radios() {
+        let mut t = SystemTracker::new(SystemEvents::default(), texts());
+        let v = t.on_wifi(true, "Ev-WiFi").unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Wifi);
+        assert_eq!(n.icon, SystemIcon::Wifi);
+        assert_eq!(n.subtitle, "Ev-WiFi");
+        let v = t.on_wifi(false, "").unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.icon, SystemIcon::WifiOff);
+        assert_eq!(n.badge, "Kapalı");
+        // Tekrarlayan kopma yok sayılır.
+        assert!(t.on_wifi(false, "").is_none());
+
+        let v = t.on_bluetooth_radio(true).unwrap();
+        assert_eq!(v.system().unwrap().group, SystemGroup::Bluetooth);
+        let v = t.on_radios_off(true).unwrap();
+        let n = v.system().unwrap();
+        assert_eq!(n.group, SystemGroup::Radio);
+        assert_eq!(n.badge_tone, NoticeTone::Warning);
     }
 
     #[test]

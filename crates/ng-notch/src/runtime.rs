@@ -2322,7 +2322,8 @@ impl Notch {
         }
     }
 
-    /// Kısa genişleme (N-04 "olay gelince açılma").
+    /// Kısa genişleme (N-04 "olay gelince açılma"). Aynı sistem olayı grubu (E-12: ör. art
+    /// arda Caps Lock aç/kapa veya ses/parlaklık adımları) kuyruğa girmeden yerinde güncellenir.
     fn pulse(&mut self, module: ModuleId, view: &ng_core::ViewState) {
         if !self.triggers.auto_open {
             return;
@@ -2331,17 +2332,56 @@ impl Notch {
             if !self.reveal_for_pulse(i) {
                 continue;
             }
-            let v = &mut self.views[i];
-            let showing_now = v.machine.phase() == Phase::Closed && !v.pointer_in;
-            if showing_now {
-                v.pulse = Some((module, view.clone()));
+            let showing_now = {
+                let v = &self.views[i];
+                v.machine.phase() == Phase::Closed && !v.pointer_in
+            };
+            let before_w = if !showing_now && self.shows_system(i) {
+                self.short_width(i)
             } else {
-                v.pulses.push_back((module, view.clone()));
-            }
-            self.step(i, Input::Pulse);
-            // Kısa genişleme sürerken kuyruk büyüdüyse noktalar ve "Sırada" ipucu güncellenir (E-12).
-            if self.shows_system(i) {
-                self.redraw(i);
+                0.0
+            };
+            let c = {
+                let v = &mut self.views[i];
+                system::coalesce(
+                    v.machine.phase(),
+                    &mut v.pulse,
+                    &mut v.pulses,
+                    showing_now,
+                    module,
+                    view,
+                )
+            };
+            match c {
+                system::Coalesce::ReplaceActive => {
+                    if !self.views[i].pointer_in {
+                        self.timers
+                            .start(ViewTimer::Machine(Timer::Pulse).id(i), self.system_hold);
+                    }
+                    if (self.short_width(i) - before_w).abs() > 0.5 {
+                        self.animate(i, Phase::Short, SpringKind::Short);
+                    } else {
+                        self.redraw(i);
+                    }
+                }
+                system::Coalesce::ReplacedQueued => {
+                    if self.shows_system(i) {
+                        self.redraw(i);
+                    }
+                }
+                system::Coalesce::Enqueue => {
+                    let v = &mut self.views[i];
+                    if showing_now {
+                        v.pulse = Some((module, view.clone()));
+                    } else {
+                        v.pulses.push_back((module, view.clone()));
+                    }
+                    self.step(i, Input::Pulse);
+                    // Kısa genişleme sürerken kuyruk büyüdüyse noktalar ve "Sırada" ipucu güncellenir (E-12).
+                    if self.shows_system(i) {
+                        self.redraw(i);
+                    }
+                }
             }
         }
     }

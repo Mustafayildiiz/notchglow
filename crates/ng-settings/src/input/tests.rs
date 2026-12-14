@@ -862,4 +862,32 @@ fn system_events_page_has_duration_and_toggles() {
             false
         ))]
     );
+    assert_eq!(
+        r.press(pages::SYS_AUDIO),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Audio,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_BLUETOOTH),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Bluetooth,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_WIFI),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Wifi,
+            false
+        ))]
+    );
+    assert_eq!(
+        r.press(pages::SYS_RADIOS),
+        [Effect::Change(SettingChange::SystemToggle(
+            SystemEventKind::Radios,
+            false
+        ))]
+    );
 }

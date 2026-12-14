@@ -191,7 +191,24 @@ pub enum NoticeTone {
     Danger,
 }
 
-/// Sistem olayı ikonu (E-02, E-04, E-06, E-09).
+/// Sistem olayı grubu (E-12): aynı gruptan art arda gelen olaylar (ör. Caps Lock aç/kapa
+/// veya ses seviyesi adımları) kuyruğa girmez, yerinde güncellenir; farklı gruplar sıraya girer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemGroup {
+    Power,
+    CapsLock,
+    NumLock,
+    PowerMode,
+    Display,
+    Volume,
+    Mic,
+    Brightness,
+    Bluetooth,
+    Wifi,
+    Radio,
+}
+
+/// Sistem olayı ikonu (E-02..E-09).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemIcon {
     Charge,
@@ -203,12 +220,32 @@ pub enum SystemIcon {
     PowerBalanced,
     PowerPerformance,
     Display,
+    Volume,
+    VolumeMute,
+    Mic,
+    MicMute,
+    Brightness,
+    Bluetooth,
+    Wifi,
+    WifiOff,
+    Radio,
+}
+
+/// Arka plan olay kaynaklarının UI döngüsüne ilettiği tipli sistem sinyali.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemSignal {
+    Volume { percent: u8, muted: bool },
+    Mic { muted: bool },
+    Wifi { connected: bool, ssid: String },
+    BluetoothRadio(bool),
+    RadiosOff(bool),
 }
 
 /// Kısa genişlemede gösterilen sistem olayı (Figma `248:20573`, ADR 0041). Kişisel veri
 /// taşımaz; arayüz metinleri modülde i18n'den doldurulur.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemNotice {
+    pub group: SystemGroup,
     pub icon: SystemIcon,
     pub icon_tone: NoticeTone,
     pub title: String,
@@ -217,6 +254,8 @@ pub struct SystemNotice {
     pub badge_tone: NoticeTone,
     /// Varsa sağda 24×12 `Bileşen/Pil`: (yüzde, şarjda mı).
     pub battery: Option<(u8, bool)>,
+    /// Varsa ortada HUD kaydırıcısı (0..=100; Ses / Parlaklık, X-04).
+    pub slider: Option<u8>,
 }
 
 /// Açık panelin modüle özgü verisi (ADR 0008 eki). Genel alanlar (`primary`, kapak,

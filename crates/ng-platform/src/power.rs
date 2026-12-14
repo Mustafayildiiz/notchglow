@@ -10,8 +10,8 @@ use windows::Win32::System::Power::{
     SYSTEM_POWER_STATUS, UnregisterPowerSettingNotification,
 };
 use windows::Win32::System::SystemServices::{
-    GUID_MAX_POWER_SAVINGS, GUID_MIN_POWER_SAVINGS, GUID_POWER_SAVING_STATUS,
-    GUID_POWERSCHEME_PERSONALITY, GUID_TYPICAL_POWER_SAVINGS,
+    GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, GUID_MAX_POWER_SAVINGS, GUID_MIN_POWER_SAVINGS,
+    GUID_POWER_SAVING_STATUS, GUID_POWERSCHEME_PERSONALITY, GUID_TYPICAL_POWER_SAVINGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
 use windows::core::GUID;
@@ -41,6 +41,15 @@ pub(crate) enum PowerSettingEvent {
     Saver(bool),
     /// Güç şeması kişiliği değişti.
     Personality(PowerMode),
+    /// Ekran parlaklığı (0..=100; X-04).
+    Brightness(u8),
+}
+
+/// `WM_POWERBROADCAST` (`PBT_POWERSETTINGCHANGE`) ile UI döngüsüne giden değişim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PowerBroadcast {
+    Mode(PowerMode),
+    Brightness(u8),
 }
 
 /// Pil tasarrufu ile güç şeması kişiliğini birleştirir: tasarruf açıksa her zaman
@@ -78,6 +87,7 @@ impl PowerModeState {
         match ev {
             PowerSettingEvent::Saver(on) => self.saver = Some(on),
             PowerSettingEvent::Personality(p) => self.personality = Some(p),
+            PowerSettingEvent::Brightness(_) => return None,
         }
         let now = self.current()?;
         (self.last.replace(now) != Some(now)).then_some(now)
@@ -88,19 +98,22 @@ thread_local! {
     static MODE: Cell<PowerModeState> = const { Cell::new(PowerModeState::new()) };
 }
 
-/// `PBT_POWERSETTINGCHANGE` bildirimini çözer ve etkin güç modu değiştiyse döner.
+/// `PBT_POWERSETTINGCHANGE` bildirimini çözer ve güç modu ya da parlaklık değiştiyse döner.
 ///
 /// # Safety
 /// `lparam`, `PBT_POWERSETTINGCHANGE` için gelen geçerli bir `POWERBROADCAST_SETTING`
 /// göstericisi olmalıdır (mesaj işleme sırasında).
-pub(crate) unsafe fn on_setting_change(lparam: isize) -> Option<PowerMode> {
+pub(crate) unsafe fn on_setting_change(lparam: isize) -> Option<PowerBroadcast> {
     // SAFETY: Çağıran, göstericinin mesaj süresince geçerli olduğunu garanti eder.
     let ev = unsafe { parse_setting(lparam) }?;
+    if let PowerSettingEvent::Brightness(pct) = ev {
+        return Some(PowerBroadcast::Brightness(pct));
+    }
     MODE.with(|m| {
         let mut s = m.get();
         let changed = s.apply(ev);
         m.set(s);
-        changed
+        changed.map(PowerBroadcast::Mode)
     })
 }
 
@@ -129,6 +142,11 @@ unsafe fn parse_setting(lparam: isize) -> Option<PowerSettingEvent> {
         let g = unsafe { std::ptr::read_unaligned(data.cast::<GUID>()) };
         return personality(g).map(PowerSettingEvent::Personality);
     }
+    if guid == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS && len >= 4 {
+        // SAFETY: Veri alanı en az 4 bayt (0..=100 arası DWORD parlaklık).
+        let v = unsafe { std::ptr::read_unaligned(data.cast::<u32>()) };
+        return Some(PowerSettingEvent::Brightness(v.min(100) as u8));
+    }
     None
 }
 
@@ -153,7 +171,11 @@ pub struct PowerSettings {
 impl PowerSettings {
     pub(crate) fn register(hwnd: HWND) -> Self {
         let mut handles = Vec::new();
-        for guid in [GUID_POWER_SAVING_STATUS, GUID_POWERSCHEME_PERSONALITY] {
+        for guid in [
+            GUID_POWER_SAVING_STATUS,
+            GUID_POWERSCHEME_PERSONALITY,
+            GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS,
+        ] {
             // SAFETY: Pencere bu iş parçacığına aittir; GUID yereldir ve çağrı boyunca yaşar.
             let r = unsafe {
                 RegisterPowerSettingNotification(HANDLE(hwnd.0), &guid, DEVICE_NOTIFY_WINDOW_HANDLE)

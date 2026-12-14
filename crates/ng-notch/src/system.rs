@@ -6,11 +6,14 @@
 //! da 24×12 pil (`Bileşen/Pil`). Sırada olay varsa alt satır "Sırada: …" olur ve en sağda
 //! kuyruk noktaları görünür (E-12).
 
-use ng_core::{ModuleId, NoticeTone, SystemIcon, SystemNotice};
+use std::collections::VecDeque;
+
+use ng_core::{ModuleId, NoticeTone, SystemIcon, SystemNotice, ViewState};
 use ng_render::{Align, Icon, Painter, RectDip};
 use ng_theme::{Color, tokens};
 
 use crate::paint::{Ctx, draw_battery_badge, rounded, style};
+use crate::state::Phase;
 
 /// Sistem olaylarını sunan modülün kimliği (`ng-mod-system`).
 pub(crate) const ID: ModuleId = "system";
@@ -18,6 +21,8 @@ pub(crate) const ID: ModuleId = "system";
 const PAD: f32 = 16.0;
 const ICON: f32 = 20.0;
 const GAP: f32 = 10.0;
+const SLIDER_W: f32 = 150.0;
+const SLIDER_MIN_W: f32 = 320.0;
 /// Kuyruk noktası çapı, noktalar arası boşluk ve en çok nokta (Figma `Nokta Göstergesi`).
 const DOT: f32 = 5.0;
 const DOT_GAP: f32 = 4.0;
@@ -25,9 +30,54 @@ const MAX_DOTS: usize = 3;
 const MIN_W: f32 = 240.0;
 const MAX_W: f32 = 400.0;
 
+/// Kısa genişleme kuyruğunda aynı grup birleştirme sonucu (E-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Coalesce {
+    /// Etkin kısa genişlemedeki aynı grup olayı yerinde güncellendi.
+    ReplaceActive,
+    /// Kuyrukta bekleyen aynı grup olayı yerinde güncellendi.
+    ReplacedQueued,
+    /// Eşleşme yok: normal akışla gösterilir veya sıraya alınır.
+    Enqueue,
+}
+
+/// Aynı `SystemGroup` içindeki art arda olayları (ör. Caps Lock aç/kapa veya ses/parlaklık
+/// adımları) sıraya eklemek yerine yerinde günceller; farklı gruplar sıraya girer (E-12).
+pub(crate) fn coalesce(
+    phase: Phase,
+    active: &mut Option<(ModuleId, ViewState)>,
+    pulses: &mut VecDeque<(ModuleId, ViewState)>,
+    showing_now: bool,
+    module: ModuleId,
+    view: &ViewState,
+) -> Coalesce {
+    if showing_now || module != ID {
+        return Coalesce::Enqueue;
+    }
+    let Some(new_sys) = view.system() else {
+        return Coalesce::Enqueue;
+    };
+    if phase == Phase::Short
+        && let Some((cur_mod, cur_view)) = active.as_mut()
+        && *cur_mod == ID
+        && cur_view.system().is_some_and(|s| s.group == new_sys.group)
+    {
+        *cur_view = view.clone();
+        return Coalesce::ReplaceActive;
+    }
+    if let Some((_, queued_view)) = pulses
+        .iter_mut()
+        .find(|(m, v)| *m == ID && v.system().is_some_and(|s| s.group == new_sys.group))
+    {
+        *queued_view = view.clone();
+        return Coalesce::ReplacedQueued;
+    }
+    Coalesce::Enqueue
+}
+
 /// Yalnızca ikon gösterilen bildirim (ör. "Ekran takıldı", Figma `248:20843`).
 fn icon_only(n: &SystemNotice) -> bool {
-    n.title.is_empty() && n.badge.is_empty() && n.battery.is_none()
+    n.title.is_empty() && n.badge.is_empty() && n.battery.is_none() && n.slider.is_none()
 }
 
 /// Kısa genişlemenin genişliği (DIP; `layout` en az 240, en çok açık genişlik ile kısar).
@@ -40,6 +90,20 @@ pub(crate) fn width(
 ) -> f32 {
     if icon_only(n) {
         return MIN_W;
+    }
+    let dots = if queued > 0 {
+        let k = queued.min(MAX_DOTS) + 1;
+        k as f32 * DOT + (k - 1) as f32 * DOT_GAP + GAP
+    } else {
+        0.0
+    };
+    if n.slider.is_some() {
+        let title_w = measure(&n.title, tokens::r#type::TYPE_13, 600).ceil();
+        let right = measure(&n.badge, tokens::r#type::TYPE_13, 600)
+            .max(24.0)
+            .ceil();
+        let w = PAD + ICON + GAP + title_w + GAP + SLIDER_W + GAP + right + dots + PAD;
+        return w.clamp(SLIDER_MIN_W, MAX_W);
     }
     let small = |t: &str| measure(t, tokens::r#type::TYPE_12, 400);
     let below = if n.subtitle.is_empty() {
@@ -54,12 +118,6 @@ pub(crate) fn width(
         72.0
     } else {
         measure(&n.badge, tokens::r#type::TYPE_13, 600)
-    };
-    let dots = if queued > 0 {
-        let k = queued.min(MAX_DOTS) + 1;
-        k as f32 * DOT + (k - 1) as f32 * DOT_GAP + GAP
-    } else {
-        0.0
     };
     let w = PAD + ICON + GAP + text.ceil() + 16.0 + right.ceil() + dots + PAD;
     w.clamp(MIN_W, MAX_W)
@@ -86,6 +144,15 @@ fn icon_of(i: SystemIcon) -> Icon {
         SystemIcon::PowerBalanced => Icon::Denge,
         SystemIcon::PowerPerformance => Icon::Hiz,
         SystemIcon::Display => Icon::Ekran,
+        SystemIcon::Volume => Icon::Ses,
+        SystemIcon::VolumeMute => Icon::SesKapali,
+        SystemIcon::Mic => Icon::Mikrofon,
+        SystemIcon::MicMute => Icon::MikrofonKapali,
+        SystemIcon::Brightness => Icon::Parlaklik,
+        SystemIcon::Bluetooth => Icon::Bluetooth,
+        SystemIcon::Wifi => Icon::Wifi,
+        SystemIcon::WifiOff => Icon::WifiKapali,
+        SystemIcon::Radio => Icon::Ucak,
     }
 }
 
@@ -139,7 +206,12 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
         right = left - GAP;
     } else if !n.badge.is_empty() {
         let badge_w = p.text_width(&n.badge, tokens::r#type::TYPE_13, 600).ceil();
-        let ink = tone(c, n.badge_tone, secondary);
+        let neutral = if n.slider.is_some() {
+            primary
+        } else {
+            secondary
+        };
+        let ink = tone(c, n.badge_tone, neutral);
         p.text(
             &n.badge,
             c.at(RectDip::new(
@@ -153,9 +225,51 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
         right -= badge_w + GAP;
     }
 
-    // Orta: başlık ve alt satır.
+    // Orta: kaydırıcı HUD (Ses / Parlaklık, Figma 248:20691 & 248:20817) ya da başlık + alt satır.
     let x = PAD + ICON + GAP;
     let room = (right - x).max(0.0);
+    if let Some(pct) = n.slider {
+        let title_w = p
+            .text_width(&n.title, tokens::r#type::TYPE_13, 600)
+            .ceil()
+            .min(room);
+        p.text(
+            &n.title,
+            c.at(RectDip::new(x, (h - 18.0) / 2.0, title_w, 18.0)),
+            style(tokens::r#type::TYPE_13, 600, primary, Align::Start),
+        );
+        let bar_x = x + title_w + GAP;
+        let bar_w = (right - bar_x).max(0.0);
+        if bar_w >= 16.0 {
+            let track_y = (h - 4.0) / 2.0;
+            let track_bg = Color {
+                a: secondary.a * 0.28,
+                ..secondary
+            };
+            p.fill_shape(
+                rounded(c.at(RectDip::new(bar_x, track_y, bar_w, 4.0)), 2.0),
+                track_bg,
+            );
+            let frac = f32::from(pct.min(100)) / 100.0;
+            let fill_w = bar_w * frac;
+            if fill_w > 0.5 {
+                p.fill_shape(
+                    rounded(c.at(RectDip::new(bar_x, track_y, fill_w, 4.0)), 2.0),
+                    c.look.accent(),
+                );
+            }
+            let knob_x =
+                (bar_x + fill_w).clamp(bar_x + 6.0, (bar_x + bar_w - 6.0).max(bar_x + 6.0));
+            p.fill_shape(
+                rounded(
+                    c.at(RectDip::new(knob_x - 6.0, (h - 12.0) / 2.0, 12.0, 12.0)),
+                    6.0,
+                ),
+                primary,
+            );
+        }
+        return;
+    }
     let next = c
         .pulse_next
         .filter(|_| c.pulse_queued > 0 && n.subtitle.is_empty())
@@ -189,10 +303,11 @@ pub(crate) fn paint(p: &mut Painter<'_>, c: &Ctx<'_>, n: &SystemNotice) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ng_core::{NoticeTone, SystemIcon};
+    use ng_core::{Detail, NoticeTone, SystemGroup, SystemIcon};
 
     fn notice(title: &str, subtitle: &str, badge: &str) -> SystemNotice {
         SystemNotice {
+            group: SystemGroup::CapsLock,
             icon: SystemIcon::CapsLock,
             icon_tone: NoticeTone::Neutral,
             title: title.into(),
@@ -200,7 +315,63 @@ mod tests {
             badge: badge.into(),
             badge_tone: NoticeTone::Neutral,
             battery: None,
+            slider: None,
         }
+    }
+
+    fn sys_view(group: SystemGroup, badge: &str) -> ViewState {
+        ViewState {
+            icon: ID,
+            primary: "Caps Lock".into(),
+            detail: Some(Box::new(Detail::System(SystemNotice {
+                group,
+                ..notice("Caps Lock", "", badge)
+            }))),
+            ..ViewState::default()
+        }
+    }
+
+    #[test]
+    fn coalesce_replaces_same_group_and_queues_distinct_groups() {
+        let mut active = Some((ID, sys_view(SystemGroup::CapsLock, "Açık")));
+        let mut q = VecDeque::new();
+        // Etkinle aynı grup -> yerinde güncellenir, sıra oluşmaz.
+        assert_eq!(
+            coalesce(
+                Phase::Short,
+                &mut active,
+                &mut q,
+                false,
+                ID,
+                &sys_view(SystemGroup::CapsLock, "Kapalı"),
+            ),
+            Coalesce::ReplaceActive
+        );
+        assert!(q.is_empty());
+        assert_eq!(active.as_ref().unwrap().1.system().unwrap().badge, "Kapalı");
+
+        // Farklı grup -> sıraya girer.
+        let num = sys_view(SystemGroup::NumLock, "Açık");
+        assert_eq!(
+            coalesce(Phase::Short, &mut active, &mut q, false, ID, &num),
+            Coalesce::Enqueue
+        );
+        q.push_back((ID, num));
+
+        // Kuyruktaki ile aynı grup -> kuyruktakini yerinde günceller.
+        assert_eq!(
+            coalesce(
+                Phase::Short,
+                &mut active,
+                &mut q,
+                false,
+                ID,
+                &sys_view(SystemGroup::NumLock, "Kapalı"),
+            ),
+            Coalesce::ReplacedQueued
+        );
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].1.system().unwrap().badge, "Kapalı");
     }
 
     #[test]

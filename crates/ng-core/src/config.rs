@@ -144,6 +144,14 @@ pub struct SystemEvents {
     pub locks: bool,
     /// E-06: güç modu değişimi.
     pub power_mode: bool,
+    /// E-03, X-04: ses düzeyi HUD, sessize alma ve mikrofon.
+    pub audio: bool,
+    /// E-05: Bluetooth radyo açıldı/kapandı.
+    pub bluetooth: bool,
+    /// E-07: Wi-Fi ağa bağlandı / bağlantı koptu.
+    pub wifi: bool,
+    /// E-08: kablosuz radyolar topluca kapandı/açıldı.
+    pub radios: bool,
 }
 
 impl SystemEvents {
@@ -162,6 +170,10 @@ impl Default for SystemEvents {
             display: true,
             locks: true,
             power_mode: true,
+            audio: true,
+            bluetooth: true,
+            wifi: true,
+            radios: true,
         }
     }
 }
@@ -182,6 +194,10 @@ impl<'de> Deserialize<'de> for SystemEvents {
             display: flag("display", def.display),
             locks: flag("locks", def.locks),
             power_mode: flag("power_mode", def.power_mode),
+            audio: flag("audio", def.audio),
+            bluetooth: flag("bluetooth", def.bluetooth),
+            wifi: flag("wifi", def.wifi),
+            radios: flag("radios", def.radios),
         })
     }
 }
@@ -1075,8 +1091,11 @@ mod tests {
         assert!(!s.power);
         let s = read("[system_events]\nduration_ms = 10\n");
         assert_eq!(s.duration_ms, 1000, "alt sınıra kısılır");
-        let s = read("[system_events]\nduration_ms = \"hızlı\"\n");
+        let s = read("[system_events]\nduration_ms = \"hızlı\"\naudio = false\nbluetooth = 1\n");
         assert_eq!(s.duration_ms, 2000);
+        assert!(!s.audio);
+        assert!(s.bluetooth, "bozuk bool varsayılana döner");
+        assert!(s.wifi && s.radios);
     }
 
     #[test]
