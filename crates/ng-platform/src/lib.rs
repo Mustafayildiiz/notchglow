@@ -8,6 +8,7 @@
 //! - [`appwin`]: olağan uygulama penceresi (ayarlar; S-01, S-04)
 //! - [`autostart`]: Windows ile başlat (S-05)
 //! - [`bluetooth`]: Bluetooth aygıt bağlanma/ayrılma ve pil (E-05, X-07)
+//! - [`capture`]: ekran görüntüsü yakalama ve bölge seçimi (X-10)
 //! - [`com`]: arka plan iş parçacıkları için COM MTA
 //! - [`console`]: yankısız parola okuma (imzalama aracı, ADR 0018)
 //! - [`crypto`]: CNG; SHA-256, ECDSA P-256, parola ile saklama (S-09, ADR 0018)
@@ -47,6 +48,7 @@ pub mod audio_watch;
 pub mod autostart;
 pub mod bluetooth;
 pub mod brightness;
+pub mod capture;
 pub mod clipboard;
 pub mod clock;
 pub mod com;

@@ -9,7 +9,10 @@
 #![forbid(unsafe_code)]
 
 pub mod model;
+pub mod screenshot;
 pub mod store;
+
+pub use screenshot::{ID as TOOLS_ID, ToolsModule, ToolsSettings};
 
 use std::io;
 use std::path::{Path, PathBuf};

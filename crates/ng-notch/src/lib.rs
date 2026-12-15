@@ -31,6 +31,7 @@ mod scroll;
 pub mod shelf;
 pub mod state;
 mod system;
+pub mod tools;
 mod update;
 mod view;
 pub mod visibility;

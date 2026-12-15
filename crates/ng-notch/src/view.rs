@@ -620,6 +620,14 @@ impl View {
         if let Some(s) = content.and_then(|c| c.shelf()) {
             wanted.extend(s.clips.iter().filter_map(|c| c.thumb.as_ref()));
         }
+        if let Some(t) = content.and_then(|c| c.tools()) {
+            wanted.extend(t.recent.iter().filter_map(|r| r.thumb.as_ref()));
+        }
+        if let Some(t) = content.and_then(|c| c.capture_toast())
+            && let Some(h) = t.thumb.as_ref()
+        {
+            wanted.push(h);
+        }
         self.icons.retain(|(h, _)| wanted.contains(&h));
         for h in wanted {
             if !self.icons.iter().any(|(k, _)| k == h) {
