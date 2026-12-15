@@ -11,22 +11,26 @@ pub enum HotkeySlot {
     Notch,
     /// Odak modu (F-06).
     Focus,
+    /// Ekran görüntüsü al (X-10).
+    Screenshot,
 }
 
 impl HotkeySlot {
-    pub const ALL: [HotkeySlot; 2] = [HotkeySlot::Notch, HotkeySlot::Focus];
+    pub const ALL: [HotkeySlot; 3] = [HotkeySlot::Notch, HotkeySlot::Focus, HotkeySlot::Screenshot];
 
     const fn bit(self) -> u8 {
         match self {
             HotkeySlot::Notch => 1,
             HotkeySlot::Focus => 2,
+            HotkeySlot::Screenshot => 4,
         }
     }
 
-    pub const fn other(self) -> HotkeySlot {
+    pub const fn others(self) -> [HotkeySlot; 2] {
         match self {
-            HotkeySlot::Notch => HotkeySlot::Focus,
-            HotkeySlot::Focus => HotkeySlot::Notch,
+            HotkeySlot::Notch => [HotkeySlot::Focus, HotkeySlot::Screenshot],
+            HotkeySlot::Focus => [HotkeySlot::Notch, HotkeySlot::Screenshot],
+            HotkeySlot::Screenshot => [HotkeySlot::Notch, HotkeySlot::Focus],
         }
     }
 }
@@ -83,6 +87,9 @@ mod tests {
         assert!(blocked(HotkeySlot::Notch));
         set_blocked(HotkeySlot::Notch, false);
         assert!(!blocked(HotkeySlot::Notch));
-        assert_eq!(HotkeySlot::Notch.other(), HotkeySlot::Focus);
+        assert_eq!(
+            HotkeySlot::Notch.others(),
+            [HotkeySlot::Focus, HotkeySlot::Screenshot]
+        );
     }
 }

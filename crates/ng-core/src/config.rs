@@ -32,6 +32,7 @@ pub struct Config {
     pub calendar: Calendar,
     pub focus: Focus,
     pub shelf: Shelf,
+    pub screenshot: Screenshot,
     pub custom: Custom,
     /// Sistem olayları (E-01, E-10; ADR 0041).
     pub system_events: SystemEvents,
@@ -560,6 +561,80 @@ impl<'de> Deserialize<'de> for Shelf {
     }
 }
 
+pub const DEFAULT_SCREENSHOT_HOTKEY: &str = "Win+Alt+S";
+
+/// Ekran görüntüsü yakalama kipi (`X-10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureMode {
+    #[default]
+    Region,
+    Window,
+    FullScreen,
+}
+
+/// Ekran görüntüsü aracı ayarları (`X-10`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Screenshot {
+    pub hotkey: String,
+    pub mode: CaptureMode,
+    pub delay_secs: u8,
+    pub include_cursor: bool,
+}
+
+impl Screenshot {
+    pub fn clamp_delay(secs: u8) -> u8 {
+        match secs {
+            0..=1 => 0,
+            2..=6 => 3,
+            _ => 10,
+        }
+    }
+}
+
+impl Default for Screenshot {
+    fn default() -> Self {
+        Self {
+            hotkey: DEFAULT_SCREENSHOT_HOTKEY.to_owned(),
+            mode: CaptureMode::default(),
+            delay_secs: 0,
+            include_cursor: false,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Screenshot {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let hotkey = v
+            .get("hotkey")
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .map_or(def.hotkey, str::to_owned);
+        let mode = v
+            .get("mode")
+            .cloned()
+            .and_then(|m| CaptureMode::deserialize(m).ok())
+            .unwrap_or(def.mode);
+        let delay_secs = v
+            .get("delay_secs")
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| u8::try_from(n).ok())
+            .map_or(def.delay_secs, Self::clamp_delay);
+        let include_cursor = v
+            .get("include_cursor")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(def.include_cursor);
+        Ok(Self {
+            hotkey,
+            mode,
+            delay_secs,
+            include_cursor,
+        })
+    }
+}
+
 /// Medya ayarları (M-01..M-05, X-01). Ayarlar penceresi Faz 2'de.
 ///
 /// Varsayılanı `true` olan alan [`lenient`] ile okunamaz (bkz. [`Triggers`]); elle okunur.
@@ -885,6 +960,7 @@ impl Default for Config {
             calendar: Calendar::default(),
             focus: Focus::default(),
             shelf: Shelf::default(),
+            screenshot: Screenshot::default(),
             system_events: SystemEvents::default(),
             custom: Custom::default(),
             themes: Vec::new(),
@@ -1547,5 +1623,23 @@ font = 110
 
         let low: Config = toml::from_str("[shelf]\nlimit = 1\n").unwrap();
         assert_eq!(low.shelf.limit, Shelf::MIN_LIMIT);
+    }
+
+    #[test]
+    fn screenshot_defaults_and_clamps_delay() {
+        let cfg = Config::default();
+        assert_eq!(cfg.screenshot.hotkey, "Win+Alt+S");
+        assert_eq!(cfg.screenshot.mode, CaptureMode::Region);
+        assert_eq!(cfg.screenshot.delay_secs, 0);
+        assert!(!cfg.screenshot.include_cursor);
+
+        let parsed: Config = toml::from_str(
+            "[screenshot]\nhotkey = \"Ctrl+Alt+S\"\nmode = \"window\"\ndelay_secs = 4\ninclude_cursor = true\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.screenshot.hotkey, "Ctrl+Alt+S");
+        assert_eq!(parsed.screenshot.mode, CaptureMode::Window);
+        assert_eq!(parsed.screenshot.delay_secs, 3);
+        assert!(parsed.screenshot.include_cursor);
     }
 }

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::CaptureMode;
+
 /// Modülün bildirdiği öncelik sınıfı (8.1 #11). En üstteki "kullanıcının o an etkileşimde
 /// olduğu öğe" bir sınıf değildir: onu yalnızca notch bilir ve seçici sınıf sırasının
 /// üstüne uygular ([`PriorityItem::Interaction`]).
@@ -163,6 +165,7 @@ impl ViewState {
             || self.calendar().is_some_and(|c| !c.pill)
             || self.agent().is_some_and(|a| !a.lit)
             || self.shelf().is_some()
+            || self.tools().is_some()
     }
 
     /// Agent ayrıntısı varsa.
@@ -185,6 +188,22 @@ impl ViewState {
     pub fn shelf(&self) -> Option<&ShelfDetail> {
         match self.detail.as_deref() {
             Some(Detail::Shelf(s)) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Ekran görüntüsü / araçlar sekmesi ayrıntısı varsa (`X-10`).
+    pub fn tools(&self) -> Option<&ScreenshotDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Tools(t)) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// Ekran görüntüsü alındı kısa genişleme bildirimi varsa (`X-10`).
+    pub fn capture_toast(&self) -> Option<&CaptureToast> {
+        match self.detail.as_deref() {
+            Some(Detail::CaptureToast(t)) => Some(t),
             _ => None,
         }
     }
@@ -326,6 +345,8 @@ pub enum Detail {
     Agent(AgentDetail),
     System(SystemNotice),
     Shelf(ShelfDetail),
+    Tools(ScreenshotDetail),
+    CaptureToast(CaptureToast),
 }
 
 /// Agent ışığının durumu (A-02, A-05); bir oturumun ya da öne çıkan durumun görünümü.
@@ -734,6 +755,60 @@ pub enum Command {
     Calendar(CalendarCommand),
     /// Raf ve pano modülüne (R-01, R-02).
     Shelf(ShelfCommand),
+    /// Ekran görüntüsü / mini araçlar modülüne (`X-10`).
+    Tools(ToolsCommand),
+}
+
+/// Son alınan ekran görüntüsü önizlemesi (`X-10`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenshotItem {
+    pub path: String,
+    pub thumb: Option<ImageHandle>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Açık Araçlar / Ekran görüntüsü paneli verisi (`X-10`, Figma `246:5954`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScreenshotDetail {
+    pub mode: CaptureMode,
+    pub delay_secs: u8,
+    pub include_cursor: bool,
+    pub countdown: Option<u8>,
+    pub save_label: String,
+    pub recent: Vec<ScreenshotItem>,
+}
+
+/// Ekran görüntüsü alındı bildirim durumu (`X-10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptureToastStatus {
+    #[default]
+    Copied,
+    AddedToShelf,
+    Shared,
+}
+
+/// Kısa genişleme ekran görüntüsü bildirimi (`X-10`, Figma `248:21412`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaptureToast {
+    pub path: String,
+    pub thumb: Option<ImageHandle>,
+    pub status: CaptureToastStatus,
+}
+
+/// Notch'tan ekran görüntüsü aracına komutlar (`X-10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolsCommand {
+    SetMode(CaptureMode),
+    SetDelay(u8),
+    ToggleCursor,
+    Capture,
+    CancelCountdown,
+    OpenRecent(usize),
+    OpenFolder,
+    ToastAddToShelf,
+    ToastCopy,
+    ToastShare,
 }
 
 /// Raftaki tek dosya veya klasör girdisi (`R-01`: yalnızca yol saklanır, kopya yok).

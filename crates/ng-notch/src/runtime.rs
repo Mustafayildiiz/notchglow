@@ -81,6 +81,7 @@ use crate::agent::{self, ID as AGENT};
 use crate::calendar::{self, ID as CALENDAR};
 use crate::pomodoro::{self, ID as POMODORO};
 use crate::shelf::{self, ID as SHELF};
+use crate::tools::{self, ID as TOOLS};
 
 const TRIM_TIMER: u32 = APP_TIMER_BASE + 1;
 const DEBUG_TIMER: u32 = APP_TIMER_BASE + 2;
@@ -99,6 +100,29 @@ const VOLUME_DROP_TIMER: u32 = APP_TIMER_BASE + 9;
 /// Görünüm zamanlayıcıları: taban + görünüm sırası × 16 + tür.
 const VIEW_TIMER_BASE: u32 = APP_TIMER_BASE + 0x100;
 const HOTKEY_ID: i32 = 1;
+pub(super) const SCREENSHOT_HOTKEY_ID: i32 = 3;
+/// Yakalama sonrası bildirim kartının ekranda kalma süresi (`X-10`, Figma `123:5382`).
+const CAPTURE_TOAST_HOLD: Duration = Duration::from_secs(4);
+
+fn register_screenshot_hotkey(hotkeys: HotkeyHandle, spec: &str) -> bool {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        hotkey::set_blocked(HotkeySlot::Screenshot, false);
+        return false;
+    }
+    match hotkeys.register(SCREENSHOT_HOTKEY_ID, spec) {
+        Ok(()) => {
+            hotkey::set_blocked(HotkeySlot::Screenshot, false);
+            logging::info("screenshot", "hotkey_registered");
+            true
+        }
+        Err(e) => {
+            hotkey::set_blocked(HotkeySlot::Screenshot, e == HotkeyError::InUse);
+            logging::warn("screenshot", e.kind());
+            false
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewTimer {
@@ -313,6 +337,9 @@ pub struct Notch {
     float: Option<FloatView>,
     /// Odak modu ve karartma pencereleri (F-01..F-06).
     focus: FocusMode,
+    /// Ekran görüntüsü kısayolu (`X-10`).
+    screenshot_hotkey: String,
+    screenshot_hotkey_ok: bool,
     views: Vec<View>,
     gpu: Option<Rc<Gpu>>,
     /// Özelleştirme (V-06); `look` bununla birlikte kurulur.
@@ -352,6 +379,7 @@ impl Notch {
         hooks.set_location(cfg.visibility == Visibility::Smart);
         let hotkeys = lp.hotkeys();
         register_hotkey(hotkeys, cfg);
+        let screenshot_hotkey_ok = register_screenshot_hotkey(hotkeys, &config.screenshot.hotkey);
         let gpu = Gpu::new().map_err(|e| e.kind)?;
         gpu.set_text_scale(look.font_scale());
         let mut n = Self {
@@ -413,6 +441,8 @@ impl Notch {
             bar: None,
             float: None,
             focus: FocusMode::new(&config.focus, hotkeys),
+            screenshot_hotkey: config.screenshot.hotkey.clone(),
+            screenshot_hotkey_ok,
             views: Vec::new(),
             gpu: Some(gpu),
             battery: ng_platform::power::battery(),
@@ -771,6 +801,9 @@ impl Notch {
             (None, None, Some(d), _, _) => calendar::open_height(d),
             (None, None, None, Some(d), _) => shelf::open_height(d, self.views[i].ui.shelf),
             (None, None, None, None, Some(d)) => agent::open_height(d, self.views[i].ui.agent),
+            (None, None, None, None, None) if c.as_ref().and_then(|v| v.tools()).is_some() => {
+                tools::OPEN_H
+            }
             (None, None, None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
@@ -784,6 +817,9 @@ impl Notch {
         if let Some(n) = self.notice_of(i) {
             return n.width;
         }
+        if self.shows_capture_toast(i) {
+            return tools::TOAST_W;
+        }
         let v = &self.views[i];
         let Some((_, s)) = v.pulse.as_ref() else {
             return 0.0;
@@ -795,6 +831,20 @@ impl Notch {
         system::width(n, v.pulses.len(), next, |t, size, weight| {
             gpu.text_width(t, size, weight)
         })
+    }
+
+    /// Ekran yakalamadan önce açık panelleri kapatır (`X-10`).
+    pub fn close_for_capture(&mut self) {
+        self.close_panels();
+    }
+
+    /// Şu an kullanıcıya ekran görüntüsü alındı bildirimi gösteriliyor mu (`X-10`).
+    fn shows_capture_toast(&self, i: usize) -> bool {
+        let v = &self.views[i];
+        v.machine.phase() == Phase::Short
+            && v.pulse
+                .as_ref()
+                .is_some_and(|(_, s)| s.capture_toast().is_some())
     }
 
     /// Şu an kullanıcıya bir sistem olayı gösteriliyor mu (E-01, E-12).
@@ -835,13 +885,18 @@ impl Notch {
             match e {
                 Effect::Animate { to, spring } => animate = Some((to, spring)),
                 Effect::Start(t, d) => {
-                    // Düğmeli bildirim, ses/parlaklık HUD ve gizlilik noktası üstüne gelince panele açılmaz.
+                    // Düğmeli bildirim, ses/parlaklık HUD, ekran görüntüsü bildirimi ve gizlilik
+                    // noktası üstüne gelince panele açılmaz.
                     let notice = self.shows_notice(i);
+                    let toast = self.shows_capture_toast(i);
                     let privacy_dot = self.views[i].ui.hover == Hit::PrivacyDot;
-                    let hold_short = notice || self.shows_slider(i).is_some() || privacy_dot;
+                    let hold_short =
+                        notice || toast || self.shows_slider(i).is_some() || privacy_dot;
                     if !(hold_short && t == Timer::Dwell) {
                         let d = if notice && t == Timer::Pulse {
                             NOTICE_HOLD
+                        } else if toast && t == Timer::Pulse {
+                            CAPTURE_TOAST_HOLD
                         } else if t == Timer::Pulse && self.shows_system(i) {
                             // E-01: ayarlı gösterim süresi; E-12: sıradakiler en az 1,5 sn.
                             if d == crate::state::QUEUE_STEP {
@@ -966,9 +1021,15 @@ impl Notch {
             self.selector.set_interaction(None);
         }
         if to == Phase::Short {
-            // Bildirim yazısına göre genişler; diğer kısa genişlemeler en küçük genişlikte.
+            // Bildirim yazısına veya ekran görüntüsü kartına göre kısa boyut ayarlanır.
             let w = self.short_width(i);
+            let h = if self.shows_capture_toast(i) {
+                tools::TOAST_H
+            } else {
+                self.views[i].layout.short_base_h()
+            };
             self.views[i].layout.set_short_content(w);
+            self.views[i].layout.set_short_height(h);
         }
         let style = self.style();
         let content = self.content_for(i);
@@ -1508,6 +1569,13 @@ impl Notch {
                 });
             return Some(h.map_or(Hit::None, Hit::System));
         }
+        if self.shows_capture_toast(i) {
+            if v.animating {
+                return Some(Hit::None);
+            }
+            let (dx, dy) = self.short_point(i, x, y);
+            return Some(tools::toast_hit(dx, dy).map_or(Hit::None, Hit::CaptureToast));
+        }
         if matches!(v.machine.phase(), Phase::Closed | Phase::Hover)
             && !v.animating
             && self.privacy.is_active()
@@ -1543,6 +1611,13 @@ impl Notch {
                 return Some(h);
             }
             return Some(shelf::hit(d, v.ui.shelf, dx, dy).map_or(Hit::None, Hit::Shelf));
+        }
+        if let Some(d) = c.as_ref().and_then(|c| c.tools()) {
+            let h = panel::hit_test(dx, dy, false, None);
+            if matches!(h, Hit::Tab(_)) {
+                return Some(h);
+            }
+            return Some(tools::hit(d, dx, dy).map_or(Hit::None, Hit::Tools));
         }
         if c.as_ref()
             .is_some_and(|c| c.calendar().is_some() || c.agent().is_some())
@@ -1681,6 +1756,9 @@ impl Notch {
         if self.selector.get(SHELF).is_some() {
             pages.push(panel::TAB_SHELF);
         }
+        if self.selector.get(TOOLS).is_some() {
+            pages.push(panel::TAB_TOOLS);
+        }
         // Agent sekmesi oturum yokken de "bağlı değil" sayfasını gösterir.
         pages.push(panel::TAB_AGENT);
         pages
@@ -1694,6 +1772,7 @@ impl Notch {
             panel::TAB_POMODORO if self.selector.get(POMODORO).is_some() => POMODORO,
             panel::TAB_CALENDAR if self.selector.get(CALENDAR).is_some() => CALENDAR,
             panel::TAB_SHELF if self.selector.get(SHELF).is_some() => SHELF,
+            panel::TAB_TOOLS if self.selector.get(TOOLS).is_some() => TOOLS,
             panel::TAB_AGENT => AGENT,
             _ => return,
         };
@@ -1702,6 +1781,7 @@ impl Notch {
             panel::TAB_POMODORO => POMODORO,
             panel::TAB_CALENDAR => CALENDAR,
             panel::TAB_SHELF => SHELF,
+            panel::TAB_TOOLS => TOOLS,
             panel::TAB_AGENT => AGENT,
             _ => MEDIA,
         };
@@ -1833,6 +1913,18 @@ impl Notch {
             self.restart_for_update();
             return true;
         }
+        if let Hit::CaptureToast(b) = hit {
+            let cmd = match b {
+                tools::ToastButton::AddToShelf => ng_core::ToolsCommand::ToastAddToShelf,
+                tools::ToastButton::Copy => ng_core::ToolsCommand::ToastCopy,
+                tools::ToastButton::Share => ng_core::ToolsCommand::ToastShare,
+            };
+            let _ = self.events.send(Event::Command {
+                module: TOOLS,
+                command: Command::Tools(cmd),
+            });
+            return true;
+        }
         if let Hit::Tab(k) = hit {
             self.select_tab(i, k);
             return true;
@@ -1921,6 +2013,23 @@ impl Notch {
             }
             return true;
         }
+        if let Hit::Tools(b) = hit {
+            let Some(d) = content.as_ref().and_then(|c| c.tools()) else {
+                return true;
+            };
+            self.tab = Some(TOOLS);
+            self.last_opened = Some(TOOLS);
+            for cmd in tools::press(b, d) {
+                if matches!(cmd, ng_core::ToolsCommand::Capture) && d.delay_secs == 0 {
+                    self.close_panels();
+                }
+                let _ = self.events.send(Event::Command {
+                    module: TOOLS,
+                    command: Command::Tools(cmd),
+                });
+            }
+            return true;
+        }
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
             return false;
@@ -1935,6 +2044,8 @@ impl Notch {
             | Hit::Tab(_)
             | Hit::Pomodoro(_)
             | Hit::Shelf(_)
+            | Hit::Tools(_)
+            | Hit::CaptureToast(_)
             | Hit::Agent(_) => {
                 return false;
             }
@@ -2540,6 +2651,12 @@ impl Notch {
             self.focus_toast();
             return;
         }
+        if id == SCREENSHOT_HOTKEY_ID {
+            logging::info("screenshot", "hotkey_pressed");
+            self.close_panels();
+            let _ = self.events.send(Event::ScreenshotTrigger);
+            return;
+        }
         if id != HOTKEY_ID || self.views.is_empty() {
             return;
         }
@@ -2760,6 +2877,15 @@ impl Notch {
         }
         for i in 0..self.views.len() {
             if !self.reveal_for_pulse(i) {
+                continue;
+            }
+            if module == TOOLS && view.capture_toast().is_some() && self.shows_capture_toast(i) {
+                self.views[i].pulse = Some((module, view.clone()));
+                if !self.views[i].pointer_in {
+                    self.timers
+                        .start(ViewTimer::Machine(Timer::Pulse).id(i), CAPTURE_TOAST_HOLD);
+                }
+                self.redraw(i);
                 continue;
             }
             let showing_now = {
