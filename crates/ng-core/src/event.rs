@@ -127,6 +127,15 @@ pub enum Event {
         height: u32,
         thumb: Option<ImageHandle>,
     },
+    /// Ekran kaydı saniye sayacı güncellendi (`None`: bitti/iptal; `X-10`).
+    RecordingTick(Option<u32>),
+    /// MP4 ekran kaydı diske yazıldı (`X-10`).
+    RecordingFinished {
+        path: PathBuf,
+        width: u32,
+        height: u32,
+        thumb: Option<ImageHandle>,
+    },
     /// Ekran görüntüsü ayarları güncellendi (`X-10`).
     ScreenshotSetup {
         mode: CaptureMode,

@@ -21,7 +21,10 @@ Faz 4 Dilim 3 kapsamında kullanıcıların notch üzerinden ya da `Win+Alt+S` g
   - Yakalanan PNG `NotchGlow_YYYYAAGG_SSDDss.png` adıyla kaydedilir, `clipboard::write_image_png` (`SELF_SEQ` korumalı) ile panoya konur, `128 px` önizleme üretilir, son 4 yakalama listesi güncellenir ve `Event::Pulse` (`Detail::CaptureToast`) yayınlanır.
 - **Notch & Kısayollar (`ng_notch::tools`, `ng_settings`, `ng_render`):**
   - Figma ikonları (`kopyala.svg`, `paylas.svg`, `pencere.svg`, `Icon::ALL` = 72) eklendi.
-  - Açık panel `TAB_TOOLS = 6` (`400 × 242`, Figma `246:5954`) Bölge / Pencere / Tam ekran modlarını, gecikme (`Yok`, `3 sn`, `10 sn`), İmleç anahtarını, son 4 küçük resmi ve kaydetme yolunu sunar.
+  - Açık panel `TAB_TOOLS = 6` (`400 × 242`, Figma `246:5954`) Bölge / Pencere / Tam ekran / Kayıt modlarını, gecikme (`Yok`, `3 sn`, `10 sn`), İmleç anahtarını, son 4 küçük resmi ve kaydetme yolunu sunar.
   - Kısa genişleme (`400 × 60`, Figma `248:21412`) 4 sn görünür; fare üzerindeyken panel açılmaz ve süre bekler, düğmeler (`Rafa ekle`, `Kopyala`, `Paylaş`) sonucu yerinde günceller.
   - `HotkeySlot::Screenshot` (varsayılan `Win+Alt+S`) `Ayarlar › Kısayollar` (`S-08`) üzerinden düzenlenebilir ve diğer iki kısayolla çakışma kontrolü yapar.
-- **Kapsam sınırı:** Figma'daki `Kayıt` (video/ekran kaydı + mikrofon kodlayıcı) ayrı bir medya kodlama altyapısı gerektirdiğinden sahte düğme olarak eklenmedi; sonraki takip dilimine bırakıldı.
+- **Ekran kaydı (`CaptureMode::Record`, Faz 4 Dilim 5):**
+  - `ng_platform::record::Mp4Writer`: Ek bağımlılık eklemeden Windows Media Foundation (`MFStartup` + `MFCreateSinkWriterFromURL` `MFVideoFormat_H264` çıkış / `MFVideoFormat_RGB32` top-down giriş, önce donanım dönüşümü `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` ardından yazılım yedeği) üzerinden 30 fps H.264/MP4 kodlama.
+  - `ng_platform::capture::select_region_rect()`: Çift tamponlu bölge seçim katmanında sürükleme (`>= 16×16`) ile alan, `Enter` ile etkin monitör, `Esc`/sağ tık ile iptal seçilir.
+  - Dosyalar `FOLDERID_Videos\Captures\NotchGlow_YYYYMMDD_HHMMSS.mp4` altına yazılır; kayıt sürerken `PriorityClass::CriticalTime` ile kapalı/hover hapta kırmızı kayıt noktası + `MM:SS` canlı sayacı görünür, `"Durdur (MM:SS)"` / `Win+Alt+S` veya `Module::shutdown()` ile MP4 başlığı güvenli şekilde mühürlenir ve sonrasında `400×60` bildirim kartı açılır (`ToastCopy`/`ToastShare` dosyayı `CF_HDROP` olarak panoya koyar).

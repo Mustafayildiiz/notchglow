@@ -2085,7 +2085,10 @@ impl Notch {
             self.tab = Some(TOOLS);
             self.last_opened = Some(TOOLS);
             for cmd in tools::press(b, d) {
-                if matches!(cmd, ng_core::ToolsCommand::Capture) && d.delay_secs == 0 {
+                if matches!(cmd, ng_core::ToolsCommand::Capture)
+                    && d.delay_secs == 0
+                    && d.recording_secs.is_none()
+                {
                     self.close_for_capture();
                 }
                 let _ = self.events.send(Event::Command {
