@@ -1,0 +1,599 @@
+// SPDX-License-Identifier: LicenseRef-NotchGlow
+//! Araçlar › Ekran görüntüsü paneli ve yakalama sonrası kısa genişleme kartı
+//! (`X-10`, Figma v2 `246:5954` & `248:21412`).
+
+use ng_core::i18n::{FluentArgs, I18n};
+use ng_core::{
+    CaptureMode, CaptureToast, CaptureToastStatus, ModuleId, ScreenshotDetail, ToolsCommand,
+};
+use ng_render::{Align, Icon, Painter, RectDip};
+use ng_theme::{Color, tokens};
+
+use crate::paint::{Ctx, rounded, style};
+use crate::panel::Hit;
+
+pub(crate) const ID: ModuleId = "tools";
+
+/// Açık ekran görüntüsü paneli yüksekliği (Figma `246:5954`: 400 × 242).
+pub(crate) const OPEN_H: f32 = 242.0;
+/// Kısa genişleme bildirimi ölçüsü (Figma `248:21412`: 400 × 60).
+pub(crate) const TOAST_W: f32 = 400.0;
+pub(crate) const TOAST_H: f32 = 60.0;
+
+const MARGIN_X: f32 = 20.0;
+const CONTENT_W: f32 = 360.0;
+const MODE_Y: f32 = 56.0;
+const MODE_H: f32 = 34.0;
+const OPT_Y: f32 = 102.0;
+const OPT_H: f32 = 20.0;
+const RECENT_Y: f32 = 134.0;
+const RECENT_H: f32 = 52.0;
+const RECENT_W: f32 = 84.0;
+const RECENT_GAP: f32 = 8.0;
+const FOOT_Y: f32 = 198.0;
+const FOOT_H: f32 = 28.0;
+const CAPTURE_W: f32 = 102.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Mode(CaptureMode),
+    Delay(u8),
+    Cursor,
+    Recent(usize),
+    OpenFolder,
+    Capture,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastButton {
+    AddToShelf,
+    Copy,
+    Share,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Texts {
+    pub mode_region: String,
+    pub mode_window: String,
+    pub mode_screen: String,
+    pub delay: String,
+    pub delay_none: String,
+    pub delay_3s: String,
+    pub delay_10s: String,
+    pub cursor: String,
+    pub save_prefix_fmt: String,
+    pub capture: String,
+    pub cancel_fmt: String,
+    pub toast_title: String,
+    pub toast_copied: String,
+    pub toast_shelved: String,
+    pub toast_shared: String,
+}
+
+impl Texts {
+    pub fn from_i18n(i: &I18n) -> Self {
+        let fmt = |key: &str, var: &str| {
+            let mut a = FluentArgs::new();
+            a.set(var, format!("{{{var}}}"));
+            i.t_args(key, Some(&a))
+        };
+        Self {
+            mode_region: i.t("tools-mode-region"),
+            mode_window: i.t("tools-mode-window"),
+            mode_screen: i.t("tools-mode-screen"),
+            delay: i.t("tools-delay"),
+            delay_none: i.t("tools-delay-none"),
+            delay_3s: i.t("tools-delay-3s"),
+            delay_10s: i.t("tools-delay-10s"),
+            cursor: i.t("tools-cursor"),
+            save_prefix_fmt: fmt("tools-save-prefix", "path"),
+            capture: i.t("tools-capture"),
+            cancel_fmt: fmt("tools-cancel", "s"),
+            toast_title: i.t("tools-toast-title"),
+            toast_copied: i.t("tools-toast-copied"),
+            toast_shelved: i.t("tools-toast-shelved"),
+            toast_shared: i.t("tools-toast-shared"),
+        }
+    }
+
+    fn save_label(&self, path: &str) -> String {
+        self.save_prefix_fmt.replace("{path}", path)
+    }
+
+    fn cancel_label(&self, secs: u8) -> String {
+        self.cancel_fmt.replace("{s}", &secs.to_string())
+    }
+}
+
+fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
+    RectDip::new(x, y, w, h)
+}
+
+fn mode_rect(m: CaptureMode) -> RectDip {
+    const PAD: f32 = 3.0;
+    const GAP: f32 = 4.0;
+    let w = (CONTENT_W - PAD * 2.0 - GAP * 2.0) / 3.0;
+    let idx = match m {
+        CaptureMode::Region => 0,
+        CaptureMode::Window => 1,
+        CaptureMode::FullScreen => 2,
+    };
+    r(
+        MARGIN_X + PAD + idx as f32 * (w + GAP),
+        MODE_Y + PAD,
+        w,
+        MODE_H - PAD * 2.0,
+    )
+}
+
+fn delay_rect(secs: u8) -> RectDip {
+    match secs {
+        0 => r(94.0, OPT_Y, 42.0, OPT_H),
+        3 => r(140.0, OPT_Y, 44.0, OPT_H),
+        _ => r(188.0, OPT_Y, 50.0, OPT_H),
+    }
+}
+
+fn cursor_switch_rect() -> RectDip {
+    r(MARGIN_X + CONTENT_W - 40.0, OPT_Y, 40.0, OPT_H)
+}
+
+fn recent_rect(slot: usize) -> RectDip {
+    r(
+        MARGIN_X + slot as f32 * (RECENT_W + RECENT_GAP),
+        RECENT_Y,
+        RECENT_W,
+        RECENT_H,
+    )
+}
+
+fn folder_rect() -> RectDip {
+    r(MARGIN_X, FOOT_Y, CONTENT_W - CAPTURE_W - 8.0, FOOT_H)
+}
+
+fn capture_rect() -> RectDip {
+    r(MARGIN_X + CONTENT_W - CAPTURE_W, FOOT_Y, CAPTURE_W, FOOT_H)
+}
+
+fn toast_button_rect(b: ToastButton) -> RectDip {
+    let idx = match b {
+        ToastButton::AddToShelf => 0,
+        ToastButton::Copy => 1,
+        ToastButton::Share => 2,
+    };
+    r(280.0 + idx as f32 * 36.0, 14.0, 32.0, 32.0)
+}
+
+pub(crate) fn hit(d: &ScreenshotDetail, x: f32, y: f32) -> Option<Button> {
+    let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    for m in [
+        CaptureMode::Region,
+        CaptureMode::Window,
+        CaptureMode::FullScreen,
+    ] {
+        if inside(mode_rect(m)) {
+            return Some(Button::Mode(m));
+        }
+    }
+    for s in [0u8, 3, 10] {
+        if inside(delay_rect(s)) {
+            return Some(Button::Delay(s));
+        }
+    }
+    if inside(cursor_switch_rect()) {
+        return Some(Button::Cursor);
+    }
+    for slot in 0..d.recent.len().min(4) {
+        if inside(recent_rect(slot)) {
+            return Some(Button::Recent(slot));
+        }
+    }
+    if inside(capture_rect()) {
+        return Some(Button::Capture);
+    }
+    if !d.save_label.is_empty() && inside(folder_rect()) {
+        return Some(Button::OpenFolder);
+    }
+    None
+}
+
+pub(crate) fn toast_hit(x: f32, y: f32) -> Option<ToastButton> {
+    for b in [
+        ToastButton::AddToShelf,
+        ToastButton::Copy,
+        ToastButton::Share,
+    ] {
+        let r = toast_button_rect(b);
+        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h {
+            return Some(b);
+        }
+    }
+    None
+}
+
+pub(crate) fn focus_rect(b: Button, d: &ScreenshotDetail) -> Option<(RectDip, f32)> {
+    Some(match b {
+        Button::Mode(m) => (mode_rect(m), 8.0),
+        Button::Delay(s) => (delay_rect(s), 10.0),
+        Button::Cursor => (cursor_switch_rect(), 10.0),
+        Button::Recent(idx) => {
+            if idx >= d.recent.len().min(4) {
+                return None;
+            }
+            (recent_rect(idx), 6.0)
+        }
+        Button::OpenFolder => (folder_rect(), 6.0),
+        Button::Capture => (capture_rect(), 10.0),
+    })
+}
+
+pub(crate) fn kbd_buttons(d: &ScreenshotDetail) -> Vec<Hit> {
+    let mut out = vec![
+        Hit::Tools(Button::Mode(CaptureMode::Region)),
+        Hit::Tools(Button::Mode(CaptureMode::Window)),
+        Hit::Tools(Button::Mode(CaptureMode::FullScreen)),
+        Hit::Tools(Button::Delay(0)),
+        Hit::Tools(Button::Delay(3)),
+        Hit::Tools(Button::Delay(10)),
+        Hit::Tools(Button::Cursor),
+    ];
+    for idx in 0..d.recent.len().min(4) {
+        out.push(Hit::Tools(Button::Recent(idx)));
+    }
+    out.push(Hit::Tools(Button::Capture));
+    out
+}
+
+pub(crate) fn press(b: Button, d: &ScreenshotDetail) -> Vec<ToolsCommand> {
+    match b {
+        Button::Mode(m) => vec![ToolsCommand::SetMode(m)],
+        Button::Delay(s) => vec![ToolsCommand::SetDelay(s)],
+        Button::Cursor => vec![ToolsCommand::ToggleCursor],
+        Button::Recent(idx) => vec![ToolsCommand::OpenRecent(idx)],
+        Button::OpenFolder => vec![ToolsCommand::OpenFolder],
+        Button::Capture => {
+            if d.countdown.is_some() {
+                vec![ToolsCommand::CancelCountdown]
+            } else {
+                vec![ToolsCommand::Capture]
+            }
+        }
+    }
+}
+
+pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    paint_modes(p, c, d);
+    paint_options(p, c, d);
+    paint_recent(p, c, d);
+    paint_footer(p, c, d);
+}
+
+fn paint_modes(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    let t = &c.texts.tools;
+    let rad = tokens::radius::CONTROL.at(c.look);
+    p.fill_shape(
+        rounded(c.at(r(MARGIN_X, MODE_Y, CONTENT_W, MODE_H)), rad),
+        c.c(tokens::color::SURFACE_RAISED),
+    );
+    for (m, icon, label) in [
+        (CaptureMode::Region, Icon::Gorsel, t.mode_region.as_str()),
+        (CaptureMode::Window, Icon::Pencere, t.mode_window.as_str()),
+        (CaptureMode::FullScreen, Icon::Ekran, t.mode_screen.as_str()),
+    ] {
+        let box_r = mode_rect(m);
+        let active = d.mode == m;
+        let hovered = c.ui.hover == Hit::Tools(Button::Mode(m));
+        if active {
+            p.fill_shape(
+                rounded(c.at(box_r), (rad - 2.0).max(4.0)),
+                c.c(tokens::color::SURFACE_PRESSED),
+            );
+        } else if hovered {
+            p.fill_shape(rounded(c.at(box_r), (rad - 2.0).max(4.0)), hover_fill(c));
+        }
+        let ink = if active {
+            c.c(tokens::color::TEXT_PRIMARY)
+        } else {
+            c.c(tokens::color::TEXT_SECONDARY)
+        };
+        let iw = 15.0;
+        let tw = p.text_width(label, tokens::r#type::TYPE_12, 400).ceil();
+        let total = (iw + 4.0 + tw).min(box_r.w - 8.0);
+        let sx = box_r.x + (box_r.w - total) / 2.0;
+        p.icon(
+            icon,
+            c.at(r(sx, box_r.y + (box_r.h - iw) / 2.0, iw, iw)),
+            ink,
+        );
+        p.text(
+            label,
+            c.at(r(
+                sx + iw + 4.0,
+                box_r.y + (box_r.h - 16.0) / 2.0,
+                tw + 2.0,
+                16.0,
+            )),
+            style(tokens::r#type::TYPE_12, 400, ink, Align::Start),
+        );
+    }
+}
+
+fn paint_options(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    let t = &c.texts.tools;
+    let secondary = c.c(tokens::color::TEXT_SECONDARY);
+    p.icon(
+        Icon::Zamanlayici,
+        c.at(r(MARGIN_X, OPT_Y + 2.0, 16.0, 16.0)),
+        secondary,
+    );
+    p.text(
+        &t.delay,
+        c.at(r(MARGIN_X + 22.0, OPT_Y + 2.0, 50.0, 16.0)),
+        style(tokens::r#type::TYPE_12, 400, secondary, Align::Start),
+    );
+    for (secs, label) in [
+        (0u8, t.delay_none.as_str()),
+        (3, t.delay_3s.as_str()),
+        (10, t.delay_10s.as_str()),
+    ] {
+        let br = delay_rect(secs);
+        let active = d.delay_secs == secs;
+        let hovered = c.ui.hover == Hit::Tools(Button::Delay(secs));
+        let shape = rounded(c.at(br), 10.0);
+        p.fill_shape(
+            shape,
+            if active {
+                c.look.accent()
+            } else {
+                c.c(tokens::color::SURFACE_PRESSED)
+            },
+        );
+        if hovered && !active {
+            p.fill_shape(shape, hover_fill(c));
+        }
+        let ink = if active {
+            c.c(tokens::color::ON_ACCENT)
+        } else {
+            secondary
+        };
+        p.text(
+            label,
+            c.at(r(br.x + 2.0, br.y + 3.0, br.w - 4.0, 14.0)),
+            style(tokens::r#type::TYPE_11, 500, ink, Align::Center),
+        );
+    }
+
+    let sw = cursor_switch_rect();
+    p.text(
+        &t.cursor,
+        c.at(r(sw.x - 56.0, OPT_Y + 2.0, 50.0, 16.0)),
+        style(tokens::r#type::TYPE_12, 400, secondary, Align::End),
+    );
+    let sw_shape = rounded(c.at(sw), 10.0);
+    if d.include_cursor {
+        p.fill_shape(sw_shape, c.look.accent());
+        p.fill_shape(
+            rounded(c.at(r(sw.right() - 18.0, sw.y + 2.0, 16.0, 16.0)), 8.0),
+            c.c(tokens::color::ON_ACCENT),
+        );
+    } else {
+        p.fill_shape(sw_shape, c.c(tokens::color::SURFACE_RAISED));
+        p.stroke_shape(sw_shape, c.c(tokens::color::STROKE), 1.0);
+        p.fill_shape(
+            rounded(c.at(r(sw.x + 2.0, sw.y + 2.0, 16.0, 16.0)), 8.0),
+            c.c(tokens::color::TEXT_SECONDARY),
+        );
+    }
+}
+
+fn paint_recent(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    for slot in 0..4 {
+        let box_r = recent_rect(slot);
+        let shape = rounded(c.at(box_r), 6.0);
+        if let Some(item) = d.recent.get(slot) {
+            if let Some(img) = c.image_of(item.thumb.as_ref()) {
+                p.image(img, shape);
+            } else {
+                p.fill_shape(shape, c.c(tokens::color::SURFACE_RAISED));
+                p.icon(
+                    Icon::Gorsel,
+                    c.at(r(
+                        box_r.x + (box_r.w - 18.0) / 2.0,
+                        box_r.y + 17.0,
+                        18.0,
+                        18.0,
+                    )),
+                    c.c(tokens::color::TEXT_SECONDARY),
+                );
+            }
+            if c.ui.hover == Hit::Tools(Button::Recent(slot)) {
+                p.fill_shape(shape, hover_fill(c));
+                p.stroke_shape(shape, c.look.accent(), 1.25);
+            } else {
+                p.stroke_shape(shape, c.c(tokens::color::STROKE), 1.0);
+            }
+        } else {
+            let mut bg = c.c(tokens::color::SURFACE_RAISED);
+            bg.a *= 0.45;
+            p.fill_shape(shape, bg);
+            p.stroke_shape(shape, c.c(tokens::color::STROKE), 1.0);
+        }
+    }
+}
+
+fn paint_footer(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    let t = &c.texts.tools;
+    if !d.save_label.is_empty() {
+        let fr = folder_rect();
+        let color = if c.ui.hover == Hit::Tools(Button::OpenFolder) {
+            c.c(tokens::color::TEXT_PRIMARY)
+        } else {
+            c.c(tokens::color::TEXT_SECONDARY)
+        };
+        p.text(
+            &t.save_label(&d.save_label),
+            c.at(r(fr.x, fr.y + 7.0, fr.w, 14.0)),
+            style(tokens::r#type::TYPE_11, 500, color, Align::Start),
+        );
+    }
+
+    let btn = capture_rect();
+    let rad = tokens::radius::CONTROL.at(c.look);
+    let shape = rounded(c.at(btn), rad);
+    let hovered = c.ui.hover == Hit::Tools(Button::Capture);
+    p.fill_shape(shape, c.look.accent());
+    if hovered {
+        p.fill_shape(shape, hover_fill(c));
+    }
+    let ink = c.c(tokens::color::ON_ACCENT);
+    let label = match d.countdown {
+        Some(secs) => t.cancel_label(secs),
+        None => t.capture.clone(),
+    };
+    let icon = if d.countdown.is_some() {
+        Icon::Kapat
+    } else {
+        Icon::Gorsel
+    };
+    let tw = p.text_width(&label, tokens::r#type::TYPE_13, 600).ceil();
+    let total = (16.0 + 4.0 + tw).min(btn.w - 12.0);
+    let sx = btn.x + (btn.w - total) / 2.0;
+    p.icon(icon, c.at(r(sx, btn.y + 6.0, 16.0, 16.0)), ink);
+    p.text(
+        &label,
+        c.at(r(sx + 20.0, btn.y + 5.0, tw + 2.0, 18.0)),
+        style(tokens::r#type::TYPE_13, 600, ink, Align::Start),
+    );
+}
+
+/// Yakalama sonrası 4 sn kısa genişleme kartı (`X-10`, Figma `248:21412`, 400 × 60).
+pub(crate) fn paint_toast(p: &mut Painter<'_>, c: &Ctx<'_>, toast: &CaptureToast) {
+    let t = &c.texts.tools;
+    let thumb_r = rounded(c.at(r(16.0, 10.0, 64.0, 40.0)), 6.0);
+    if let Some(img) = c.image_of(toast.thumb.as_ref()) {
+        p.image(img, thumb_r);
+    } else {
+        p.fill_shape(thumb_r, c.c(tokens::color::SURFACE_RAISED));
+        p.icon(
+            Icon::Gorsel,
+            c.at(r(38.0, 20.0, 20.0, 20.0)),
+            c.c(tokens::color::TEXT_SECONDARY),
+        );
+    }
+    p.stroke_shape(thumb_r, c.c(tokens::color::STROKE), 1.0);
+
+    let subtitle = match toast.status {
+        CaptureToastStatus::Copied => &t.toast_copied,
+        CaptureToastStatus::AddedToShelf => &t.toast_shelved,
+        CaptureToastStatus::Shared => &t.toast_shared,
+    };
+    p.text(
+        &t.toast_title,
+        c.at(r(90.0, 13.0, 184.0, 18.0)),
+        style(
+            tokens::r#type::TYPE_13,
+            600,
+            c.c(tokens::color::TEXT_PRIMARY),
+            Align::Start,
+        ),
+    );
+    p.text(
+        subtitle,
+        c.at(r(90.0, 32.0, 184.0, 16.0)),
+        style(
+            tokens::r#type::TYPE_12,
+            400,
+            c.c(tokens::color::TEXT_SECONDARY),
+            Align::Start,
+        ),
+    );
+
+    for (btn, icon, done) in [
+        (
+            ToastButton::AddToShelf,
+            Icon::Raf,
+            toast.status == CaptureToastStatus::AddedToShelf,
+        ),
+        (ToastButton::Copy, Icon::Kopyala, false),
+        (
+            ToastButton::Share,
+            Icon::Paylas,
+            toast.status == CaptureToastStatus::Shared,
+        ),
+    ] {
+        let br = toast_button_rect(btn);
+        let shape = rounded(c.at(br), 16.0);
+        p.fill_shape(shape, c.c(tokens::color::SURFACE_RAISED));
+        if c.ui.hover == Hit::CaptureToast(btn) {
+            p.fill_shape(shape, hover_fill(c));
+        }
+        let ink = if done {
+            c.look.accent()
+        } else {
+            c.c(tokens::color::TEXT_PRIMARY)
+        };
+        p.icon(icon, c.at(r(br.x + 6.0, br.y + 6.0, 20.0, 20.0)), ink);
+    }
+}
+
+fn hover_fill(c: &Ctx<'_>) -> Color {
+    let mut h = c.c(tokens::color::TEXT_PRIMARY);
+    h.a *= 0.08;
+    h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ng_core::ScreenshotItem;
+
+    fn sample_detail(recent: usize) -> ScreenshotDetail {
+        ScreenshotDetail {
+            mode: CaptureMode::Region,
+            delay_secs: 0,
+            include_cursor: false,
+            countdown: None,
+            save_label: r"Pictures\Screenshots".into(),
+            recent: (0..recent)
+                .map(|i| ScreenshotItem {
+                    path: format!(r"C:\Temp\s{i}.png"),
+                    thumb: None,
+                    width: 100,
+                    height: 100,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn open_height_within_panel_max() {
+        const { assert!(OPEN_H <= crate::panel::OPEN_MAX_H) };
+        assert_eq!(OPEN_H, 242.0);
+    }
+
+    #[test]
+    fn panel_and_toast_hit_targets() {
+        let d = sample_detail(2);
+        let mr = mode_rect(CaptureMode::Window);
+        assert_eq!(
+            hit(&d, mr.x + 8.0, mr.y + 8.0),
+            Some(Button::Mode(CaptureMode::Window))
+        );
+        let dr = delay_rect(3);
+        assert_eq!(hit(&d, dr.x + 8.0, dr.y + 8.0), Some(Button::Delay(3)));
+        let cr = capture_rect();
+        assert_eq!(hit(&d, cr.x + 10.0, cr.y + 10.0), Some(Button::Capture));
+        assert_eq!(press(Button::Capture, &d), vec![ToolsCommand::Capture]);
+
+        let tb = toast_button_rect(ToastButton::AddToShelf);
+        assert_eq!(
+            toast_hit(tb.x + 10.0, tb.y + 10.0),
+            Some(ToastButton::AddToShelf)
+        );
+        let ts = toast_button_rect(ToastButton::Share);
+        assert_eq!(
+            toast_hit(ts.x + 10.0, ts.y + 10.0),
+            Some(ToastButton::Share)
+        );
+    }
+}

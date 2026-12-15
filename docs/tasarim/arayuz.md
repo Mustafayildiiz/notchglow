@@ -200,7 +200,7 @@ Her tema v2 düzenini ve yazısını kullanır, kendi rengini korur. Figma: v2 s
 | Kulaklık bağlantısı kesildi | yalnızca kırmızı, üstü çizili kulaklık ikonu. |
 | Metin mesajı | uygulama simgesi; uygulama adı ve altında mesaj, arada boşluk (Figma 03 "Bildirim", 380×70). "Sohbet/Posta" değil, uygulamanın adı. |
 | Mobil etkin nokta | yalnızca biri bağlandığında: mavi ikon + bağlanan cihazın adı. Etkin nokta adı yok. |
-| Ekran görüntüsü alındı | ikon + küçük önizleme. Görüntü boyutu yok. |
+| Ekran görüntüsü alındı | `64×40` önizleme + başlık + durum ("Panoya kopyalandı" / "Rafa eklendi" / "Paylaşım için kopyalandı") + 32 px yuvarlak düğmeler (`Rafa ekle` / `Kopyala` / `Paylaş`); `400×60` kısa genişleme, 4 sn (`X-10`, Figma `248:21412`). |
 
 ## 5. Hareket (kullanıcı şartı 2026-11-30)
 
@@ -291,3 +291,8 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 - Dosyalar (`246:2397`, `246:2835`, `X-02`): 4 sütunlu 80×88 karolar (`44×52` uzantı rozeti). Dosya OLE `IDropTarget` ile notch veya üst şeridin üzerine sürüklendiğinde (`DragEnter`) notch gizliyse belirir ve doğrudan Raf › Dosyalar sayfasına açılıp alt çubukta 4 bırakma hedefi (**Raf**, **Aç**, **Taşı**, **Paylaş**) sunar. İmleç sürükleme sırasında (`DragOver`) hangi hapın üzerindeyse vurgu rengiyle yanar; bırakıldığında seçili eylem uygulanır (**Raf** hedefine bırakılınca sonrasında **Aç · Taşı · Paylaş · ×** hızlı eylem çubuğu açılır; **Paylaş** sonrasında kısa kopyalandı onayı gösterilir). Tıklama varsayılan uygulamayla açar; kayıp dosyalarda `%45` opaklık + `Uyari` ikonu ve `"Kayıpları temizle"` düğmesi görünür. `"Seç"` düğmesiyle toplu silme başlığı (`"N öğe seçildi"`, `"Vazgeç"`, `"Sil"`) açılır.
 - Pano geçmişi (`246:2623`): `WM_CLIPBOARDUPDATE` ile metin, bağlantı ve görseller (`48 px` önizleme veya tür ikonu, göreli zaman, tekli silme `×` ve `"Temizle"`; ek sınır/bilgi notu olmadan) listelenir; tıklama kendi yankısını süzerek panoya geri kopyalar.
 - Ayarlar › Raf ve Pano (`250:134384`): pano geçmişi sınırı (`10..=200`, varsayılan `50`), parola yöneticisi içeriklerini atlama (varsayılan açık), görselleri saklama, `"Temizle"` ve `shelf.toml` konum bilgisi.
+
+### Araçlar › Ekran Görüntüsü (`X-10`; ADR 0045; Figma `246:5954`, `248:21412`)
+
+- Açık panel (`TAB_TOOLS = 6`, `Icon::Araclar`, `400×242` DIP): üstte `Bölge / Pencere / Tam ekran` mod seçimi (`Icon::Gorsel`, `Pencere`, `Ekran`), altında `Gecikme` rozetleri (`Yok`, `3 sn`, `10 sn`) ve `İmleç` anahtarı (`40×20`), ortada son 4 yakalama küçük resmi (`84×52`), altta tıklanabilir kayıt klasörü ve `"Yakala"` düğmesi (gecikmede `"İptal (N)"`).
+- Yakalama: `Win+Alt+S` (`Ayarlar › Kısayollar` üzerinden düzenlenebilir) veya `"Yakala"` düğmesiyle başlar. Yakalama öncesi açık panel gizlenir; yakalanan PNG `FOLDERID_Screenshots` içine kaydedilir ve `SELF_SEQ` yankı korumasıyla panoya kopyalanır, ardından `400×60` `"Ekran görüntüsü alındı"` kartı 4 sn gösterilir. (`Kayıt` video özelliği sonraki takip dilimine ayrılmıştır.)

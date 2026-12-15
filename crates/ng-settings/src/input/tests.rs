@@ -32,6 +32,7 @@ fn state() -> State {
         calendar: Vec::new(),
         clip: None,
         focus_blocked: false,
+        screenshot_blocked: false,
     }
 }
 
@@ -455,7 +456,7 @@ fn shortcuts_capture_writes_cancels_and_turns_off() {
     );
     // Sıfırla bir değişiklik bildirir.
     assert_eq!(
-        r.press(notch + 2),
+        r.press(notch + ng_core::hotkey::HotkeySlot::ALL.len() as u32),
         [Effect::Change(SettingChange::ResetHotkeys)]
     );
 }

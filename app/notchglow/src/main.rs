@@ -409,6 +409,14 @@ fn main() {
                 save_images: cfg.shelf.save_images,
             },
         )));
+    // Ekran görüntüsü aracı (`X-10`).
+    host.borrow_mut()
+        .register(Box::new(ng_mod_shelf::ToolsModule::new(
+            ng_mod_shelf::ToolsSettings {
+                save_dir: ng_platform::capture::screenshots_dir(),
+                config: cfg.screenshot.clone(),
+            },
+        )));
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;
@@ -691,6 +699,9 @@ fn main() {
                     );
                 }
                 Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
+                Event::ScreenshotCountdown(None) => {
+                    with_notch(&mut notch, |n| n.close_for_capture());
+                }
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win)),
                 Event::CalendarStatus(st) => settings.on_calendar(st, &shown(&cfg, win)),
                 Event::System(sig) => {
@@ -803,6 +814,14 @@ fn main() {
             }
             if old.focus != cfg.focus {
                 with_notch(&mut notch, |n| n.apply_focus(&cfg.focus));
+            }
+            if old.screenshot != cfg.screenshot {
+                with_notch(&mut notch, |n| n.apply_screenshot(&cfg.screenshot));
+                loop_host.borrow_mut().dispatch(&Event::ScreenshotSetup {
+                    mode: cfg.screenshot.mode,
+                    delay_secs: cfg.screenshot.delay_secs,
+                    include_cursor: cfg.screenshot.include_cursor,
+                });
             }
             if old.system_events != cfg.system_events {
                 system.set_config(cfg.system_events);

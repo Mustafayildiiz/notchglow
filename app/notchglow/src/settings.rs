@@ -91,6 +91,7 @@ impl Settings {
             screens: Vec::new(),
             notch_blocked: hotkey::blocked(HotkeySlot::Notch),
             focus_blocked: hotkey::blocked(HotkeySlot::Focus),
+            screenshot_blocked: hotkey::blocked(HotkeySlot::Screenshot),
             calendar: self.calendar.clone(),
             clip: None,
         }
@@ -109,6 +110,7 @@ impl Settings {
                 s.update = state.update;
                 s.notch_blocked = state.notch_blocked;
                 s.focus_blocked = state.focus_blocked;
+                s.screenshot_blocked = state.screenshot_blocked;
                 s.calendar = state.calendar;
             });
         }

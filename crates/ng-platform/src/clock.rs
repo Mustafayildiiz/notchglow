@@ -56,6 +56,16 @@ pub fn now() -> LocalTime {
     }
 }
 
+/// Dosya adları için yerel zaman damgası (`YYYYAAGG_SSDDss`).
+pub fn local_stamp() -> String {
+    // SAFETY: Belgelenmiş, yan etkisiz çağrı; dönen yapı yereldir.
+    let t = unsafe { GetLocalTime() };
+    format!(
+        "{:04}{:02}{:02}_{:02}{:02}{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

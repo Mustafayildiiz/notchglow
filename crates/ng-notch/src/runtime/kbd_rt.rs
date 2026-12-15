@@ -95,6 +95,10 @@ impl Notch {
             let body = shelf::kbd_buttons(d, self.views[i].ui.shelf);
             return order(&tab, &body);
         }
+        if let Some(d) = content.as_ref().and_then(|c| c.tools()) {
+            let body = crate::tools::kbd_buttons(d);
+            return order(&tab, &body);
+        }
         let Some(m) = content.as_ref().and_then(|c| c.media()) else {
             return order(&tab, &[]);
         };

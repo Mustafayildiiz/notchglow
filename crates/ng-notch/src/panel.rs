@@ -37,6 +37,7 @@ pub const TAB_MEDIA: usize = 0;
 pub const TAB_POMODORO: usize = 1;
 pub const TAB_CALENDAR: usize = 2;
 pub const TAB_SHELF: usize = 3;
+pub const TAB_TOOLS: usize = 6;
 pub const TAB_AGENT: usize = 7;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
@@ -79,6 +80,10 @@ pub enum Hit {
     Agent(crate::agent::Button),
     /// Raf ve pano panelinin düğmesi (R-01..R-04).
     Shelf(crate::shelf::Button),
+    /// Araçlar / Ekran görüntüsü panelinin düğmesi (`X-10`).
+    Tools(crate::tools::Button),
+    /// Ekran görüntüsü alındı bildirimindeki hızlı eylem düğmesi (`X-10`).
+    CaptureToast(crate::tools::ToastButton),
     /// Sistem olayı HUD kaydırıcı/ikon etkileşimi (E-03, E-09, X-04).
     System(crate::system::SystemHit),
     /// Kapalı/hover notch sağ ucundaki kamera/mikrofon gizlilik noktası (N-12).
@@ -196,6 +201,7 @@ pub fn tab_of(content: Option<&ng_core::ViewState>) -> usize {
         Some(v) if v.pomodoro().is_some() => TAB_POMODORO,
         Some(v) if v.calendar().is_some() => TAB_CALENDAR,
         Some(v) if v.shelf().is_some() => TAB_SHELF,
+        Some(v) if v.tools().is_some() => TAB_TOOLS,
         Some(v) if v.agent().is_some() => TAB_AGENT,
         _ => TAB_MEDIA,
     }

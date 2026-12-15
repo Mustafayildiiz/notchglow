@@ -6,9 +6,10 @@
 //! düzenlemeler korunur.
 
 use crate::config::{
-    Calendar, CalendarSource, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, FocusScope,
-    IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice,
-    Shelf, SystemEvents, ThemeChoice, ToneChoice, Visibility, ranges,
+    Calendar, CalendarSource, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY,
+    DEFAULT_SCREENSHOT_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode,
+    OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents, ThemeChoice,
+    ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -133,8 +134,16 @@ pub enum SettingChange {
     NotchHotkey(Option<String>),
     /// Odak kısayolu; boş yazım kapalı demektir.
     FocusHotkey(String),
-    /// İki kısayolu da varsayılana döndürür.
+    /// Ekran görüntüsü kısayolu (`X-10`); boş yazım kapalı demektir.
+    ScreenshotHotkey(String),
+    /// Tüm kısayolları varsayılana döndürür.
     ResetHotkeys,
+    /// Ekran görüntüsü modu (`X-10`).
+    ScreenshotMode(CaptureMode),
+    /// Ekran görüntüsü gecikmesi (saniye: 0, 3, 10; `X-10`).
+    ScreenshotDelay(u8),
+    /// Ekran görüntüsünde imleç yakalansın mı (`X-10`).
+    ScreenshotCursor(bool),
     /// İlk açılış karşılaması bitti ya da atlandı (S-07).
     FirstRunDone,
 }
@@ -289,23 +298,38 @@ impl SettingChange {
             Self::NotchHotkey(None) => c.notch.triggers.hotkey = false,
             Self::NotchHotkey(Some(spec)) => {
                 let spec = spec.trim();
-                if !spec.is_empty() && !hotkey::same(spec, &c.focus.hotkey) {
+                let taken =
+                    hotkey::same(spec, &c.focus.hotkey) || hotkey::same(spec, &c.screenshot.hotkey);
+                if !spec.is_empty() && !taken {
                     c.notch.hotkey = spec.to_owned();
                     c.notch.triggers.hotkey = true;
                 }
             }
             Self::FocusHotkey(spec) => {
                 let spec = spec.trim();
-                let taken = c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey);
+                let taken = (c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey))
+                    || hotkey::same(spec, &c.screenshot.hotkey);
                 if !taken {
                     c.focus.hotkey = spec.to_owned();
+                }
+            }
+            Self::ScreenshotHotkey(spec) => {
+                let spec = spec.trim();
+                let taken = (c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey))
+                    || hotkey::same(spec, &c.focus.hotkey);
+                if !taken {
+                    c.screenshot.hotkey = spec.to_owned();
                 }
             }
             Self::ResetHotkeys => {
                 c.notch.hotkey = DEFAULT_HOTKEY.to_owned();
                 c.notch.triggers.hotkey = true;
                 c.focus.hotkey = DEFAULT_FOCUS_HOTKEY.to_owned();
+                c.screenshot.hotkey = DEFAULT_SCREENSHOT_HOTKEY.to_owned();
             }
+            Self::ScreenshotMode(v) => c.screenshot.mode = *v,
+            Self::ScreenshotDelay(v) => c.screenshot.delay_secs = Screenshot::clamp_delay(*v),
+            Self::ScreenshotCursor(v) => c.screenshot.include_cursor = *v,
         }
     }
 }
@@ -573,15 +597,22 @@ mod tests {
         S::NotchHotkey(None).apply(&mut c);
         S::FocusHotkey("Win+Alt+N".into()).apply(&mut c);
         assert_eq!(c.focus.hotkey, "Win+Alt+N");
+        S::ScreenshotHotkey("Ctrl+Alt+S".into()).apply(&mut c);
+        assert_eq!(c.screenshot.hotkey, "Ctrl+Alt+S");
+        S::ScreenshotHotkey("Win+Alt+N".into()).apply(&mut c);
+        assert_eq!(c.screenshot.hotkey, "Ctrl+Alt+S", "odak kısayolunu almaz");
         S::ResetHotkeys.apply(&mut c);
         assert_eq!(
             (
                 c.notch.hotkey.as_str(),
                 c.notch.triggers.hotkey,
-                c.focus.hotkey.as_str()
+                c.focus.hotkey.as_str(),
+                c.screenshot.hotkey.as_str(),
             ),
-            ("Win+Alt+N", true, "Win+Alt+O")
+            ("Win+Alt+N", true, "Win+Alt+O", "Win+Alt+S")
         );
+        S::ScreenshotHotkey("Win+Alt+O".into()).apply(&mut c);
+        assert_eq!(c.screenshot.hotkey, "Win+Alt+S", "odak kısayolunu almaz");
     }
 
     #[test]

@@ -543,12 +543,33 @@ fn bmp_to_png(bmp: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
             .CopyPixels(std::ptr::null(), stride, &mut pixels)
             .ok()?;
 
-        let png = encode_bgra_png(&factory, w, h, &pixels)?;
+        let png = encode_bgra_png(&factory, w, h, &pixels, MAX_IMAGE_BYTES)?;
         Some((png, w, h))
     }
 }
 
-fn encode_bgra_png(factory: &IWICImagingFactory, w: u32, h: u32, bgra: &[u8]) -> Option<Vec<u8>> {
+/// Üstten aşağı `32bpp BGRA` piksel tamponunu WIC ile PNG baytlarına kodlar (`X-10`).
+pub(crate) fn encode_bgra_to_png_with_limit(
+    w: u32,
+    h: u32,
+    bgra: &[u8],
+    max_bytes: usize,
+) -> Option<Vec<u8>> {
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if w == 0 || h == 0 || bgra.len() < expected {
+        return None;
+    }
+    let (_guard, factory) = wic_factory()?;
+    encode_bgra_png(&factory, w, h, &bgra[..expected], max_bytes)
+}
+
+fn encode_bgra_png(
+    factory: &IWICImagingFactory,
+    w: u32,
+    h: u32,
+    bgra: &[u8],
+    max_bytes: usize,
+) -> Option<Vec<u8>> {
     let stride = w.checked_mul(4)?;
     // SAFETY: Çıkış IStream bellekte oluşturulur, WIC kodlayıcı kareyi PNG olarak yazar.
     unsafe {
@@ -574,7 +595,7 @@ fn encode_bgra_png(factory: &IWICImagingFactory, w: u32, h: u32, bgra: &[u8]) ->
         frame.WritePixels(h, stride, bgra).ok()?;
         frame.Commit().ok()?;
         encoder.Commit().ok()?;
-        read_all_istream(&out_stream)
+        read_all_istream(&out_stream, max_bytes)
     }
 }
 
@@ -696,13 +717,13 @@ pub fn decode_png_thumb(png: &[u8], max_side: u32) -> Option<(u32, u32, Vec<u8>)
 
 /// # Safety
 /// `stream` geçerli ve okunabilir bir COM `IStream` olmalıdır.
-unsafe fn read_all_istream(stream: &IStream) -> Option<Vec<u8>> {
+unsafe fn read_all_istream(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> {
     // SAFETY: Stat/Seek/Read standart IStream yöntemleridir.
     unsafe {
         let mut stat = STATSTG::default();
         stream.Stat(&mut stat, STATFLAG_NONAME).ok()?;
         let len = usize::try_from(stat.cbSize).ok()?;
-        if len == 0 || len > MAX_IMAGE_BYTES {
+        if len == 0 || len > max_bytes {
             return None;
         }
         stream.Seek(0, STREAM_SEEK_SET, None).ok()?;

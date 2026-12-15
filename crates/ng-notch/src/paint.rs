@@ -20,7 +20,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{agent, calendar, firefly, focus, pomodoro, shelf, system, update};
+use crate::{agent, calendar, firefly, focus, pomodoro, shelf, system, tools, update};
 
 /// Boşta kapalı notch metinleri (B-01).
 #[derive(Debug, Clone, Default)]
@@ -121,6 +121,8 @@ pub struct Texts {
     pub agent: agent::Texts,
     /// Raf ve pano metinleri (R-01..R-04).
     pub shelf: shelf::Texts,
+    /// Ekran görüntüsü / araçlar metinleri (`X-10`).
+    pub tools: tools::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
     /// Boşta kapalı notch metinleri (B-01).
@@ -197,6 +199,7 @@ impl Texts {
             calendar: calendar::Texts::from_i18n(i),
             agent: agent::Texts::from_i18n(i),
             shelf: shelf::Texts::from_i18n(i),
+            tools: tools::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             idle: IdleTexts::from_i18n(i),
             system_next: {
@@ -360,7 +363,12 @@ impl Ctx<'_> {
 
     /// Pano görsel önizlemesinin GPU görseli (yüklenmişse).
     pub(crate) fn clip_thumb(&self, c: &ng_core::ClipItem) -> Option<&Image> {
-        let h = c.thumb.as_ref()?;
+        self.image_of(c.thumb.as_ref())
+    }
+
+    /// Yüklenmiş GPU görseli (`ImageHandle` kimliğine göre).
+    pub(crate) fn image_of(&self, h: Option<&ng_core::ImageHandle>) -> Option<&Image> {
+        let h = h?;
         self.icons.iter().find(|(k, _)| k == h).map(|(_, i)| i)
     }
 }
@@ -428,6 +436,15 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
             tabs(p, c);
         }
         shelf::content(p, c, d);
+        paint_privacy_dots(p, c);
+        focus_ring(p, c);
+        return;
+    }
+    if let Some(d) = c.content.and_then(|v| v.tools()) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        tools::content(p, c, d);
         paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;
@@ -528,6 +545,15 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 return;
             };
             let Some(got) = shelf::focus_rect(b, d, c.ui.shelf) else {
+                return;
+            };
+            got
+        }
+        Hit::Tools(b) => {
+            let Some(d) = c.content.and_then(ViewState::tools) else {
+                return;
+            };
+            let Some(got) = tools::focus_rect(b, d) else {
                 return;
             };
             got
@@ -808,6 +834,11 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
     let r = c.shape.rect;
     let primary = c.c(tokens::color::TEXT_PRIMARY);
     match c.phase {
+        Phase::Short if v.capture_toast().is_some() => {
+            if let Some(t) = v.capture_toast() {
+                tools::paint_toast(p, c, t);
+            }
+        }
         Phase::Short if v.icon == system::ID => {
             if let Some(n) = v.system() {
                 system::paint(p, c, n);

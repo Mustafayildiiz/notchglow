@@ -99,6 +99,7 @@ pub struct Layout {
     hover: ShapeDip,
     open: ShapeDip,
     short_h: f32,
+    short_base_h: f32,
     short_min_w: f32,
     short_radii: Radii,
     top: f32,
@@ -158,6 +159,7 @@ impl Layout {
                 rad(OPEN_RADIUS_BOTTOM, open_h),
             ),
             short_h: sh(SHORT_HEIGHT),
+            short_base_h: sh(SHORT_HEIGHT),
             short_min_w,
             short_radii: Radii::new(
                 rad(SHORT_RADIUS_TOP, sh(SHORT_HEIGHT)),
@@ -177,6 +179,16 @@ impl Layout {
     /// Kısa genişlemenin içerik genişliği (DIP, yatay iç boşluk dahil).
     pub fn set_short_content(&mut self, content_w: f32) {
         self.short_w = content_w.clamp(self.short_min_w, self.open.rect.w);
+    }
+
+    pub fn short_base_h(&self) -> f32 {
+        self.short_base_h
+    }
+
+    /// Kısa genişlemenin yüksekliği (DIP; en az temel yükseklik, en çok pencere sınırı).
+    pub fn set_short_height(&mut self, h: f32) {
+        let max = self.win_h - self.top - OPEN_MARGIN;
+        self.short_h = h.clamp(self.short_base_h, max);
     }
 
     /// Açık panelin içerik yüksekliği (DIP); token'dan küçük, pencereden büyük olmaz.

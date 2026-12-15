@@ -11,11 +11,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
+use crate::config::{CaptureMode, ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
-    CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, PrivacyState,
-    ShelfDropAction, SystemControl, SystemSignal, TrackKey, UpdateStatus, ViewState, Volume,
+    CalendarSetup, CalendarSourceStatus, Command, ImageHandle, LyricsState, PriorityClass,
+    PrivacyState, ShelfDropAction, SystemControl, SystemSignal, TrackKey, UpdateStatus, ViewState,
+    Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -114,6 +115,24 @@ pub enum Event {
     },
     /// Arka planda taşınan bir dosya/klasörün eski ve yeni yolu (`X-02`).
     ShelfMoved { from: PathBuf, to: PathBuf },
+    /// Ekran görüntüsü kısayoluyla tetiklendi (`Win+Alt+S`; `X-10`).
+    ScreenshotTrigger,
+    /// Ekran görüntüsü gecikme geri sayımı güncellendi (`None`: bitti/iptal; `X-10`).
+    ScreenshotCountdown(Option<u8>),
+    /// Ekran görüntüsü arka planda diske ve panoya yazıldı (`X-10`).
+    ScreenshotCaptured {
+        path: PathBuf,
+        png: Vec<u8>,
+        width: u32,
+        height: u32,
+        thumb: Option<ImageHandle>,
+    },
+    /// Ekran görüntüsü ayarları güncellendi (`X-10`).
+    ScreenshotSetup {
+        mode: CaptureMode,
+        delay_secs: u8,
+        include_cursor: bool,
+    },
     /// Raf ve pano çalışma ayarları güncellendi (`R-02`, `R-03`).
     ShelfSetup {
         limit: u16,

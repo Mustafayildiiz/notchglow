@@ -2,9 +2,9 @@
 //! Sayfaların yerleşimi (Figma v2 `319:35476`): durumdan [`Scene`] üretir. Saf kod.
 
 use ng_core::config::{
-    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, FocusScope, IdleContent,
-    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle, ShapeChoice, ThemeChoice,
-    ToneChoice, Visibility,
+    Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, DEFAULT_SCREENSHOT_HOTKEY,
+    FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle,
+    ShapeChoice, ThemeChoice, ToneChoice, Visibility,
 };
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
@@ -178,6 +178,7 @@ pub struct State {
     /// Kısayol kaydı başka uygulamada ya da sistemde (S-08).
     pub notch_blocked: bool,
     pub focus_blocked: bool,
+    pub screenshot_blocked: bool,
     /// Takvim bağlantılarının durumu (ayar sırasıyla; boşsa henüz bilinmiyor).
     pub calendar: Vec<ng_core::CalendarSourceStatus>,
     /// Panodaki metin (takvim adresi eklerken okunur).
@@ -1294,6 +1295,11 @@ impl Builder<'_> {
                     c.focus.hotkey.as_str(),
                     self.state.focus_blocked,
                 ),
+                HotkeySlot::Screenshot => (
+                    "settings-keys-screenshot",
+                    c.screenshot.hotkey.as_str(),
+                    self.state.screenshot_blocked,
+                ),
             };
             let capturing = self.ui.capture == Some(slot);
             let mut title = self.t(name);
@@ -1346,13 +1352,14 @@ impl Builder<'_> {
         self.heading("settings-keys-rules");
         self.info_row(Icon::Bilgi, "settings-keys-rules-info");
         let defaults = format!(
-            "{}, {}",
+            "{}, {}, {}",
             hotkey_text(DEFAULT_HOTKEY, ""),
-            hotkey_text(DEFAULT_FOCUS_HOTKEY, "")
+            hotkey_text(DEFAULT_FOCUS_HOTKEY, ""),
+            hotkey_text(DEFAULT_SCREENSHOT_HOTKEY, "")
         );
         let title = self.t("settings-keys-reset");
         self.button_row(
-            ID_KEYS + 2,
+            ID_KEYS + HotkeySlot::ALL.len() as u32,
             Icon::Sifirla,
             &title,
             &defaults,

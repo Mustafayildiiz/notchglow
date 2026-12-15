@@ -168,9 +168,27 @@ impl Notch {
             self.hotkeys.unregister(FOCUS_HOTKEY_ID);
             self.focus.hotkey = false;
         }
+        if self.screenshot_hotkey_ok {
+            self.hotkeys.unregister(super::SCREENSHOT_HOTKEY_ID);
+            self.screenshot_hotkey_ok = false;
+        }
         if !hold {
             super::register_hotkey(self.hotkeys, &self.cfg);
             self.focus.hotkey = register(self.hotkeys, &self.focus.cfg.hotkey);
+            self.screenshot_hotkey_ok =
+                super::register_screenshot_hotkey(self.hotkeys, &self.screenshot_hotkey);
+        }
+    }
+
+    /// Ayar dosyasındaki `[screenshot]` kısayolu değişti (`X-10`).
+    pub fn apply_screenshot(&mut self, cfg: &config::Screenshot) {
+        if self.screenshot_hotkey != cfg.hotkey {
+            if self.screenshot_hotkey_ok {
+                self.hotkeys.unregister(super::SCREENSHOT_HOTKEY_ID);
+            }
+            self.screenshot_hotkey = cfg.hotkey.clone();
+            self.screenshot_hotkey_ok =
+                super::register_screenshot_hotkey(self.hotkeys, &self.screenshot_hotkey);
         }
     }
 
