@@ -417,6 +417,13 @@ fn main() {
                 config: cfg.screenshot.clone(),
             },
         )));
+    // Uygulama bildirimleri (`U-01..U-04`).
+    host.borrow_mut()
+        .register(Box::new(ng_mod_notify::NotifyModule::new(
+            ng_mod_notify::Settings {
+                disabled_apps: cfg.notifications.disabled_apps.clone(),
+            },
+        )));
     // Güncelleme (S-09, ADR 0018): anahtarsız derlemede kaydedilmez.
     if let Some(mut s) = updater.clone() {
         s.auto = cfg.update.check;
@@ -704,6 +711,11 @@ fn main() {
                 }
                 Event::Update(status) => settings.on_update(status, &shown(&cfg, win)),
                 Event::CalendarStatus(st) => settings.on_calendar(st, &shown(&cfg, win)),
+                Event::NotifyStatus {
+                    access,
+                    apps,
+                    identity_msix_ready,
+                } => settings.on_notify(*access, apps, *identity_msix_ready, &shown(&cfg, win)),
                 Event::System(sig) => {
                     if let Some(v) = system.on_signal(sig) {
                         let pulse = Event::Pulse {
@@ -810,6 +822,11 @@ fn main() {
                     limit: cfg.shelf.limit,
                     skip_passwords: cfg.shelf.skip_passwords,
                     save_images: cfg.shelf.save_images,
+                });
+            }
+            if old.notifications != cfg.notifications {
+                loop_host.borrow_mut().dispatch(&Event::NotifySetup {
+                    disabled_apps: cfg.notifications.disabled_apps.clone(),
                 });
             }
             if old.focus != cfg.focus {

@@ -3,7 +3,7 @@
 //! döner. Saf kod: test edilir. Her çağrı o anda çizili [`Scene`] ile yapılır; çağıran
 //! ardından sahneyi yeniden kurar ve [`settle`]'ı uygular.
 
-use ng_core::{SettingChange, UpdateCommand};
+use ng_core::{NotifyCommand, SettingChange, UpdateCommand};
 use ng_platform::appwin::AppKey;
 
 use crate::pages::{ID_CAL_ADD_OK, ID_CAL_FIELD};
@@ -25,6 +25,7 @@ pub enum Effect {
     Change(SettingChange),
     Autostart(bool),
     Update(UpdateCommand),
+    Notify(NotifyCommand),
     Restart,
     OpenFolder,
     ReleaseNotes(String),
@@ -173,6 +174,7 @@ pub fn activate(ui: &mut Ui, scene: &Scene, id: u32) -> Vec<Effect> {
             vec![Effect::LoadClipboard]
         }
         Act::Update(c) => vec![Effect::Update(c)],
+        Act::Notify(c) => vec![Effect::Notify(c)],
         Act::Restart => vec![Effect::Restart],
         Act::ReleaseNotes(v) => vec![Effect::ReleaseNotes(v)],
         Act::Licenses => vec![Effect::Licenses],

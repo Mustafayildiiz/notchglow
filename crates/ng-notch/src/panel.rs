@@ -39,6 +39,7 @@ pub const TAB_CALENDAR: usize = 2;
 pub const TAB_SHELF: usize = 3;
 pub const TAB_TOOLS: usize = 6;
 pub const TAB_AGENT: usize = 7;
+pub const TAB_NOTIFY: usize = 8;
 const TAB_X: f32 = 30.0;
 const TAB_Y: f32 = 16.0;
 const TAB_W: f32 = 36.0;
@@ -82,6 +83,8 @@ pub enum Hit {
     Shelf(crate::shelf::Button),
     /// Araçlar / Ekran görüntüsü panelinin düğmesi (`X-10`).
     Tools(crate::tools::Button),
+    /// Uygulama bildirimleri panelinin düğmesi (`U-01`).
+    Notify(crate::notify::Button),
     /// Ekran görüntüsü alındı bildirimindeki hızlı eylem düğmesi (`X-10`).
     CaptureToast(crate::tools::ToastButton),
     /// Sistem olayı HUD kaydırıcı/ikon etkileşimi (E-03, E-09, X-04).
@@ -203,6 +206,7 @@ pub fn tab_of(content: Option<&ng_core::ViewState>) -> usize {
         Some(v) if v.shelf().is_some() => TAB_SHELF,
         Some(v) if v.tools().is_some() => TAB_TOOLS,
         Some(v) if v.agent().is_some() => TAB_AGENT,
+        Some(v) if v.notify().is_some() => TAB_NOTIFY,
         _ => TAB_MEDIA,
     }
 }

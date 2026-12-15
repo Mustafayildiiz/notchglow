@@ -21,6 +21,7 @@ pub mod float;
 mod focus;
 pub mod layout;
 mod menu;
+mod notify;
 mod paint;
 pub mod panel;
 pub mod placement;

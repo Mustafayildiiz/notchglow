@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-NotchGlow
 use ng_core::config::Config;
 use ng_core::i18n::{I18n, Language};
-use ng_core::{PriorityItem, SettingChange, UpdateStatus};
+use ng_core::{NotifyAccess, NotifyApp, NotifyCommand, PriorityItem, SettingChange, UpdateStatus};
 use ng_platform::appwin::AppKey;
 
 use super::*;
@@ -33,6 +33,9 @@ fn state() -> State {
         clip: None,
         focus_blocked: false,
         screenshot_blocked: false,
+        notify_access: NotifyAccess::NoIdentity,
+        notify_apps: Vec::new(),
+        notify_identity_msix_ready: false,
     }
 }
 
@@ -890,5 +893,65 @@ fn system_events_page_has_duration_and_toggles() {
             SystemEventKind::Radios,
             false
         ))]
+    );
+}
+
+#[test]
+fn notifications_tab_shows_access_reason_and_app_toggles() {
+    let mut st = state();
+    st.notify_access = NotifyAccess::Allowed;
+    st.notify_apps = vec![
+        NotifyApp {
+            id: "com.slack".into(),
+            name: "Slack".into(),
+            enabled: true,
+        },
+        NotifyApp {
+            id: "org.telegram".into(),
+            name: "Telegram".into(),
+            enabled: false,
+        },
+    ];
+    let mut r = Rig {
+        st: st.clone(),
+        ui: Ui {
+            tab: Tab::Notifications,
+            ..Ui::default()
+        },
+        scene: scene_of(
+            &st,
+            &Ui {
+                tab: Tab::Notifications,
+                ..Ui::default()
+            },
+        ),
+    };
+    assert_eq!(
+        r.press(pages::NOTIFY_ACTION),
+        [Effect::Notify(NotifyCommand::OpenWindowsSettings)]
+    );
+    assert_eq!(
+        r.press(pages::NOTIFY_ACTION_2),
+        [Effect::Notify(NotifyCommand::UnregisterIdentity)]
+    );
+    assert_eq!(
+        r.press(pages::NOTIFY_APP_BASE),
+        [Effect::Change(SettingChange::NotifyApp {
+            app_id: "com.slack".into(),
+            enabled: false,
+        })]
+    );
+
+    r.st.notify_access = NotifyAccess::Denied;
+    r.rebuild();
+    assert!(
+        !r.scene
+            .get(pages::NOTIFY_APP_BASE)
+            .expect("anahtar")
+            .enabled
+    );
+    assert_eq!(
+        r.press(pages::NOTIFY_ACTION),
+        [Effect::Notify(NotifyCommand::OpenWindowsSettings)]
     );
 }

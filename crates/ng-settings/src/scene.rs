@@ -44,13 +44,14 @@ pub enum Tab {
     SystemEvents,
     Calendar,
     Shelf,
+    Notifications,
     Privacy,
     Shortcuts,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 12] = [
+    pub const ALL: [Tab; 13] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
@@ -60,6 +61,7 @@ impl Tab {
         Tab::SystemEvents,
         Tab::Calendar,
         Tab::Shelf,
+        Tab::Notifications,
         Tab::Privacy,
         Tab::Shortcuts,
         Tab::About,
@@ -77,6 +79,7 @@ impl Tab {
             Tab::SystemEvents => ("settings-tab-system", Icon::Bilgi),
             Tab::Calendar => ("settings-tab-calendar", Icon::Takvim),
             Tab::Shelf => ("settings-tab-shelf", Icon::Raf),
+            Tab::Notifications => ("settings-tab-notifications", Icon::Zil),
             Tab::Privacy => ("settings-tab-privacy", Icon::Kalkan),
             Tab::Shortcuts => ("settings-tab-shortcuts", Icon::Klavye),
             Tab::About => ("settings-tab-about", Icon::Bilgi),
@@ -117,6 +120,7 @@ pub enum Act {
     PickCalendar(String),
     PasteCalendar,
     Update(UpdateCommand),
+    Notify(ng_core::NotifyCommand),
     Restart,
     ReleaseNotes(String),
     Licenses,

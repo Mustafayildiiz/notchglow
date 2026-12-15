@@ -9,7 +9,10 @@ use ng_core::config::{
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
 use ng_core::setting::SHOWN_PRIORITY;
-use ng_core::{PriorityItem, SettingChange, SystemEventKind, Trigger, UpdateCommand, UpdateStatus};
+use ng_core::{
+    NotifyAccess, NotifyApp, NotifyCommand, PriorityItem, SettingChange, SystemEventKind, Trigger,
+    UpdateCommand, UpdateStatus,
+};
 use ng_render::{Icon, RectDip};
 
 use crate::scene::{
@@ -116,6 +119,9 @@ pub const SYS_WIFI: u32 = 1607;
 pub const SYS_RADIOS: u32 = 1608;
 pub const SYS_CAMERA: u32 = 1609;
 pub const SYS_WELCOME: u32 = 1610;
+pub const NOTIFY_ACTION: u32 = 1700;
+pub const NOTIFY_ACTION_2: u32 = 1701;
+pub const NOTIFY_APP_BASE: u32 = 1710;
 pub const ID_CAL_ADD_OK: u32 = 2200;
 pub const ID_CAL_FIELD: u32 = 2201;
 /// Alanda görünen en çok karakter.
@@ -183,6 +189,10 @@ pub struct State {
     pub calendar: Vec<ng_core::CalendarSourceStatus>,
     /// Panodaki metin (takvim adresi eklerken okunur).
     pub clip: Option<String>,
+    /// Uygulama bildirimleri durumu (`U-01..U-04`).
+    pub notify_access: NotifyAccess,
+    pub notify_apps: Vec<NotifyApp>,
+    pub notify_identity_msix_ready: bool,
 }
 
 /// Pencerenin kendi durumu.
@@ -1602,6 +1612,103 @@ impl Builder<'_> {
         self.info_row(Icon::Dosya, "settings-data");
     }
 
+    /// Uygulama bildirimleri (`U-01..U-04`): izin/kimlik durumu, uygulama anahtarları ve
+    /// bellek-içi gizlilik ilkesi.
+    fn notifications(&mut self) {
+        let access = self.state.notify_access;
+        let status_key = match access {
+            NotifyAccess::Allowed => "settings-notifications-allowed",
+            NotifyAccess::Unspecified => "settings-notifications-ask",
+            NotifyAccess::Denied => "settings-notifications-denied",
+            NotifyAccess::NoIdentity => "settings-notifications-no-id",
+        };
+        let status = self.t(status_key);
+        let title = self.t("settings-notifications-access");
+
+        let primary_btn = match access {
+            NotifyAccess::NoIdentity => Some((
+                "settings-notifications-register-id",
+                true,
+                Act::Notify(NotifyCommand::RegisterIdentity),
+            )),
+            NotifyAccess::Unspecified => Some((
+                "settings-notifications-request",
+                true,
+                Act::Notify(NotifyCommand::RequestAccess),
+            )),
+            NotifyAccess::Denied | NotifyAccess::Allowed => Some((
+                "settings-notifications-open-win",
+                false,
+                Act::Notify(NotifyCommand::OpenWindowsSettings),
+            )),
+        };
+        let secondary_btn = (access != NotifyAccess::NoIdentity).then_some((
+            "settings-notifications-unregister-id",
+            false,
+            Act::Notify(NotifyCommand::UnregisterIdentity),
+        ));
+
+        let mut end = CONTROL_END;
+        if let Some((k, _, _)) = primary_btn {
+            end += self.button_width(&self.t(k));
+        }
+        if let Some((k, _, _)) = secondary_btn {
+            end += self.button_width(&self.t(k)) + 8.0;
+        }
+        let card = self.row(Icon::Zil, &title, &status, end, false);
+        let mut right = card.right() - CONTROL_END;
+        if let Some((k, accent, act)) = primary_btn {
+            let spoken = format!("{title}: {}", self.t(k));
+            right = self.button(NOTIFY_ACTION, right, card.y + 20.0, k, spoken, accent, act) - 8.0;
+        }
+        if let Some((k, accent, act)) = secondary_btn {
+            let spoken = format!("{title}: {}", self.t(k));
+            self.button(
+                NOTIFY_ACTION_2,
+                right,
+                card.y + 20.0,
+                k,
+                spoken,
+                accent,
+                act,
+            );
+        }
+
+        if access == NotifyAccess::NoIdentity {
+            let helper_key = if self.state.notify_identity_msix_ready {
+                "settings-notifications-id-ready"
+            } else {
+                "settings-notifications-id-missing"
+            };
+            let helper = self.t(helper_key);
+            self.row(Icon::Bilgi, &helper, "", 0.0, true);
+        }
+
+        self.heading("settings-notifications-apps");
+        if self.state.notify_apps.is_empty() {
+            let empty = self.t("settings-notifications-apps-empty");
+            self.row(Icon::Bilgi, &empty, "", 0.0, true);
+        } else {
+            let enabled = access == NotifyAccess::Allowed;
+            for (i, app) in self.state.notify_apps.iter().enumerate() {
+                let idx = self.switch_row(
+                    NOTIFY_APP_BASE + i as u32,
+                    Icon::Zil,
+                    &app.name,
+                    &app.id,
+                    app.enabled,
+                    Act::Change(SettingChange::NotifyApp {
+                        app_id: app.id.clone(),
+                        enabled: !app.enabled,
+                    }),
+                );
+                self.out[idx].enabled = enabled;
+            }
+        }
+
+        self.info_row(Icon::Kalkan, "settings-notifications-privacy");
+    }
+
     fn about(&mut self) {
         let top = self.next_top(82.0);
         let card = self.at(0.0, top, self.row_width(), 82.0);
@@ -2148,6 +2255,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::SystemEvents => b.system_events(),
         Tab::Calendar => b.calendar(),
         Tab::Shelf => b.shelf(),
+        Tab::Notifications => b.notifications(),
         Tab::Privacy => b.privacy(),
         Tab::Shortcuts => b.shortcuts(),
         Tab::About => b.about(),

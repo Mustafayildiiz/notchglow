@@ -296,3 +296,11 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 
 - Açık panel (`TAB_TOOLS = 6`, `Icon::Araclar`, `400×242` DIP): üstte `Bölge / Pencere / Tam ekran` mod seçimi (`Icon::Gorsel`, `Pencere`, `Ekran`), altında `Gecikme` rozetleri (`Yok`, `3 sn`, `10 sn`) ve `İmleç` anahtarı (`40×20`), ortada son 4 yakalama küçük resmi (`84×52`), altta tıklanabilir kayıt klasörü ve `"Yakala"` düğmesi (gecikmede `"İptal (N)"`).
 - Yakalama: `Win+Alt+S` (`Ayarlar › Kısayollar` üzerinden düzenlenebilir) veya `"Yakala"` düğmesiyle başlar. Yakalama öncesi açık panel gizlenir; yakalanan PNG `FOLDERID_Screenshots` içine kaydedilir ve `SELF_SEQ` yankı korumasıyla panoya kopyalanır, ardından `400×60` `"Ekran görüntüsü alındı"` kartı 4 sn gösterilir. (`Kayıt` video özelliği sonraki takip dilimine ayrılmıştır.)
+
+### Uygulama Bildirimleri (`U-01..U-04`; ADR 0007; Figma `248:21238`, `246:5374`, `246:5567`, `250:135169`, `250:135387`)
+
+- Kısa genişleme (`AppNotice`, `380×76` DIP, `4 sn`): solda `32×32` uygulama simgesi veya harf rozeti (`r=8`), üstte başlık (`TYPE_13` SemiBold) + sağda `"şimdi"`, altta en fazla 2 satır gövde metni (`TYPE_12`).
+- Açık panel (`TAB_NOTIFY = 8`, `Icon::Zil`):
+  - İzin veya kimlik paketi yoksa (`NoIdentity`, `Unspecified`, `Denied`): `400×212` görünümünde ortada `28×28` `Icon::ZilKapali`, başlık, açıklayıcı metin ve `28 px` vurgu hapı düğme (`"Kimlik paketini kaydet"`, `"İzin ver"`, `"Windows ayarlarını aç"`).
+  - İzinliyken (`Allowed`): `"Bu oturum"` başlığı, `"Temizle"` düğmesi ve bellek içi son oturum bildirimlerinden en fazla 4 kart (`SURFACE_RAISED`, `r=14`, `52 px` kart yüksekliği; tekerlekle yukarı/aşağı kaydırma; karta tıklama Windows bildirimini kapatır).
+- Ayarlar › Bildirimler (`Tab::Notifications`): Windows bildirim erişim durumu (`Verildi` / `Onay bekliyor` / `Verilmedi` / `Kimlik paketi yok`) ve izin/kimlik paketi düğmeleri, görülen uygulamalar için tekil aç/kapa anahtarları (`[notifications].disabled_apps`), ve yalnızca RAM ilkesi bilgi satırı (`U-04`).

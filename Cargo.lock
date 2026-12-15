@@ -341,6 +341,7 @@ dependencies = [
  "ng-mod-calendar",
  "ng-mod-lyrics",
  "ng-mod-media",
+ "ng-mod-notify",
  "ng-mod-pomodoro",
  "ng-mod-shelf",
  "ng-mod-system",
