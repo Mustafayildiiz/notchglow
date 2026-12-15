@@ -73,6 +73,13 @@ pub fn pulse_reveals(mode: Visibility, env: Env) -> bool {
     mode == Visibility::Smart && !env.fullscreen && !env.dismissed
 }
 
+/// Ekran görüntüsü bildirimi (`X-10`): kullanıcı çekiminin doğrudan sonucu olduğundan
+/// tam ekran (`N-07`) ve kullanıcı gizlemesi (`T-24`) dışında Göz atma ve Akıllı
+/// modlarında da notch'u indirip gösterir.
+pub fn capture_toast_reveals(env: Env) -> bool {
+    !env.fullscreen && !env.dismissed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +171,23 @@ mod tests {
         ));
         assert!(!pulse_reveals(Visibility::Fixed, base));
         assert!(!pulse_reveals(Visibility::Peek, base));
+    }
+
+    #[test]
+    fn capture_toast_reveals_whenever_not_fullscreen_or_dismissed() {
+        let base = Env {
+            covered: true,
+            ..Env::default()
+        };
+        assert!(capture_toast_reveals(base));
+        assert!(capture_toast_reveals(Env::default()));
+        assert!(!capture_toast_reveals(Env {
+            fullscreen: true,
+            ..base
+        }));
+        assert!(!capture_toast_reveals(Env {
+            dismissed: true,
+            ..base
+        }));
     }
 }

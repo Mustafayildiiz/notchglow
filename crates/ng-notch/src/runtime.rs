@@ -835,7 +835,21 @@ impl Notch {
 
     /// Ekran yakalamadan önce açık panelleri kapatır (`X-10`).
     pub fn close_for_capture(&mut self) {
-        self.close_panels();
+        for i in 0..self.views.len() {
+            let was_open = self.views[i].machine.phase() == Phase::Open;
+            if self.views[i].pointer_in {
+                self.views[i].pointer_in = false;
+                self.step(i, Input::PointerLeave);
+            }
+            if was_open || self.views[i].machine.phase() == Phase::Open {
+                self.step(i, Input::Close);
+            }
+            if self.views[i].animating {
+                self.timers.stop(ViewTimer::Settle.id(i));
+                self.views[i].reset_motion();
+                self.settle(i);
+            }
+        }
     }
 
     /// Şu an kullanıcıya ekran görüntüsü alındı bildirimi gösteriliyor mu (`X-10`).
@@ -2021,7 +2035,7 @@ impl Notch {
             self.last_opened = Some(TOOLS);
             for cmd in tools::press(b, d) {
                 if matches!(cmd, ng_core::ToolsCommand::Capture) && d.delay_secs == 0 {
-                    self.close_panels();
+                    self.close_for_capture();
                 }
                 let _ = self.events.send(Event::Command {
                     module: TOOLS,
@@ -2207,6 +2221,19 @@ impl Notch {
             return true;
         }
         if !visibility::pulse_reveals(self.cfg.visibility, self.env_for(i)) {
+            return false;
+        }
+        logging::info("notch", "shown_pulse");
+        self.step(i, Input::Show);
+        self.views[i].show_strip(false);
+        true
+    }
+
+    fn reveal_for_capture_toast(&mut self, i: usize) -> bool {
+        if !self.views[i].machine.is_hidden() {
+            return true;
+        }
+        if !visibility::capture_toast_reveals(self.env_for(i)) {
             return false;
         }
         logging::info("notch", "shown_pulse");
@@ -2653,7 +2680,7 @@ impl Notch {
         }
         if id == SCREENSHOT_HOTKEY_ID {
             logging::info("screenshot", "hotkey_pressed");
-            self.close_panels();
+            self.close_for_capture();
             let _ = self.events.send(Event::ScreenshotTrigger);
             return;
         }
@@ -2872,14 +2899,20 @@ impl Notch {
     /// Kısa genişleme (N-04 "olay gelince açılma"). Aynı sistem olayı grubu (E-12: ör. art
     /// arda Caps Lock aç/kapa veya ses/parlaklık adımları) kuyruğa girmeden yerinde güncellenir.
     fn pulse(&mut self, module: ModuleId, view: &ng_core::ViewState) {
-        if !self.triggers.auto_open {
+        let is_toast = module == TOOLS && view.capture_toast().is_some();
+        if !self.triggers.auto_open && !is_toast {
             return;
         }
         for i in 0..self.views.len() {
-            if !self.reveal_for_pulse(i) {
+            let revealed = if is_toast {
+                self.reveal_for_capture_toast(i)
+            } else {
+                self.reveal_for_pulse(i)
+            };
+            if !revealed {
                 continue;
             }
-            if module == TOOLS && view.capture_toast().is_some() && self.shows_capture_toast(i) {
+            if is_toast && self.shows_capture_toast(i) {
                 self.views[i].pulse = Some((module, view.clone()));
                 if !self.views[i].pointer_in {
                     self.timers
@@ -2887,6 +2920,13 @@ impl Notch {
                 }
                 self.redraw(i);
                 continue;
+            }
+            if is_toast
+                && self.views[i].machine.phase() == Phase::Closed
+                && self.views[i].pointer_in
+            {
+                self.views[i].pointer_in = false;
+                self.step(i, Input::PointerLeave);
             }
             let showing_now = {
                 let v = &self.views[i];
