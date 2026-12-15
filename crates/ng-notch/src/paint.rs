@@ -20,7 +20,7 @@ use ng_theme::{Color, Look, tokens};
 use crate::panel::{self, Hit};
 use crate::scroll::{LayerKey, Scroll};
 use crate::state::Phase;
-use crate::{agent, calendar, firefly, focus, pomodoro, shelf, system, tools, update};
+use crate::{agent, calendar, firefly, focus, notify, pomodoro, shelf, system, tools, update};
 
 /// Boşta kapalı notch metinleri (B-01).
 #[derive(Debug, Clone, Default)]
@@ -123,6 +123,8 @@ pub struct Texts {
     pub shelf: shelf::Texts,
     /// Ekran görüntüsü / araçlar metinleri (`X-10`).
     pub tools: tools::Texts,
+    /// Uygulama bildirimleri metinleri (`U-01`).
+    pub notify: notify::Texts,
     /// Odak modu metinleri (F-06).
     pub focus: focus::Texts,
     /// Boşta kapalı notch metinleri (B-01).
@@ -200,6 +202,7 @@ impl Texts {
             agent: agent::Texts::from_i18n(i),
             shelf: shelf::Texts::from_i18n(i),
             tools: tools::Texts::from_i18n(i),
+            notify: notify::Texts::from_i18n(i),
             focus: focus::Texts::from_i18n(i),
             idle: IdleTexts::from_i18n(i),
             system_next: {
@@ -251,6 +254,8 @@ pub(crate) struct Ui {
     pub agent: crate::agent::Nav,
     /// Raf ve pano alt sekmesi/seçimi.
     pub shelf: crate::shelf::Nav,
+    /// Bildirim sekmesindeki kaydırma konumu (`U-01`).
+    pub notify_scroll: usize,
     /// Agent yanıtı için klavye bu pencerede (ADR 0037).
     pub typing: bool,
     /// Kısa genişleme HUD kaydırıcısı sürükleniyor (Ses / Parlaklık; E-03, E-09, X-04).
@@ -449,6 +454,15 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
         focus_ring(p, c);
         return;
     }
+    if let Some(d) = c.content.and_then(|v| v.notify()) {
+        if c.phase == Phase::Open {
+            tabs(p, c);
+        }
+        notify::paint(p, c, d);
+        paint_privacy_dots(p, c);
+        focus_ring(p, c);
+        return;
+    }
     if let Some((v, d)) = c.content.and_then(|v| v.calendar().map(|d| (v, d))) {
         if c.phase == Phase::Open {
             tabs(p, c);
@@ -554,6 +568,15 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
                 return;
             };
             let Some(got) = tools::focus_rect(b, d) else {
+                return;
+            };
+            got
+        }
+        Hit::Notify(b) => {
+            let Some(d) = c.content.and_then(ViewState::notify) else {
+                return;
+            };
+            let Some(got) = notify::focus_rect(b, d, c.ui.notify_scroll) else {
                 return;
             };
             got
@@ -837,6 +860,11 @@ fn generic(p: &mut Painter<'_>, c: &Ctx<'_>) {
         Phase::Short if v.capture_toast().is_some() => {
             if let Some(t) = v.capture_toast() {
                 tools::paint_toast(p, c, t);
+            }
+        }
+        Phase::Short if v.app_notice().is_some() => {
+            if let Some(n) = v.app_notice() {
+                notify::paint_toast(p, c, n);
             }
         }
         Phase::Short if v.icon == system::ID => {

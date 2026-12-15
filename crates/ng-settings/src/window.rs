@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use ng_core::i18n::I18n;
-use ng_core::{SettingChange, UpdateCommand, Waker};
+use ng_core::{NotifyCommand, SettingChange, UpdateCommand, Waker};
 use ng_platform::appwin::{AppKey, AppMsg, AppWindow};
 use ng_platform::desktop;
 use ng_platform::event_loop::HwndWaker;
@@ -39,6 +39,7 @@ pub enum Request {
     Change(SettingChange),
     Autostart(bool),
     Update(UpdateCommand),
+    Notify(NotifyCommand),
     Restart,
     /// Özel vurgu rengi seçici; başlangıç rengi şimdiki vurgu.
     PickColor,
@@ -520,6 +521,7 @@ impl SettingsWindow {
             Effect::Change(c) => return vec![Request::Change(c)],
             Effect::Autostart(on) => return vec![Request::Autostart(on)],
             Effect::Update(c) => return vec![Request::Update(c)],
+            Effect::Notify(c) => return vec![Request::Notify(c)],
             Effect::Restart => return vec![Request::Restart],
             Effect::PickColor => return vec![Request::PickColor],
             Effect::ImportTheme => return vec![Request::ImportTheme],
