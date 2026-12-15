@@ -150,10 +150,10 @@ impl Machine {
         self.hidden
     }
 
-    /// Kullanıcı notch'la ilgileniyor mu (fare üstünde veya kapalı değil). Görünürlük
-    /// kararı gizlemeyi buna göre erteler.
+    /// Kullanıcı notch'la ilgileniyor mu (fare üstünde, kapalı değil veya sırada kısa genişleme bekliyor).
+    /// Görünürlük kararı gizlemeyi buna göre erteler.
     pub fn engaged(&self) -> bool {
-        self.inside || self.phase != Phase::Closed
+        self.inside || self.phase != Phase::Closed || self.queued > 0
     }
 
     pub fn step(&mut self, input: Input) -> Vec<Effect> {
@@ -174,6 +174,12 @@ impl Machine {
                     // Kısa genişleme fare üstündeyken bekletildi; çıkınca süresi yeniden
                     // başlar.
                     Phase::Short => fx.push(Effect::Start(Timer::Pulse, QUEUE_STEP)),
+                    Phase::Closed if self.queued > 0 => {
+                        self.queued -= 1;
+                        fx.push(Effect::NextPulse);
+                        self.go(&mut fx, Phase::Short, SpringKind::Short);
+                        fx.push(Effect::Start(Timer::Pulse, PULSE_HOLD));
+                    }
                     Phase::Closed => {}
                 }
             }
@@ -591,5 +597,29 @@ mod tests {
         assert!(m.engaged(), "açıktan kapanış bekleniyor");
         m.step(Input::Elapsed(Timer::Close));
         assert!(!m.engaged());
+    }
+
+    #[test]
+    fn queued_pulse_while_closed_with_pointer_shows_on_leave() {
+        let mut m = Machine::new(Triggers::ALL);
+        m.step(Input::PointerEnter);
+        m.step(Input::Click);
+        assert_eq!(m.phase(), Phase::Open);
+        // Panel kapalıya indirildi ama imleç hâlâ içeride.
+        m.step(Input::Close);
+        assert_eq!(m.phase(), Phase::Closed);
+        assert!(m.engaged());
+        // Gelen kısa genişleme kuyruğa alınır ve görünürlük kapatmaz.
+        assert!(m.step(Input::Pulse).is_empty());
+        assert!(m.engaged());
+        // İmleç ayrılınca kuyruktaki bildirim anında gösterilir.
+        let fx = m.step(Input::PointerLeave);
+        assert_eq!(m.phase(), Phase::Short);
+        assert!(fx.contains(&Effect::NextPulse));
+        assert!(fx.contains(&Effect::Animate {
+            to: Phase::Short,
+            spring: SpringKind::Short,
+        }));
+        assert!(fx.contains(&Effect::Start(Timer::Pulse, PULSE_HOLD)));
     }
 }

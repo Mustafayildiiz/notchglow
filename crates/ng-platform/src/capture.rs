@@ -4,25 +4,31 @@
 use std::mem::size_of;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
-    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, GetDC, GetDIBits,
-    HBITMAP, HDC, InvalidateRect, PAINTSTRUCT, PatBlt, ReleaseDC, SRCCOPY, SelectObject,
-    SetDIBitsToDevice, WHITENESS,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACKNESS, BeginPaint, BitBlt, CLEARTYPE_QUALITY,
+    CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+    CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER, DT_SINGLELINE,
+    DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint, FF_SWISS, FW_SEMIBOLD, GetDC,
+    GetDIBits, HBITMAP, HBRUSH, HDC, HFONT, HPEN, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+    PS_SOLID, PatBlt, ReleaseDC, RoundRect, SRCCOPY, SelectObject, SetBkMode, SetDIBitsToDevice,
+    SetTextColor, TRANSPARENT, UpdateWindow, WHITENESS,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_ESCAPE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE,
+};
 use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DI_NORMAL, DefWindowProcW,
     DestroyWindow, DispatchMessageW, DrawIconEx, GWLP_USERDATA, GetCursorInfo, GetCursorPos,
-    GetIconInfo, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, ICONINFO, IDC_CROSS,
+    GetIconInfo, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HCURSOR, ICONINFO, IDC_CROSS,
     LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetForegroundWindow, SetWindowLongPtrW, TranslateMessage,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
-    WM_RBUTTONDOWN, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SetCursor, SetForegroundWindow,
+    SetWindowLongPtrW, ShowWindow, TranslateMessage, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
+    WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -363,17 +369,40 @@ struct RegionState {
     bright: DibLayer,
     dim: DibLayer,
     back: DibLayer,
+    cursor: HCURSOR,
+    pill_brush: HBRUSH,
+    pill_pen: HPEN,
+    pill_font: HFONT,
     dragging: bool,
     start: (i32, i32),
     curr: (i32, i32),
     accepted: Option<(i32, i32, i32, i32)>,
 }
 
+impl Drop for RegionState {
+    fn drop(&mut self) {
+        // SAFETY: Yalnızca `RegionState::new` içinde tahsis edilen GDI nesneleri bırakılır;
+        // `cursor` paylaşılan sistem imleci olduğundan silinmez.
+        unsafe {
+            if !self.pill_font.is_invalid() {
+                let _ = DeleteObject(self.pill_font.into());
+            }
+            if !self.pill_pen.is_invalid() {
+                let _ = DeleteObject(self.pill_pen.into());
+            }
+            if !self.pill_brush.is_invalid() {
+                let _ = DeleteObject(self.pill_brush.into());
+            }
+        }
+    }
+}
+
 impl RegionState {
     fn new(shot: &CapturedImage, dim_bgra: &[u8]) -> Option<Self> {
         let w = i32::try_from(shot.width).ok()?;
         let h = i32::try_from(shot.height).ok()?;
-        // SAFETY: Salt masaüstü DC üstünden uyumlu bellek katmanları oluşturulur.
+        let font_name = wide("Segoe UI");
+        // SAFETY: Masaüstü DC üstünden uyumlu katmanlar ve seçim overlay GDI kaynakları oluşturulur.
         unsafe {
             let screen_dc = GetDC(None);
             if screen_dc.is_invalid() {
@@ -383,12 +412,35 @@ impl RegionState {
             let dim = DibLayer::from_bgra(screen_dc, w, h, Some(dim_bgra));
             let back = DibLayer::from_bgra(screen_dc, w, h, None);
             let _ = ReleaseDC(None, screen_dc);
+            let cursor = LoadCursorW(None, IDC_CROSS).unwrap_or_default();
+            let pill_brush = CreateSolidBrush(COLORREF(0x0018_1414));
+            let pill_pen = CreatePen(PS_SOLID, 1, COLORREF(0x0066_605E));
+            let pill_font = CreateFontW(
+                -14,
+                0,
+                0,
+                0,
+                FW_SEMIBOLD.0 as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                (DEFAULT_PITCH.0 | FF_SWISS.0) as u32,
+                PCWSTR(font_name.as_ptr()),
+            );
             Some(Self {
                 w,
                 h,
                 bright: bright?,
                 dim: dim?,
                 back: back?,
+                cursor,
+                pill_brush,
+                pill_pen,
+                pill_font,
                 dragging: false,
                 start: (0, 0),
                 curr: (0, 0),
@@ -432,17 +484,87 @@ impl RegionState {
     }
 }
 
+fn badge_rect(rx: i32, ry: i32, bw: i32, bh: i32, screen_w: i32, screen_h: i32) -> (i32, i32) {
+    let max_x = (screen_w - bw - 4).max(4);
+    let max_y = (screen_h - bh - 4).max(4);
+    let x = rx.clamp(4, max_x);
+    let raw_y = if ry < bh + 12 { ry + 8 } else { ry - bh - 8 };
+    let y = raw_y.clamp(4, max_y);
+    (x, y)
+}
+
+/// # Safety
+/// `dc` geçerli bir bellek bağlamı olmalıdır; seçim çizimi bunun üzerine yapılır.
+unsafe fn draw_selection_overlay(state: &RegionState, rx: i32, ry: i32, rw: i32, rh: i32) {
+    let dc = state.back.dc;
+    // SAFETY: `state.back.dc` ve `state` GDI kaynakları `RegionState` ömrü boyunca geçerlidir.
+    unsafe {
+        let _ = BitBlt(dc, rx, ry, rw, rh, Some(state.bright.dc), rx, ry, SRCCOPY);
+        // Açık ve koyu zeminde net ayrım: dışta 1 px koyu çerçeve, içte 2 px beyaz çerçeve.
+        let _ = PatBlt(dc, rx - 1, ry - 1, rw + 2, 1, BLACKNESS);
+        let _ = PatBlt(dc, rx - 1, ry + rh, rw + 2, 1, BLACKNESS);
+        let _ = PatBlt(dc, rx - 1, ry, 1, rh, BLACKNESS);
+        let _ = PatBlt(dc, rx + rw, ry, 1, rh, BLACKNESS);
+
+        let t = 2;
+        let _ = PatBlt(dc, rx, ry, rw, t, WHITENESS);
+        let _ = PatBlt(dc, rx, ry + rh - t, rw, t, WHITENESS);
+        let _ = PatBlt(dc, rx, ry, t, rh, WHITENESS);
+        let _ = PatBlt(dc, rx + rw - t, ry, t, rh, WHITENESS);
+
+        if rw >= 24 && rh >= 24 {
+            for (cx, cy) in [(rx, ry), (rx + rw, ry), (rx, ry + rh), (rx + rw, ry + rh)] {
+                let _ = PatBlt(dc, cx - 3, cy - 3, 6, 6, WHITENESS);
+            }
+        }
+
+        if rw >= MIN_REGION_PX
+            && rh >= MIN_REGION_PX
+            && !state.pill_brush.is_invalid()
+            && !state.pill_pen.is_invalid()
+            && !state.pill_font.is_invalid()
+        {
+            let label = format!("{rw} × {rh}");
+            let mut label_w: Vec<u16> = label.encode_utf16().collect();
+            let bh = 24;
+            let bw = ((label.chars().count() as i32) * 8 + 18).max(76);
+            let (bx, by) = badge_rect(rx, ry, bw, bh, state.w, state.h);
+
+            let old_brush = SelectObject(dc, state.pill_brush.into());
+            let old_pen = SelectObject(dc, state.pill_pen.into());
+            let old_font = SelectObject(dc, state.pill_font.into());
+            let _ = RoundRect(dc, bx, by, bx + bw, by + bh, 12, 12);
+            let _ = SetBkMode(dc, TRANSPARENT);
+            let _ = SetTextColor(dc, COLORREF(0x00FF_FFFF));
+            let mut rc = RECT {
+                left: bx,
+                top: by,
+                right: bx + bw,
+                bottom: by + bh,
+            };
+            let _ = DrawTextW(
+                dc,
+                &mut label_w,
+                &mut rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            let _ = SelectObject(dc, old_font);
+            let _ = SelectObject(dc, old_pen);
+            let _ = SelectObject(dc, old_brush);
+        }
+    }
+}
+
 fn run_region_overlay(vrect: RectPx, state: &mut RegionState) {
     let class = wide("NotchGlow.RegionCapture");
     let title = wide("NotchGlow Region Capture");
     // SAFETY: Geçerli modül ve pencere sınıfı yalnızca bu çağrının iş parçacığında kullanılır.
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
-        let cursor = LoadCursorW(None, IDC_CROSS).unwrap_or_default();
         let wc = WNDCLASSW {
             lpfnWndProc: Some(region_wndproc),
             hInstance: hinst.into(),
-            hCursor: cursor,
+            hCursor: state.cursor,
             lpszClassName: PCWSTR(class.as_ptr()),
             ..Default::default()
         };
@@ -451,7 +573,7 @@ fn run_region_overlay(vrect: RectPx, state: &mut RegionState) {
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP,
             vrect.left,
             vrect.top,
             vrect.width(),
@@ -464,8 +586,11 @@ fn run_region_overlay(vrect: RectPx, state: &mut RegionState) {
         let Ok(hwnd) = hwnd else {
             return;
         };
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = UpdateWindow(hwnd);
         let _ = SetForegroundWindow(hwnd);
-        let _ = SetCapture(hwnd);
+        let _ = SetFocus(Some(hwnd));
+        SetCursor(Some(state.cursor));
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -518,6 +643,12 @@ unsafe extern "system" fn region_wndproc(
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
         };
         match msg {
+            WM_ERASEBKGND => LRESULT(1),
+            WM_SETCURSOR => {
+                // SAFETY: `state.cursor` geçerli bir sistem imleci tutamacıdır.
+                unsafe { SetCursor(Some(state.cursor)) };
+                LRESULT(1)
+            }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 // SAFETY: `BeginPaint` / `EndPaint` eşlidir ve tüm DC/bitmap'ler `state` içinde canlıdır.
@@ -535,22 +666,7 @@ unsafe extern "system" fn region_wndproc(
                         SRCCOPY,
                     );
                     if let Some((rx, ry, rw, rh)) = state.current_rect() {
-                        let _ = BitBlt(
-                            state.back.dc,
-                            rx,
-                            ry,
-                            rw,
-                            rh,
-                            Some(state.bright.dc),
-                            rx,
-                            ry,
-                            SRCCOPY,
-                        );
-                        let t = 2;
-                        let _ = PatBlt(state.back.dc, rx, ry, rw, t, WHITENESS);
-                        let _ = PatBlt(state.back.dc, rx, ry + rh - t, rw, t, WHITENESS);
-                        let _ = PatBlt(state.back.dc, rx, ry, t, rh, WHITENESS);
-                        let _ = PatBlt(state.back.dc, rx + rw - t, ry, t, rh, WHITENESS);
+                        draw_selection_overlay(state, rx, ry, rw, rh);
                     }
                     let _ = BitBlt(
                         hdc,
@@ -572,17 +688,23 @@ unsafe extern "system" fn region_wndproc(
                 state.dragging = true;
                 state.start = pt;
                 state.curr = pt;
-                // SAFETY: İstemci alanı yeniden çizim için işaretlenir.
+                // SAFETY: Sürükleme süresince fare yakalanır, artı imleç korunur ve ekran yenilenir.
                 unsafe {
+                    let _ = SetCapture(hwnd);
+                    SetCursor(Some(state.cursor));
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 LRESULT(0)
             }
-            WM_MOUSEMOVE if state.dragging => {
-                state.curr = lparam_xy(lparam);
-                // SAFETY: İstemci alanı yeniden çizim için işaretlenir.
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, false);
+            WM_MOUSEMOVE => {
+                // SAFETY: Yakalama etkinken Windows `WM_SETCURSOR` göndermez; imleç burada tazelenir.
+                unsafe { SetCursor(Some(state.cursor)) };
+                if state.dragging {
+                    state.curr = lparam_xy(lparam);
+                    // SAFETY: İstemci alanı yeniden çizim için işaretlenir.
+                    unsafe {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
                 }
                 LRESULT(0)
             }
@@ -590,22 +712,47 @@ unsafe extern "system" fn region_wndproc(
                 state.curr = lparam_xy(lparam);
                 state.accepted = state.current_rect();
                 state.dragging = false;
-                // SAFETY: Seçim tamamlandı, mesaj döngüsü sonlandırılır.
-                unsafe { PostQuitMessage(0) };
+                // SAFETY: Yakalama bırakılır ve mesaj döngüsü sonlandırılır.
+                unsafe {
+                    let _ = ReleaseCapture();
+                    PostQuitMessage(0);
+                }
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED => {
+                if state.dragging {
+                    state.dragging = false;
+                    // SAFETY: Yakalama kaybedildi; seçim katmanı sıfırlanır.
+                    unsafe {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
                 LRESULT(0)
             }
             WM_RBUTTONDOWN => {
                 state.accepted = None;
+                let was_dragging = state.dragging;
                 state.dragging = false;
-                // SAFETY: Sağ tık iptali, mesaj döngüsü sonlandırılır.
-                unsafe { PostQuitMessage(0) };
+                // SAFETY: Sağ tık iptali, varsa yakalama bırakılır ve döngü kapatılır.
+                unsafe {
+                    if was_dragging {
+                        let _ = ReleaseCapture();
+                    }
+                    PostQuitMessage(0);
+                }
                 LRESULT(0)
             }
             WM_KEYDOWN if wparam.0 == usize::from(VK_ESCAPE.0) => {
                 state.accepted = None;
+                let was_dragging = state.dragging;
                 state.dragging = false;
-                // SAFETY: Esc iptali, mesaj döngüsü sonlandırılır.
-                unsafe { PostQuitMessage(0) };
+                // SAFETY: Esc iptali, varsa yakalama bırakılır ve döngü kapatılır.
+                unsafe {
+                    if was_dragging {
+                        let _ = ReleaseCapture();
+                    }
+                    PostQuitMessage(0);
+                }
                 LRESULT(0)
             }
             // SAFETY: Diğer mesajlar sistem yordamına bırakılır.
@@ -653,5 +800,14 @@ mod tests {
         let (tw, th, px) = crate::clipboard::decode_png_thumb(&png, 128).expect("thumb");
         assert_eq!((tw, th), (2, 2));
         assert_eq!(px.len(), 2 * 2 * 4);
+    }
+
+    #[test]
+    fn badge_rect_flips_inside_near_top_edge() {
+        // Yeterli boşluk varken seçimin hemen üstünde açılır.
+        assert_eq!(badge_rect(100, 100, 84, 24, 1920, 1080), (100, 68));
+        // Üst kenara çok yakınken seçimin içine iner ve ekran sınırlarında kalır.
+        assert_eq!(badge_rect(2, 10, 84, 24, 1920, 1080), (4, 18));
+        assert_eq!(badge_rect(1890, 1070, 84, 24, 1920, 1080), (1832, 1038));
     }
 }
