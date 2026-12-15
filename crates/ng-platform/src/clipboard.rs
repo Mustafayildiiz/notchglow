@@ -5,6 +5,9 @@
 //! yöneticilerinin işaretlediği içerikler atlanır (R-03); uygulama içi kopyalamada kendi
 //! yazımının yankısı `SELF_SEQ` ile süzülür.
 
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::ptr::copy_nonoverlapping;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -27,7 +30,7 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::Shell::{DROPFILES, SHCreateMemStream};
 use windows::core::PCWSTR;
 
 use crate::com::MtaGuard;
@@ -37,6 +40,8 @@ use crate::wide::wide;
 const CF_DIB: u32 = 8;
 /// `CF_UNICODETEXT`.
 const UNICODE_TEXT: u32 = 13;
+/// `CF_HDROP`.
+const CF_HDROP: u32 = 15;
 /// `CF_DIBV5`.
 const CF_DIBV5: u32 = 17;
 
@@ -222,6 +227,63 @@ pub fn write_image_png(png: &[u8]) -> bool {
             SELF_SEQ.store(GetClipboardSequenceNumber(), Ordering::Relaxed);
         }
         wrote
+    }
+}
+
+fn encode_dropfiles_bytes(paths: &[PathBuf]) -> Option<Vec<u8>> {
+    let valid: Vec<&OsStr> = paths
+        .iter()
+        .map(|p| p.as_os_str())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+    let header_size = std::mem::size_of::<DROPFILES>();
+    debug_assert_eq!(header_size, 20);
+    let mut out = Vec::with_capacity(header_size + 128);
+    // DROPFILES: pFiles (u32), pt.x (i32), pt.y (i32), fNC (BOOL/i32), fWide (BOOL/i32 = 1).
+    out.extend_from_slice(&(header_size as u32).to_le_bytes());
+    out.extend_from_slice(&0i32.to_le_bytes());
+    out.extend_from_slice(&0i32.to_le_bytes());
+    out.extend_from_slice(&0i32.to_le_bytes());
+    out.extend_from_slice(&1i32.to_le_bytes());
+    for p in valid {
+        for unit in p.encode_wide() {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        out.extend_from_slice(&0u16.to_le_bytes());
+    }
+    out.extend_from_slice(&0u16.to_le_bytes());
+    Some(out)
+}
+
+/// Dosya yollarını `CF_HDROP` biçiminde panoya yazar (Ctrl+V ile paylaşım için, X-02);
+/// kendi yankı korumasını (`SELF_SEQ`) günceller.
+pub fn write_files(paths: &[PathBuf]) -> bool {
+    let Some(bytes) = encode_dropfiles_bytes(paths) else {
+        return false;
+    };
+    let Some(hglobal) = alloc_global_from_bytes(&bytes) else {
+        return false;
+    };
+
+    // SAFETY: OpenClipboard/EmptyClipboard/SetClipboardData başarısız olursa `hglobal`
+    // serbest bırakılır; başarılı olursa sahiplik panoya devredilir.
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            let _ = GlobalFree(Some(hglobal));
+            return false;
+        }
+        if EmptyClipboard().is_err() || SetClipboardData(CF_HDROP, Some(HANDLE(hglobal.0))).is_err()
+        {
+            let _ = CloseClipboard();
+            let _ = GlobalFree(Some(hglobal));
+            return false;
+        }
+        let _ = CloseClipboard();
+        SELF_SEQ.store(GetClipboardSequenceNumber(), Ordering::Relaxed);
+        true
     }
 }
 
@@ -711,5 +773,25 @@ mod tests {
 
         let back = png_to_dib(&png).expect("dib");
         assert_eq!(back.len(), 40 + 4);
+    }
+
+    #[test]
+    fn encode_dropfiles_builds_wide_double_nul_header() {
+        assert!(encode_dropfiles_bytes(&[]).is_none());
+        let bytes = encode_dropfiles_bytes(&[PathBuf::from(r"C:\A.txt"), PathBuf::from(r"D:\B")])
+            .expect("dropfiles");
+        let p_files = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+        assert_eq!(p_files, std::mem::size_of::<DROPFILES>());
+        assert_eq!(
+            i32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+            1
+        );
+        let units: Vec<u16> = bytes[p_files..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        assert_eq!(&units[units.len() - 2..], &[0, 0]);
+        let decoded = String::from_utf16_lossy(&units);
+        assert_eq!(decoded, "C:\\A.txt\0D:\\B\0\0");
     }
 }

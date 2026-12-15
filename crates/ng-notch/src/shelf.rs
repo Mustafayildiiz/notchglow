@@ -5,7 +5,9 @@
 use std::time::SystemTime;
 
 use ng_core::i18n::{FluentArgs, I18n};
-use ng_core::{ClipItem, ClipKind, ModuleId, ShelfCommand, ShelfDetail, ShelfFile};
+use ng_core::{
+    ClipItem, ClipKind, ModuleId, ShelfCommand, ShelfDetail, ShelfDropAction, ShelfFile,
+};
 use ng_render::{Align, Icon, Painter, RectDip};
 use ng_theme::{Color, tokens};
 
@@ -42,12 +44,24 @@ pub enum SubTab {
     Clipboard,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuickBar {
+    #[default]
+    Hidden,
+    Recent,
+    Shared,
+}
+
 /// Açık Raf/Pano panelinin yerel gezinme ve seçim durumu (`Copy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Nav {
     pub sub: SubTab,
     /// Dosya sürüklenerek raf üzerine gelindi: bırakma alanı vurgulanır.
     pub drop_active: bool,
+    /// Sürükleme sırasında imlecin üzerinde durduğu bırakma hedefi (`X-02`).
+    pub drop_action: ShelfDropAction,
+    /// Bırakma sonrasında gösterilen hızlı eylem çubuğu (`X-02`).
+    pub quick_bar: QuickBar,
     pub selecting: bool,
     pub selected: u64,
     pub scroll: u16,
@@ -94,6 +108,10 @@ pub enum Button {
     CancelSelect,
     DeleteSelected,
     ClearMissing,
+    QuickOpen,
+    QuickMove,
+    QuickShare,
+    DismissQuick,
     Clip(usize),
     RemoveClip(usize),
     ClearClips,
@@ -114,6 +132,12 @@ pub struct Texts {
     pub cancel: String,
     pub delete: String,
     pub clear_missing: String,
+    pub action_shelf: String,
+    pub action_open: String,
+    pub action_move: String,
+    pub action_share: String,
+    pub move_title: String,
+    pub shared_copied: String,
     pub kind_text: String,
     pub kind_link: String,
     pub kind_image: String,
@@ -145,6 +169,12 @@ impl Texts {
             cancel: i.t("shelf-cancel"),
             delete: i.t("shelf-delete"),
             clear_missing: i.t("shelf-clear-missing"),
+            action_shelf: i.t("shelf-action-shelf"),
+            action_open: i.t("shelf-action-open"),
+            action_move: i.t("shelf-action-move"),
+            action_share: i.t("shelf-action-share"),
+            move_title: i.t("shelf-move-title"),
+            shared_copied: i.t("shelf-shared-copied"),
             kind_text: i.t("shelf-kind-text"),
             kind_link: i.t("shelf-kind-link"),
             kind_image: i.t("shelf-kind-image"),
@@ -173,11 +203,15 @@ pub(crate) fn open_height(d: &ShelfDetail, nav: Nav) -> f32 {
     match nav.sub {
         SubTab::Files => {
             if d.files.is_empty() {
-                BODY_Y + EMPTY_H + BOTTOM_PAD
+                if nav.drop_active || nav.quick_bar == QuickBar::Shared {
+                    BODY_Y + EMPTY_H + FOOT_GAP + FOOT_H + BOTTOM_PAD
+                } else {
+                    BODY_Y + EMPTY_H + BOTTOM_PAD
+                }
             } else {
                 let rows = d.files.len().div_ceil(COLS).min(MAX_FILE_ROWS);
                 let grid_b = BODY_Y + (rows as f32 - 1.0) * TILE_STEP_Y + TILE_H;
-                if nav.selecting {
+                if nav.selecting && !nav.drop_active {
                     grid_b + BOTTOM_PAD
                 } else {
                     grid_b + FOOT_GAP + FOOT_H + BOTTOM_PAD
@@ -238,6 +272,67 @@ fn files_footer_y(d: &ShelfDetail) -> f32 {
     BODY_Y + (rows as f32 - 1.0) * TILE_STEP_Y + TILE_H + FOOT_GAP
 }
 
+fn action_bar_y(d: &ShelfDetail) -> f32 {
+    if d.files.is_empty() {
+        BODY_Y + EMPTY_H + FOOT_GAP
+    } else {
+        files_footer_y(d)
+    }
+}
+
+fn drop_action_rect(d: &ShelfDetail, action: ShelfDropAction) -> RectDip {
+    const GAP: f32 = 6.0;
+    let w = (CONTENT_W - GAP * 3.0) / 4.0;
+    let idx = match action {
+        ShelfDropAction::Shelf => 0,
+        ShelfDropAction::Open => 1,
+        ShelfDropAction::Move => 2,
+        ShelfDropAction::Share => 3,
+    };
+    r(
+        MARGIN_X + idx as f32 * (w + GAP),
+        action_bar_y(d),
+        w,
+        FOOT_H,
+    )
+}
+
+pub(crate) fn drop_action_at(d: &ShelfDetail, x: f32, y: f32) -> ShelfDropAction {
+    for action in [
+        ShelfDropAction::Open,
+        ShelfDropAction::Move,
+        ShelfDropAction::Share,
+        ShelfDropAction::Shelf,
+    ] {
+        let b = drop_action_rect(d, action);
+        if x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h {
+            return action;
+        }
+    }
+    ShelfDropAction::Shelf
+}
+
+fn quick_pill_rect(d: &ShelfDetail, slot: usize) -> RectDip {
+    const GAP: f32 = 6.0;
+    const CLOSE_W: f32 = 26.0;
+    let pill_w = (CONTENT_W - CLOSE_W - GAP * 3.0) / 3.0;
+    r(
+        MARGIN_X + slot as f32 * (pill_w + GAP),
+        action_bar_y(d),
+        pill_w,
+        FOOT_H,
+    )
+}
+
+fn quick_dismiss_rect(d: &ShelfDetail) -> RectDip {
+    r(
+        MARGIN_X + CONTENT_W - FOOT_H,
+        action_bar_y(d),
+        FOOT_H,
+        FOOT_H,
+    )
+}
+
 fn select_rect(d: &ShelfDetail) -> RectDip {
     r(322.0, files_footer_y(d), 58.0, FOOT_H)
 }
@@ -285,25 +380,50 @@ pub(crate) fn hit(d: &ShelfDetail, nav: Nav, x: f32, y: f32) -> Option<Button> {
     }
 
     match nav.sub {
-        SubTab::Files if !d.files.is_empty() => {
-            let start = usize::from(nav.scroll).min(max_scroll(d, SubTab::Files) as usize) * COLS;
-            let visible = d
-                .files
-                .len()
-                .saturating_sub(start)
-                .min(COLS * MAX_FILE_ROWS);
-            for slot in 0..visible {
-                if inside(tile_rect(slot)) {
-                    return Some(Button::File(start + slot));
+        SubTab::Files => {
+            if !nav.selecting && !nav.drop_active {
+                match nav.quick_bar {
+                    QuickBar::Recent if !d.files.is_empty() => {
+                        for (slot, btn) in [
+                            (0, Button::QuickOpen),
+                            (1, Button::QuickMove),
+                            (2, Button::QuickShare),
+                        ] {
+                            if inside(quick_pill_rect(d, slot)) {
+                                return Some(btn);
+                            }
+                        }
+                        if inside(quick_dismiss_rect(d)) {
+                            return Some(Button::DismissQuick);
+                        }
+                    }
+                    QuickBar::Shared if inside(quick_dismiss_rect(d)) => {
+                        return Some(Button::DismissQuick);
+                    }
+                    _ => {}
                 }
             }
-            if !nav.selecting {
-                let missing = d.files.iter().filter(|f| f.missing).count();
-                if missing > 0 && inside(clear_missing_rect(d)) {
-                    return Some(Button::ClearMissing);
+            if !d.files.is_empty() {
+                let start =
+                    usize::from(nav.scroll).min(max_scroll(d, SubTab::Files) as usize) * COLS;
+                let visible = d
+                    .files
+                    .len()
+                    .saturating_sub(start)
+                    .min(COLS * MAX_FILE_ROWS);
+                for slot in 0..visible {
+                    if inside(tile_rect(slot)) {
+                        return Some(Button::File(start + slot));
+                    }
                 }
-                if inside(select_rect(d)) {
-                    return Some(Button::SelectMode);
+                if !nav.selecting && !nav.drop_active && nav.quick_bar == QuickBar::Hidden {
+                    let missing = d.files.iter().filter(|f| f.missing).count();
+                    if missing > 0 && inside(clear_missing_rect(d)) {
+                        return Some(Button::ClearMissing);
+                    }
+                    if inside(select_rect(d)) {
+                        return Some(Button::SelectMode);
+                    }
                 }
             }
         }
@@ -336,6 +456,10 @@ pub(crate) fn focus_rect(b: Button, d: &ShelfDetail, nav: Nav) -> Option<(RectDi
         Button::DeleteSelected => (delete_rect(), 8.0),
         Button::SelectMode => (select_rect(d), 8.0),
         Button::ClearMissing => (clear_missing_rect(d), 8.0),
+        Button::QuickOpen => (quick_pill_rect(d, 0), 8.0),
+        Button::QuickMove => (quick_pill_rect(d, 1), 8.0),
+        Button::QuickShare => (quick_pill_rect(d, 2), 8.0),
+        Button::DismissQuick => (quick_dismiss_rect(d), 8.0),
         Button::ClearClips => (clear_clips_rect(d), 8.0),
         Button::File(idx) => {
             let slot = idx.checked_sub(start_files)?;
@@ -379,11 +503,26 @@ pub(crate) fn kbd_buttons(d: &ShelfDetail, nav: Nav) -> Vec<Hit> {
             for idx in start..end {
                 out.push(Hit::Shelf(Button::File(idx)));
             }
-            if !d.files.is_empty() && !nav.selecting {
-                if d.files.iter().any(|f| f.missing) {
-                    out.push(Hit::Shelf(Button::ClearMissing));
+            if !d.files.is_empty() && !nav.selecting && !nav.drop_active {
+                match nav.quick_bar {
+                    QuickBar::Recent => {
+                        out.push(Hit::Shelf(Button::QuickOpen));
+                        out.push(Hit::Shelf(Button::QuickMove));
+                        out.push(Hit::Shelf(Button::QuickShare));
+                        out.push(Hit::Shelf(Button::DismissQuick));
+                    }
+                    QuickBar::Shared => {
+                        out.push(Hit::Shelf(Button::DismissQuick));
+                    }
+                    QuickBar::Hidden => {
+                        if d.files.iter().any(|f| f.missing) {
+                            out.push(Hit::Shelf(Button::ClearMissing));
+                        }
+                        out.push(Hit::Shelf(Button::SelectMode));
+                    }
                 }
-                out.push(Hit::Shelf(Button::SelectMode));
+            } else if nav.quick_bar == QuickBar::Shared && !nav.drop_active {
+                out.push(Hit::Shelf(Button::DismissQuick));
             }
         }
         SubTab::Clipboard => {
@@ -407,6 +546,7 @@ pub(crate) fn press(b: Button, d: &ShelfDetail, nav: &mut Nav) -> (bool, Vec<She
             if nav.sub != s {
                 nav.sub = s;
                 nav.clear_selection();
+                nav.quick_bar = QuickBar::Hidden;
                 nav.scroll = 0;
                 return (true, Vec::new());
             }
@@ -415,6 +555,7 @@ pub(crate) fn press(b: Button, d: &ShelfDetail, nav: &mut Nav) -> (bool, Vec<She
         Button::SelectMode => {
             nav.selecting = true;
             nav.selected = 0;
+            nav.quick_bar = QuickBar::Hidden;
             (true, Vec::new())
         }
         Button::CancelSelect => {
@@ -443,6 +584,22 @@ pub(crate) fn press(b: Button, d: &ShelfDetail, nav: &mut Nav) -> (bool, Vec<She
             }
         }
         Button::ClearMissing => (false, vec![ShelfCommand::ClearMissing]),
+        Button::QuickOpen => {
+            nav.quick_bar = QuickBar::Hidden;
+            (true, vec![ShelfCommand::OpenRecent])
+        }
+        Button::QuickMove => {
+            nav.quick_bar = QuickBar::Hidden;
+            (true, vec![ShelfCommand::MoveRecent])
+        }
+        Button::QuickShare => {
+            nav.quick_bar = QuickBar::Shared;
+            (true, vec![ShelfCommand::ShareRecent])
+        }
+        Button::DismissQuick => {
+            nav.quick_bar = QuickBar::Hidden;
+            (true, Vec::new())
+        }
         Button::Clip(idx) => {
             if let Some(item) = d.clips.get(idx) {
                 (false, vec![ShelfCommand::CopyClip(item.id)])
@@ -476,13 +633,20 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail) {
         SubTab::Files => {
             if d.files.is_empty() {
                 paint_empty_files(p, c);
+                if nav.drop_active {
+                    paint_drop_bar(p, c, d, nav);
+                } else if nav.quick_bar == QuickBar::Shared {
+                    paint_quick_bar(p, c, d, nav);
+                }
             } else {
                 paint_files_grid(p, c, d, nav);
                 if nav.drop_active {
-                    let h = open_height(d, nav) - BODY_Y - BOTTOM_PAD + 6.0;
+                    paint_drop_bar(p, c, d, nav);
+                    let rows = d.files.len().div_ceil(COLS).min(MAX_FILE_ROWS);
+                    let grid_h = (rows as f32 - 1.0) * TILE_STEP_Y + TILE_H + 8.0;
                     p.stroke_shape(
                         rounded(
-                            c.at(r(MARGIN_X - 4.0, BODY_Y - 4.0, CONTENT_W + 8.0, h)),
+                            c.at(r(MARGIN_X - 4.0, BODY_Y - 4.0, CONTENT_W + 8.0, grid_h)),
                             tokens::radius::CARD.at(c.look),
                         ),
                         c.look.accent(),
@@ -647,7 +811,11 @@ fn paint_files_grid(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail, nav: Nav)
         paint_file_tile(p, c, file, idx, tile_rect(slot), nav);
     }
 
-    if !nav.selecting {
+    if !nav.selecting && !nav.drop_active {
+        if nav.quick_bar != QuickBar::Hidden {
+            paint_quick_bar(p, c, d, nav);
+            return;
+        }
         let t = &c.texts.shelf;
         let missing = d.files.iter().filter(|f| f.missing).count();
         let summary = if missing > 0 {
@@ -897,6 +1065,127 @@ fn paint_pill(
     );
 }
 
+fn paint_icon_pill(
+    p: &mut Painter<'_>,
+    c: &Ctx<'_>,
+    rect: RectDip,
+    icon: Icon,
+    label: &str,
+    active: bool,
+    hovered: bool,
+) {
+    let shape = rounded(c.at(rect), 8.0);
+    let fill = if active {
+        c.look.accent()
+    } else {
+        c.c(tokens::color::SURFACE_RAISED)
+    };
+    p.fill_shape(shape, fill);
+    if hovered && !active {
+        p.fill_shape(shape, hover_fill(c));
+    }
+    if !active {
+        p.stroke_shape(shape, c.c(tokens::color::STROKE), 1.0);
+    }
+    let ink = if active {
+        c.c(tokens::color::ON_ACCENT)
+    } else {
+        c.c(tokens::color::TEXT_PRIMARY)
+    };
+    let icon_r = c.at(r(rect.x + 8.0, rect.y + (rect.h - 14.0) / 2.0, 14.0, 14.0));
+    p.icon(icon, icon_r, ink);
+    p.text(
+        label,
+        c.at(r(
+            rect.x + 24.0,
+            rect.y + (rect.h - 16.0) / 2.0,
+            rect.w - 30.0,
+            16.0,
+        )),
+        style(tokens::r#type::TYPE_12, 600, ink, Align::Center),
+    );
+}
+
+fn paint_drop_bar(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail, nav: Nav) {
+    let t = &c.texts.shelf;
+    for (action, icon, label) in [
+        (ShelfDropAction::Shelf, Icon::Raf, t.action_shelf.as_str()),
+        (ShelfDropAction::Open, Icon::Dosya, t.action_open.as_str()),
+        (ShelfDropAction::Move, Icon::Sag, t.action_move.as_str()),
+        (
+            ShelfDropAction::Share,
+            Icon::Baglanti,
+            t.action_share.as_str(),
+        ),
+    ] {
+        let rect = drop_action_rect(d, action);
+        paint_icon_pill(p, c, rect, icon, label, nav.drop_action == action, false);
+    }
+}
+
+fn paint_quick_bar(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail, nav: Nav) {
+    let t = &c.texts.shelf;
+    match nav.quick_bar {
+        QuickBar::Recent => {
+            for (slot, btn, icon, label) in [
+                (0, Button::QuickOpen, Icon::Dosya, t.action_open.as_str()),
+                (1, Button::QuickMove, Icon::Sag, t.action_move.as_str()),
+                (
+                    2,
+                    Button::QuickShare,
+                    Icon::Baglanti,
+                    t.action_share.as_str(),
+                ),
+            ] {
+                paint_icon_pill(
+                    p,
+                    c,
+                    quick_pill_rect(d, slot),
+                    icon,
+                    label,
+                    false,
+                    c.ui.hover == Hit::Shelf(btn),
+                );
+            }
+        }
+        QuickBar::Shared => {
+            let y = action_bar_y(d);
+            p.icon(
+                Icon::Onay,
+                c.at(r(MARGIN_X, y + (FOOT_H - 14.0) / 2.0, 14.0, 14.0)),
+                c.look.accent(),
+            );
+            p.text(
+                &t.shared_copied,
+                c.at(r(
+                    MARGIN_X + 20.0,
+                    y + (FOOT_H - 16.0) / 2.0,
+                    CONTENT_W - FOOT_H - 26.0,
+                    16.0,
+                )),
+                style(
+                    tokens::r#type::TYPE_12,
+                    500,
+                    c.c(tokens::color::TEXT_PRIMARY),
+                    Align::Start,
+                ),
+            );
+        }
+        QuickBar::Hidden => return,
+    }
+    let close = quick_dismiss_rect(d);
+    let shape = rounded(c.at(close), 8.0);
+    p.fill_shape(shape, c.c(tokens::color::SURFACE_RAISED));
+    if c.ui.hover == Hit::Shelf(Button::DismissQuick) {
+        p.fill_shape(shape, hover_fill(c));
+    }
+    p.icon(
+        Icon::Kapat,
+        c.at(r(close.x + 6.0, close.y + 6.0, 14.0, 14.0)),
+        c.c(tokens::color::TEXT_SECONDARY),
+    );
+}
+
 fn paint_dashed_box(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip) {
     let rad = tokens::radius::CARD.at(c.look);
     let mut bg = c.c(tokens::color::SURFACE_RAISED);
@@ -986,17 +1275,69 @@ mod tests {
         for (f, c, selecting) in [(0, 0, false), (8, 5, false), (8, 5, true)] {
             let d = sample_detail(f, c);
             for sub in [SubTab::Files, SubTab::Clipboard] {
-                let h = open_height(
-                    &d,
-                    Nav {
-                        sub,
-                        selecting,
-                        ..Nav::default()
-                    },
-                );
-                assert!(h <= crate::panel::OPEN_MAX_H, "height {h} > OPEN_MAX_H");
+                for (drop_active, quick_bar) in [
+                    (false, QuickBar::Hidden),
+                    (true, QuickBar::Hidden),
+                    (false, QuickBar::Recent),
+                    (false, QuickBar::Shared),
+                ] {
+                    let h = open_height(
+                        &d,
+                        Nav {
+                            sub,
+                            drop_active,
+                            quick_bar,
+                            selecting,
+                            ..Nav::default()
+                        },
+                    );
+                    assert!(h <= crate::panel::OPEN_MAX_H, "height {h} > OPEN_MAX_H");
+                }
             }
         }
+    }
+
+    #[test]
+    fn drop_action_at_selects_hovered_pill_and_defaults_to_shelf() {
+        let d = sample_detail(0, 0);
+        for action in [
+            ShelfDropAction::Shelf,
+            ShelfDropAction::Open,
+            ShelfDropAction::Move,
+            ShelfDropAction::Share,
+        ] {
+            let r = drop_action_rect(&d, action);
+            assert_eq!(drop_action_at(&d, r.x + 10.0, r.y + 10.0), action);
+        }
+        assert_eq!(drop_action_at(&d, 100.0, 120.0), ShelfDropAction::Shelf);
+    }
+
+    #[test]
+    fn quick_bar_presses_emit_recent_commands() {
+        let d = sample_detail(2, 0);
+        let mut nav = Nav {
+            quick_bar: QuickBar::Recent,
+            ..Nav::default()
+        };
+        let open_r = quick_pill_rect(&d, 0);
+        assert_eq!(
+            hit(&d, nav, open_r.x + 8.0, open_r.y + 8.0),
+            Some(Button::QuickOpen)
+        );
+        let (changed, cmds) = press(Button::QuickShare, &d, &mut nav);
+        assert!(changed);
+        assert_eq!(nav.quick_bar, QuickBar::Shared);
+        assert_eq!(cmds, vec![ShelfCommand::ShareRecent]);
+
+        let (changed, cmds) = press(Button::QuickMove, &d, &mut nav);
+        assert!(changed);
+        assert_eq!(nav.quick_bar, QuickBar::Hidden);
+        assert_eq!(cmds, vec![ShelfCommand::MoveRecent]);
+
+        let (changed, cmds) = press(Button::QuickOpen, &d, &mut nav);
+        assert!(changed);
+        assert_eq!(nav.quick_bar, QuickBar::Hidden);
+        assert_eq!(cmds, vec![ShelfCommand::OpenRecent]);
     }
 
     #[test]
