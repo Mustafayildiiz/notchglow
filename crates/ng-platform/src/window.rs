@@ -149,6 +149,11 @@ pub enum WindowMsg {
     DropFiles,
     /// Pencerenin üzerine dosya sürüklenerek girildi (OLE `IDropTarget::DragEnter`; R-01).
     DragEnter,
+    /// Dosya sürükleme sırasında imleç pencere içinde hareket etti (istemci piksel; X-02).
+    DragOver {
+        x: i32,
+        y: i32,
+    },
     /// Sürüklenen dosya bırakılmadan pencereden çıktı (`IDropTarget::DragLeave`).
     DragLeave,
 }
@@ -671,6 +676,7 @@ impl PopupWindow {
                 let target: IDropTarget = DropTarget {
                     hwnd: self.hwnd,
                     accepting: std::cell::Cell::new(false),
+                    last_pt: std::cell::Cell::new(None),
                 }
                 .into();
                 RegisterDragDrop(self.hwnd, &target).is_ok()
@@ -752,6 +758,7 @@ fn has_hdrop(obj: &IDataObject) -> bool {
 struct DropTarget {
     hwnd: HWND,
     accepting: std::cell::Cell<bool>,
+    last_pt: std::cell::Cell<Option<(i32, i32)>>,
 }
 
 impl DropTarget {
@@ -760,6 +767,23 @@ impl DropTarget {
         // pencere yok edilene kadar geçerlidir (kayıt `Drop`'ta geri alınır).
         if let Some(slot) = unsafe { slot_of(self.hwnd) } {
             dispatch(slot, msg);
+        }
+    }
+
+    fn client_point(&self, pt: &POINTL) -> (i32, i32) {
+        let mut p = POINT { x: pt.x, y: pt.y };
+        // SAFETY: `self.hwnd` bu pencerenin geçerli tanıtıcısıdır; `p` yerel ve geçerlidir.
+        unsafe {
+            let _ = ScreenToClient(self.hwnd, &mut p);
+        }
+        (p.x, p.y)
+    }
+
+    fn notify_over(&self, pt: &POINTL) {
+        let p = self.client_point(pt);
+        if self.last_pt.get() != Some(p) {
+            self.last_pt.set(Some(p));
+            self.notify(WindowMsg::DragOver { x: p.0, y: p.1 });
         }
     }
 
@@ -782,14 +806,16 @@ impl IDropTarget_Impl for DropTarget_Impl {
         &self,
         pdataobj: windows_core::Ref<'_, IDataObject>,
         _key: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         let ok = pdataobj.as_ref().is_some_and(has_hdrop);
         self.accepting.set(ok);
+        self.last_pt.set(None);
         self.effect(pdweffect);
         if ok {
             self.notify(WindowMsg::DragEnter);
+            self.notify_over(pt);
         }
         Ok(())
     }
@@ -797,14 +823,18 @@ impl IDropTarget_Impl for DropTarget_Impl {
     fn DragOver(
         &self,
         _key: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         self.effect(pdweffect);
+        if self.accepting.get() {
+            self.notify_over(pt);
+        }
         Ok(())
     }
 
     fn DragLeave(&self) -> windows_core::Result<()> {
+        self.last_pt.set(None);
         if self.accepting.replace(false) {
             self.notify(WindowMsg::DragLeave);
         }
@@ -815,7 +845,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         &self,
         pdataobj: windows_core::Ref<'_, IDataObject>,
         _key: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> windows_core::Result<()> {
         self.accepting.set(false);
@@ -842,11 +872,15 @@ impl IDropTarget_Impl for DropTarget_Impl {
             }
         }
         if !files.is_empty() {
+            self.notify_over(pt);
+            self.last_pt.set(None);
             // SAFETY: Bkz. `notify`.
             if let Some(slot) = unsafe { slot_of(self.hwnd) } {
                 slot.dropped.borrow_mut().extend(files);
                 dispatch(slot, WindowMsg::DropFiles);
             }
+        } else {
+            self.last_pt.set(None);
         }
         Ok(())
     }

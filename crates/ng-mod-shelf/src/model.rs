@@ -140,6 +140,33 @@ impl ShelfModel {
         self.files.len() != before
     }
 
+    /// Taşınan bir dosya/klasörün raftaki yolunu günceller ve eksik işaretini temizler (`X-02`).
+    pub fn update_file_path(&mut self, from: &Path, to: &Path, is_dir: bool) -> bool {
+        let from_str = from.to_string_lossy();
+        let to_str = to.to_string_lossy().trim().to_owned();
+        if to_str.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for f in &mut self.files {
+            if f.path.eq_ignore_ascii_case(from_str.as_ref()) {
+                f.path = to_str.clone();
+                f.name = display_name(to, &to_str);
+                f.ext = if is_dir {
+                    "DIR".to_owned()
+                } else {
+                    to.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|s| s.to_ascii_uppercase())
+                        .unwrap_or_default()
+                };
+                f.missing = false;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Kayıp dosya durumlarını (`R-04`) verilen varlık yoklamasıyla günceller.
     pub fn refresh_missing<F>(&mut self, exists_fn: F) -> bool
     where
@@ -443,5 +470,22 @@ mod tests {
         assert_eq!(m.clips.len(), 25);
         let bytes: u64 = m.clips.iter().map(|c| c.size_bytes).sum();
         assert!(bytes <= MAX_IMAGE_CACHE_BYTES);
+    }
+
+    #[test]
+    fn update_file_path_updates_entry_and_clears_missing() {
+        let mut m = ShelfModel::default();
+        m.add_files(&[PathBuf::from(r"C:\A\rapor.txt")], |_| (false, false));
+        assert!(m.files[0].missing);
+
+        assert!(m.update_file_path(
+            Path::new(r"c:\a\rapor.txt"),
+            Path::new(r"D:\Yeni\rapor (2).md"),
+            false,
+        ));
+        assert_eq!(m.files[0].path, r"D:\Yeni\rapor (2).md");
+        assert_eq!(m.files[0].name, "rapor (2).md");
+        assert_eq!(m.files[0].ext, "MD");
+        assert!(!m.files[0].missing);
     }
 }

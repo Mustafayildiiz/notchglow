@@ -775,6 +775,16 @@ pub struct ShelfDetail {
     pub clip_limit: u16,
 }
 
+/// Sürüklenen dosyalar bırakılınca sunulabilecek hızlı eylem (`X-02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfDropAction {
+    #[default]
+    Shelf,
+    Open,
+    Move,
+    Share,
+}
+
 /// Notch'tan raf ve pano modülüne komutlar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShelfCommand {
@@ -792,6 +802,12 @@ pub enum ShelfCommand {
     ClearClips,
     /// Raf sekmesi açıldığında eksik dosyaları yeniden denetle (`R-04`).
     RefreshMissing,
+    /// Son bırakılan dosyaları varsayılan uygulamasıyla aç (`X-02`).
+    OpenRecent,
+    /// Son bırakılan dosyalar için hedef klasör seçtirip taşı (`X-02`).
+    MoveRecent,
+    /// Son bırakılan dosyaları `CF_HDROP` olarak panoya kopyala (`X-02`).
+    ShareRecent,
 }
 
 /// Takvim modülünün çalışma ayarı (ayarlar değişince yeniden gönderilir).
