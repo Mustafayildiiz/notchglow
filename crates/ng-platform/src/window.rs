@@ -17,12 +17,19 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use windows::Win32::Foundation::POINTL;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_AND, RGN_DIFF, RGN_OR,
     ScreenToClient, SetWindowRgn,
 };
+use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::{
+    DROPEFFECT, DROPEFFECT_LINK, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize,
+    RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
+};
+use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
     VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT,
@@ -44,6 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::PCWSTR;
+use windows_core::implement;
 
 use crate::geom::{RectPx, RegionShape};
 use crate::guard::guarded;
@@ -139,6 +147,10 @@ pub enum WindowMsg {
     Text(TextKey),
     /// Pencereye dosya sürüklendi ([`PopupWindow::take_dropped_files`]; R-01).
     DropFiles,
+    /// Pencerenin üzerine dosya sürüklenerek girildi (OLE `IDropTarget::DragEnter`; R-01).
+    DragEnter,
+    /// Sürüklenen dosya bırakılmadan pencereden çıktı (`IDropTarget::DragLeave`).
+    DragLeave,
 }
 
 /// Metin yazarken anlamı olan tuşlar.
@@ -263,6 +275,8 @@ struct Slot {
     high: std::cell::Cell<u16>,
     /// `WM_DROPFILES` ile bırakılan dosya yolları.
     dropped: RefCell<Vec<PathBuf>>,
+    /// OLE `IDropTarget` kaydı yapıldı (`RevokeDragDrop` gerekir).
+    drop_registered: std::cell::Cell<bool>,
 }
 
 /// Topmost, etkinleşmeyen yüzen pencere. Bırakılınca yok edilir.
@@ -541,6 +555,7 @@ impl PopupWindow {
             text: std::cell::Cell::new(false),
             high: std::cell::Cell::new(0),
             dropped: RefCell::new(Vec::new()),
+            drop_registered: std::cell::Cell::new(false),
         });
         let class_w = wide(class);
         // SAFETY: Sınıf adı tamponu çağrılar boyunca yaşar. `slot` işaretçisi
@@ -640,10 +655,40 @@ impl PopupWindow {
         let _ = unsafe { ReleaseCapture() };
     }
 
-    /// Pencereye dosya sürükle-bırak desteğini açar veya kapatır (R-01).
+    /// Pencereye dosya sürükle-bırak desteğini açar veya kapatır (R-01). OLE `IDropTarget`
+    /// kullanılır: dosya pencerenin üzerine gelince [`WindowMsg::DragEnter`] gelir; OLE
+    /// başlatılamazsa (STA dışı iş parçacığı) `WM_DROPFILES` yedeğine düşer.
     pub fn set_accept_files(&self, accept: bool) {
-        // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
-        unsafe { DragAcceptFiles(self.hwnd, accept) };
+        if accept {
+            if self._slot.drop_registered.get() {
+                return;
+            }
+            // SAFETY: OLE bu iş parçacığında başlatılır (zaten başlatılmışsa hata döner ve
+            // yok sayılır); pencere bu nesneye aittir ve geçerlidir. Hedef COM nesnesi
+            // `RegisterDragDrop` tarafından tutulur.
+            let registered = unsafe {
+                let _ = OleInitialize(None);
+                let target: IDropTarget = DropTarget {
+                    hwnd: self.hwnd,
+                    accepting: std::cell::Cell::new(false),
+                }
+                .into();
+                RegisterDragDrop(self.hwnd, &target).is_ok()
+            };
+            if registered {
+                self._slot.drop_registered.set(true);
+            } else {
+                // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
+                unsafe { DragAcceptFiles(self.hwnd, true) };
+            }
+        } else {
+            if self._slot.drop_registered.replace(false) {
+                // SAFETY: Pencere bu nesneye aittir; kayıt `set_accept_files(true)` ile yapıldı.
+                let _ = unsafe { RevokeDragDrop(self.hwnd) };
+            }
+            // SAFETY: Pencere bu nesneye aittir ve geçerlidir.
+            unsafe { DragAcceptFiles(self.hwnd, false) };
+        }
     }
 
     /// `WM_DROPFILES` ile gelen dosya yollarını alır ve kuyruğu temizler.
@@ -672,9 +717,138 @@ impl PopupWindow {
 
 impl Drop for PopupWindow {
     fn drop(&mut self) {
+        if self._slot.drop_registered.replace(false) {
+            // SAFETY: Kayıt bu pencere için `set_accept_files(true)` ile yapıldı.
+            let _ = unsafe { RevokeDragDrop(self.hwnd) };
+        }
         // SAFETY: Pencere bu iş parçacığında oluşturuldu; yok edilirken yordam hâlâ
         // geçerli olan `_slot`'a erişebilir (alan sırası gereği sonra bırakılır).
         let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// `CF_HDROP`.
+const CF_HDROP: u16 = 15;
+
+fn hdrop_format() -> FORMATETC {
+    FORMATETC {
+        cfFormat: CF_HDROP,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    }
+}
+
+/// Sürüklenen veri dosya listesi içeriyor mu.
+fn has_hdrop(obj: &IDataObject) -> bool {
+    let fmt = hdrop_format();
+    // SAFETY: Biçim yerel ve geçerli; yalnızca sorgulanır.
+    unsafe { obj.QueryGetData(&fmt) }.is_ok()
+}
+
+/// OLE bırakma hedefi: yalnızca dosya listesi (`CF_HDROP`) kabul eder.
+#[implement(IDropTarget)]
+struct DropTarget {
+    hwnd: HWND,
+    accepting: std::cell::Cell<bool>,
+}
+
+impl DropTarget {
+    fn notify(&self, msg: WindowMsg) {
+        // SAFETY: Hedef yalnızca bu pencerenin UI iş parçacığında çağrılır; `Slot`
+        // pencere yok edilene kadar geçerlidir (kayıt `Drop`'ta geri alınır).
+        if let Some(slot) = unsafe { slot_of(self.hwnd) } {
+            dispatch(slot, msg);
+        }
+    }
+
+    fn effect(&self, out: *mut DROPEFFECT) {
+        if !out.is_null() {
+            // SAFETY: `out` OLE'nin verdiği geçerli yazma göstericisidir.
+            unsafe {
+                *out = if self.accepting.get() {
+                    DROPEFFECT_LINK
+                } else {
+                    DROPEFFECT_NONE
+                };
+            }
+        }
+    }
+}
+
+impl IDropTarget_Impl for DropTarget_Impl {
+    fn DragEnter(
+        &self,
+        pdataobj: windows_core::Ref<'_, IDataObject>,
+        _key: MODIFIERKEYS_FLAGS,
+        _pt: &POINTL,
+        pdweffect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        let ok = pdataobj.as_ref().is_some_and(has_hdrop);
+        self.accepting.set(ok);
+        self.effect(pdweffect);
+        if ok {
+            self.notify(WindowMsg::DragEnter);
+        }
+        Ok(())
+    }
+
+    fn DragOver(
+        &self,
+        _key: MODIFIERKEYS_FLAGS,
+        _pt: &POINTL,
+        pdweffect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        self.effect(pdweffect);
+        Ok(())
+    }
+
+    fn DragLeave(&self) -> windows_core::Result<()> {
+        if self.accepting.replace(false) {
+            self.notify(WindowMsg::DragLeave);
+        }
+        Ok(())
+    }
+
+    fn Drop(
+        &self,
+        pdataobj: windows_core::Ref<'_, IDataObject>,
+        _key: MODIFIERKEYS_FLAGS,
+        _pt: &POINTL,
+        pdweffect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        self.accepting.set(false);
+        let mut files = Vec::new();
+        if let Some(obj) = pdataobj.as_ref() {
+            let fmt = hdrop_format();
+            // SAFETY: Biçim geçerli; dönen ortam `ReleaseStgMedium` ile bırakılır ve
+            // `hGlobal` yalnızca `TYMED_HGLOBAL` ortamında okunur.
+            unsafe {
+                if let Ok(mut medium) = obj.GetData(&fmt) {
+                    files = read_drop_files(HDROP(medium.u.hGlobal.0));
+                    ReleaseStgMedium(&mut medium);
+                }
+            }
+        }
+        if !pdweffect.is_null() {
+            // SAFETY: `pdweffect` OLE'nin verdiği geçerli yazma göstericisidir.
+            unsafe {
+                *pdweffect = if files.is_empty() {
+                    DROPEFFECT_NONE
+                } else {
+                    DROPEFFECT_LINK
+                };
+            }
+        }
+        if !files.is_empty() {
+            // SAFETY: Bkz. `notify`.
+            if let Some(slot) = unsafe { slot_of(self.hwnd) } {
+                slot.dropped.borrow_mut().extend(files);
+                dispatch(slot, WindowMsg::DropFiles);
+            }
+        }
+        Ok(())
     }
 }
 

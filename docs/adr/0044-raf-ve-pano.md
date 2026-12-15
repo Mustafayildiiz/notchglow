@@ -9,7 +9,7 @@ Faz 4 Dilim 1 kapsamında kullanıcıların sık kullandığı dosya/klasörleri
 
 ## Karar
 
-- **Sıfır yoklama (`NF-04`):** Pano değişikliği `ng_platform::event_loop::EventLoop` penceresinde `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` ile izlenir (`Signal::ClipboardUpdate`). Dosya bırakma `PopupWindow::set_accept_files(true)` / `WM_DROPFILES` ile gelir (`WindowMsg::DropFiles`) ve yalnızca notch raf sekmesine açarak `Event::ShelfDrop` yayar. Eksik dosyalar raf açılışında (`ShelfCommand::RefreshMissing`) yoklanır.
+- **Sıfır yoklama (`NF-04`):** Pano değişikliği `ng_platform::event_loop::EventLoop` penceresinde `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` ile izlenir (`Signal::ClipboardUpdate`). Dosya bırakma notch ve gizli göz atma şeridi (`PeekStrip`) üzerinde OLE `IDropTarget` (`RegisterDragDrop`, yedeği `WM_DROPFILES`) ile çalışır (`WindowMsg::{DragEnter, DragLeave, DropFiles}`): dosya üzerine gelir gelmez notch görünür, Raf › Dosyalar sekmesine açılır ve bırakılınca `Event::ShelfDrop` yayar. Eksik dosyalar raf açılışında (`ShelfCommand::RefreshMissing`) yoklanır.
 - **Yalnızca yol ve önbellek sınırları (`R-01`, `8.1 #15`):**
   - Dosya rafı dosya baytlarını kopyalamaz; yalnızca yolları `%APPDATA%\NotchGlow\shelf.toml` altında atomik (`.tmp` → `rename`) tutar.
   - Pano geçmişi `10..=200` (varsayılan `50`) öğe tutar. Görseller `"PNG"`, `CF_DIBV5` veya `CF_DIB` biçimlerinden WIC (`IWICImagingFactory`) ile PNG'ye çevrilir, en çok `4 MB`/öğe ve toplam `100 MB` sınırıyla `%LOCALAPPDATA%\NotchGlow\cache\clips\<id>.png` altında saklanır. Eski veya silinen öğelerin PNG dosyaları ile açılıştaki yetim PNG'ler diskten kaldırılır.

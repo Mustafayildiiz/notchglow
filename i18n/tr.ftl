@@ -512,7 +512,6 @@ shelf-time-now = şimdi
 shelf-time-min = { $n } dk
 shelf-time-hour = { $n } sa
 shelf-time-day = { $n } g
-shelf-clip-footer = Son { $n } öğe saklanır · parola yöneticisi içerikleri kaydedilmez
 shelf-clear = Temizle
 settings-tab-shelf = Raf ve Pano
 settings-shelf-clipboard = Pano geçmişi
