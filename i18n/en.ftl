@@ -512,7 +512,6 @@ shelf-time-now = now
 shelf-time-min = { $n }m
 shelf-time-hour = { $n }h
 shelf-time-day = { $n }d
-shelf-clip-footer = Last { $n } items kept · password manager entries are skipped
 shelf-clear = Clear
 settings-tab-shelf = Shelf & Clipboard
 settings-shelf-clipboard = Clipboard history
