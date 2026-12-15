@@ -628,6 +628,14 @@ impl View {
         {
             wanted.push(h);
         }
+        if let Some(d) = content.and_then(|c| c.notify()) {
+            wanted.extend(d.items.iter().filter_map(|it| it.icon.as_ref()));
+        }
+        if let Some(n) = content.and_then(|c| c.app_notice())
+            && let Some(h) = n.icon.as_ref()
+        {
+            wanted.push(h);
+        }
         self.icons.retain(|(h, _)| wanted.contains(&h));
         for h in wanted {
             if !self.icons.iter().any(|(k, _)| k == h) {

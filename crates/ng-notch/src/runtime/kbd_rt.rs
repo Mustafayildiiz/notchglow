@@ -99,6 +99,10 @@ impl Notch {
             let body = crate::tools::kbd_buttons(d);
             return order(&tab, &body);
         }
+        if let Some(d) = content.as_ref().and_then(|c| c.notify()) {
+            let body = crate::notify::kbd_buttons(d, self.views[i].ui.notify_scroll);
+            return order(&tab, &body);
+        }
         let Some(m) = content.as_ref().and_then(|c| c.media()) else {
             return order(&tab, &[]);
         };

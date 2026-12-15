@@ -15,6 +15,7 @@ ng-mod-media.workspace = true
 ng-mod-pomodoro.workspace = true
 ng-mod-agent.workspace = true
 ng-mod-calendar.workspace = true
+ng-mod-notify.workspace = true
 ng-mod-shelf.workspace = true
 ng-mod-system.workspace = true
 ng-mod-update.workspace = true

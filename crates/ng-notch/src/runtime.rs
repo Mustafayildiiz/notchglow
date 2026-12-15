@@ -79,6 +79,7 @@ const MEDIA: ModuleId = "media";
 const LYRICS: ModuleId = "lyrics";
 use crate::agent::{self, ID as AGENT};
 use crate::calendar::{self, ID as CALENDAR};
+use crate::notify::{self, ID as NOTIFY};
 use crate::pomodoro::{self, ID as POMODORO};
 use crate::shelf::{self, ID as SHELF};
 use crate::tools::{self, ID as TOOLS};
@@ -103,6 +104,8 @@ const HOTKEY_ID: i32 = 1;
 pub(super) const SCREENSHOT_HOTKEY_ID: i32 = 3;
 /// Yakalama sonrası bildirim kartının ekranda kalma süresi (`X-10`, Figma `123:5382`).
 const CAPTURE_TOAST_HOLD: Duration = Duration::from_secs(4);
+/// Uygulama bildirimi kısa genişlemesinin ekranda kalma süresi (`U-01`, 4 sn).
+const APP_NOTICE_HOLD: Duration = Duration::from_secs(4);
 
 fn register_screenshot_hotkey(hotkeys: HotkeyHandle, spec: &str) -> bool {
     let spec = spec.trim();
@@ -804,6 +807,10 @@ impl Notch {
             (None, None, None, None, None) if c.as_ref().and_then(|v| v.tools()).is_some() => {
                 tools::OPEN_H
             }
+            (None, None, None, None, None) if c.as_ref().and_then(|v| v.notify()).is_some() => c
+                .as_ref()
+                .and_then(|v| v.notify())
+                .map_or(notify::DENIED_H, notify::open_height),
             (None, None, None, None, None) => panel::open_height(media, rows),
         };
         let before = self.views[i].layout.shape(Phase::Open).rect.h;
@@ -819,6 +826,9 @@ impl Notch {
         }
         if self.shows_capture_toast(i) {
             return tools::TOAST_W;
+        }
+        if self.shows_app_notice(i) {
+            return notify::TOAST_W;
         }
         let v = &self.views[i];
         let Some((_, s)) = v.pulse.as_ref() else {
@@ -859,6 +869,15 @@ impl Notch {
             && v.pulse
                 .as_ref()
                 .is_some_and(|(_, s)| s.capture_toast().is_some())
+    }
+
+    /// Şu an kullanıcıya uygulama bildirimi kısa genişlemesi gösteriliyor mu (`U-01`).
+    fn shows_app_notice(&self, i: usize) -> bool {
+        let v = &self.views[i];
+        v.machine.phase() == Phase::Short
+            && v.pulse
+                .as_ref()
+                .is_some_and(|(_, s)| s.app_notice().is_some())
     }
 
     /// Şu an kullanıcıya bir sistem olayı gösteriliyor mu (E-01, E-12).
@@ -903,6 +922,7 @@ impl Notch {
                     // noktası üstüne gelince panele açılmaz.
                     let notice = self.shows_notice(i);
                     let toast = self.shows_capture_toast(i);
+                    let app_notice = self.shows_app_notice(i);
                     let privacy_dot = self.views[i].ui.hover == Hit::PrivacyDot;
                     let hold_short =
                         notice || toast || self.shows_slider(i).is_some() || privacy_dot;
@@ -911,6 +931,8 @@ impl Notch {
                             NOTICE_HOLD
                         } else if toast && t == Timer::Pulse {
                             CAPTURE_TOAST_HOLD
+                        } else if app_notice && t == Timer::Pulse {
+                            APP_NOTICE_HOLD
                         } else if t == Timer::Pulse && self.shows_system(i) {
                             // E-01: ayarlı gösterim süresi; E-12: sıradakiler en az 1,5 sn.
                             if d == crate::state::QUEUE_STEP {
@@ -1039,6 +1061,8 @@ impl Notch {
             let w = self.short_width(i);
             let h = if self.shows_capture_toast(i) {
                 tools::TOAST_H
+            } else if self.shows_app_notice(i) {
+                notify::TOAST_H
             } else {
                 self.views[i].layout.short_base_h()
             };
@@ -1419,6 +1443,21 @@ impl Notch {
                 }
             }
         }
+        if let Some(d) = c.as_ref().and_then(|c| c.notify()) {
+            let max = notify::max_scroll(d);
+            if max > 0 {
+                let before = self.views[i].ui.notify_scroll;
+                if delta < 0 && before < max {
+                    self.views[i].ui.notify_scroll = before + 1;
+                    self.redraw(i);
+                    return;
+                } else if delta > 0 && before > 0 {
+                    self.views[i].ui.notify_scroll = before - 1;
+                    self.redraw(i);
+                    return;
+                }
+            }
+        }
         let Some(p) = self.pane(c.as_ref()) else {
             return self.page_wheel(i, delta);
         };
@@ -1633,6 +1672,13 @@ impl Notch {
             }
             return Some(tools::hit(d, dx, dy).map_or(Hit::None, Hit::Tools));
         }
+        if let Some(d) = c.as_ref().and_then(|c| c.notify()) {
+            let h = panel::hit_test(dx, dy, false, None);
+            if matches!(h, Hit::Tab(_)) {
+                return Some(h);
+            }
+            return Some(notify::hit(d, v.ui.notify_scroll, dx, dy).map_or(Hit::None, Hit::Notify));
+        }
         if c.as_ref()
             .is_some_and(|c| c.calendar().is_some() || c.agent().is_some())
         {
@@ -1775,6 +1821,9 @@ impl Notch {
         }
         // Agent sekmesi oturum yokken de "bağlı değil" sayfasını gösterir.
         pages.push(panel::TAB_AGENT);
+        if self.selector.get(NOTIFY).is_some() {
+            pages.push(panel::TAB_NOTIFY);
+        }
         pages
     }
 
@@ -1788,6 +1837,7 @@ impl Notch {
             panel::TAB_SHELF if self.selector.get(SHELF).is_some() => SHELF,
             panel::TAB_TOOLS if self.selector.get(TOOLS).is_some() => TOOLS,
             panel::TAB_AGENT => AGENT,
+            panel::TAB_NOTIFY if self.selector.get(NOTIFY).is_some() => NOTIFY,
             _ => return,
         };
         let content = self.content_for(i);
@@ -1797,6 +1847,7 @@ impl Notch {
             panel::TAB_SHELF => SHELF,
             panel::TAB_TOOLS => TOOLS,
             panel::TAB_AGENT => AGENT,
+            panel::TAB_NOTIFY => NOTIFY,
             _ => MEDIA,
         };
         if target == shown {
@@ -2044,6 +2095,20 @@ impl Notch {
             }
             return true;
         }
+        if let Hit::Notify(b) = hit {
+            let Some(d) = content.as_ref().and_then(|c| c.notify()) else {
+                return true;
+            };
+            self.tab = Some(NOTIFY);
+            self.last_opened = Some(NOTIFY);
+            for cmd in notify::press(b, d) {
+                let _ = self.events.send(Event::Command {
+                    module: NOTIFY,
+                    command: Command::Notify(cmd),
+                });
+            }
+            return true;
+        }
         let media = content.as_ref().and_then(|c| c.media());
         let Some(m) = media else {
             return false;
@@ -2059,6 +2124,7 @@ impl Notch {
             | Hit::Pomodoro(_)
             | Hit::Shelf(_)
             | Hit::Tools(_)
+            | Hit::Notify(_)
             | Hit::CaptureToast(_)
             | Hit::Agent(_) => {
                 return false;
@@ -2822,6 +2888,14 @@ impl Notch {
                 {
                     for v in &mut self.views {
                         v.ui.shelf.clamp_scroll(d);
+                    }
+                }
+                if *module == NOTIFY
+                    && let Some(d) = view.notify()
+                {
+                    let max = notify::max_scroll(d);
+                    for v in &mut self.views {
+                        v.ui.notify_scroll = v.ui.notify_scroll.min(max);
                     }
                 }
                 // Oynatıcı değişmiş olabilir: ses düğmesi ekrandaysa yeniden okunur.

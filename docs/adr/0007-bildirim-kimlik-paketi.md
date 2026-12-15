@@ -21,3 +21,9 @@ Spike 05: paketsiz exe `UserNotificationListener` ile o anki bildirim listesini 
 
 ## SRS önerisi (kullanıcı günceller)
 SRS 5.8 araştırma bulgularına şu eklenebilir: "Prototip sonucu: olay güdümlü dinleme paket kimliği gerektiriyor; özellik isteğe bağlı kimlik paketiyle sunulur, taşınabilir exe korunur."
+
+## Uygulama eki (Faz 4, U-01..U-04)
+- `app/notchglow/notchglow.manifest` (`RT_MANIFEST`, `app/notchglow/build.rs`) taşınılabilir `.exe` içine `msix:application` bağlama alanını ekler.
+- İsteğe bağlı sparse MSIX manifesti `tools/identity/AppxManifest.xml` ve öz-imzalı kurulum scripti `tools/identity/setup-identity.ps1` (`notchglow-identity.msix` üretip `Add-AppxPackage -ExternalLocation` ile kaydeder) eklendi.
+- Kimlik paketi kayıtlı değilse (`NotifyAccess::NoIdentity`) veya erişim verilmemişse (`Unspecified`/`Denied`) bildirim modülü kapanmaz; Ayarlar › Bildirimler ve `TAB_NOTIFY` sekmesinde nedeni ve tek tıkla eylem düğmesi gösterilir (`U-02`).
+- Polling yapılmaz (`NF-04`); bildirim metinleri diske veya günlüğe yazılmaz (`U-04`). Yalnızca kapatılan uygulama kimlikleri `config.toml` › `[notifications].disabled_apps` altında tutulur (`U-03`).

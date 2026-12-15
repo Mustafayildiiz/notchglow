@@ -10,7 +10,10 @@ use ng_core::config::Config;
 use ng_core::hotkey::{self, HotkeySlot};
 use ng_core::i18n::I18n;
 use ng_core::saved_theme::{MAX_FILE, SavedTheme, clean_name};
-use ng_core::{Command, Event, EventSender, ModuleHost, UpdateCommand, UpdateStatus, logging};
+use ng_core::{
+    Command, Event, EventSender, ModuleHost, NotifyAccess, NotifyApp, NotifyCommand, UpdateCommand,
+    UpdateStatus, logging,
+};
 use ng_platform::autostart::Entry;
 use ng_platform::event_loop::HwndWaker;
 use ng_settings::{Request, SettingsWindow, State, Tab};
@@ -25,6 +28,10 @@ pub struct Settings {
     update: Option<UpdateStatus>,
     /// Takvim bağlantılarının son durumu.
     calendar: Vec<ng_core::CalendarSourceStatus>,
+    /// Uygulama bildirimlerinin son durumu (`U-01..U-04`).
+    notify_access: NotifyAccess,
+    notify_apps: Vec<NotifyApp>,
+    notify_identity_msix_ready: bool,
     config_path: Option<PathBuf>,
     /// Geliştirme derlemesi ya da başka ayar dosyası: kayıt defterine dokunulmaz.
     autostart: bool,
@@ -40,6 +47,9 @@ impl Settings {
             win: None,
             update: has_update.then_some(UpdateStatus::Idle),
             calendar: Vec::new(),
+            notify_access: NotifyAccess::NoIdentity,
+            notify_apps: Vec::new(),
+            notify_identity_msix_ready: false,
             config_path: config_path.map(Path::to_path_buf),
             autostart: !cfg!(feature = "dev") && !custom_config,
             dialog_open: std::sync::Arc::default(),
@@ -65,6 +75,19 @@ impl Settings {
 
     pub fn on_calendar(&mut self, status: &[ng_core::CalendarSourceStatus], cfg: &Config) {
         self.calendar = status.to_vec();
+        self.push(cfg, false);
+    }
+
+    pub fn on_notify(
+        &mut self,
+        access: NotifyAccess,
+        apps: &[NotifyApp],
+        identity_msix_ready: bool,
+        cfg: &Config,
+    ) {
+        self.notify_access = access;
+        self.notify_apps = apps.to_vec();
+        self.notify_identity_msix_ready = identity_msix_ready;
         self.push(cfg, false);
     }
 
@@ -94,6 +117,9 @@ impl Settings {
             screenshot_blocked: hotkey::blocked(HotkeySlot::Screenshot),
             calendar: self.calendar.clone(),
             clip: None,
+            notify_access: self.notify_access,
+            notify_apps: self.notify_apps.clone(),
+            notify_identity_msix_ready: self.notify_identity_msix_ready,
         }
     }
 
@@ -112,6 +138,9 @@ impl Settings {
                 s.focus_blocked = state.focus_blocked;
                 s.screenshot_blocked = state.screenshot_blocked;
                 s.calendar = state.calendar;
+                s.notify_access = state.notify_access;
+                s.notify_apps = state.notify_apps;
+                s.notify_identity_msix_ready = state.notify_identity_msix_ready;
             });
         }
     }
@@ -216,6 +245,7 @@ impl Settings {
                     }
                 }
                 Request::Update(cmd) => command(host, cmd),
+                Request::Notify(cmd) => notify_command(host, cmd),
                 Request::Restart => {
                     let _ = tx.send(Event::RestartForUpdate);
                 }
@@ -261,6 +291,13 @@ fn command(host: &std::cell::RefCell<ModuleHost>, cmd: UpdateCommand) {
     host.borrow_mut().dispatch(&Event::Command {
         module: ng_mod_update::ID,
         command: Command::Update(cmd),
+    });
+}
+
+fn notify_command(host: &std::cell::RefCell<ModuleHost>, cmd: NotifyCommand) {
+    host.borrow_mut().dispatch(&Event::Command {
+        module: ng_mod_notify::ID,
+        command: Command::Notify(cmd),
     });
 }
 
