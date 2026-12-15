@@ -46,6 +46,8 @@ pub enum SubTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Nav {
     pub sub: SubTab,
+    /// Dosya sürüklenerek raf üzerine gelindi: bırakma alanı vurgulanır.
+    pub drop_active: bool,
     pub selecting: bool,
     pub selected: u64,
     pub scroll: u16,
@@ -119,7 +121,6 @@ pub struct Texts {
     pub time_min_fmt: String,
     pub time_hour_fmt: String,
     pub time_day_fmt: String,
-    pub clip_footer_fmt: String,
     pub clear: String,
 }
 
@@ -151,7 +152,6 @@ impl Texts {
             time_min_fmt: fmt_n("shelf-time-min"),
             time_hour_fmt: fmt_n("shelf-time-hour"),
             time_day_fmt: fmt_n("shelf-time-day"),
-            clip_footer_fmt: fmt_n("shelf-clip-footer"),
             clear: i.t("shelf-clear"),
         }
     }
@@ -166,10 +166,6 @@ impl Texts {
 
     fn selected(&self, n: usize) -> String {
         self.selected_fmt.replace("{n}", &n.to_string())
-    }
-
-    fn clip_footer(&self, limit: u16) -> String {
-        self.clip_footer_fmt.replace("{n}", &limit.to_string())
     }
 }
 
@@ -482,6 +478,17 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail) {
                 paint_empty_files(p, c);
             } else {
                 paint_files_grid(p, c, d, nav);
+                if nav.drop_active {
+                    let h = open_height(d, nav) - BODY_Y - BOTTOM_PAD + 6.0;
+                    p.stroke_shape(
+                        rounded(
+                            c.at(r(MARGIN_X - 4.0, BODY_Y - 4.0, CONTENT_W + 8.0, h)),
+                            tokens::radius::CARD.at(c.look),
+                        ),
+                        c.look.accent(),
+                        1.5,
+                    );
+                }
             }
         }
         SubTab::Clipboard => {
@@ -762,16 +769,6 @@ fn paint_clips_list(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ShelfDetail, nav: Nav)
 
     let t = &c.texts.shelf;
     let clear_r = clear_clips_rect(d);
-    p.text(
-        &t.clip_footer(d.clip_limit),
-        c.at(r(MARGIN_X, clear_r.y + 5.0, 284.0, 16.0)),
-        style(
-            tokens::r#type::TYPE_11,
-            500,
-            c.c(tokens::color::TEXT_SECONDARY),
-            Align::Start,
-        ),
-    );
     paint_pill(
         p,
         c,
@@ -906,7 +903,11 @@ fn paint_dashed_box(p: &mut Painter<'_>, c: &Ctx<'_>, rect: RectDip) {
     bg.a *= 0.45;
     p.fill_shape(rounded(c.at(rect), rad), bg);
 
-    let dash_c = c.c(tokens::color::STROKE);
+    let dash_c = if c.ui.shelf.drop_active {
+        c.look.accent()
+    } else {
+        c.c(tokens::color::STROKE)
+    };
     let (dash, step, t) = (6.0f32, 11.0f32, 1.25f32);
     let mut x = rect.x + rad;
     while x + dash <= rect.right() - rad {

@@ -1434,11 +1434,40 @@ impl Notch {
         }
     }
 
+    /// Dosya sürüklenerek notch'a ya da göz atma şeridine girildi (R-01): notch gizliyse
+    /// açılır ve doğrudan Raf › Dosyalar sayfasını gösterir; bırakma alanı vurgulanır.
+    fn drag_enter(&mut self, i: usize, from_strip: bool) {
+        {
+            let v = &mut self.views[i];
+            v.dragging_files = true;
+            v.pointer_in = true;
+            v.peeking = from_strip;
+            v.ui.shelf.sub = shelf::SubTab::Files;
+            v.ui.shelf.clear_selection();
+            v.ui.shelf.scroll = 0;
+            v.ui.shelf.drop_active = true;
+        }
+        if self.selector.get(SHELF).is_some() {
+            self.tab = Some(SHELF);
+            self.last_opened = Some(SHELF);
+            self.selector.set_interaction(Some(SHELF));
+        }
+        self.reevaluate(i);
+        self.step(i, Input::PointerEnter);
+        if self.views[i].machine.phase() != Phase::Open {
+            self.step(i, Input::Open);
+        } else {
+            self.fit_open(i);
+            self.animate(i, Phase::Open, SpringKind::Open);
+        }
+    }
+
     /// Panel kapanınca etkileşim durumu sıfırlanır; sürükleme sürüyorsa yakalama bırakılır.
     fn reset_ui(&mut self, i: usize) {
         if self.views[i].ui.drag.is_some() || self.views[i].ui.hud_drag.is_some() {
             self.views[i].window.release();
         }
+        self.views[i].dragging_files = false;
         self.views[i].ui = Ui::default();
         let owner = Owner::View(self.views[i].id);
         if self.bar_hover == Some(owner) {
@@ -2053,7 +2082,7 @@ impl Notch {
             covered: v.covered,
             peeking: v.peeking,
             // Animasyon bitmeden gizlenmez (kullanıcı denemesi: kapanırken birden kayboluyordu).
-            engaged: v.machine.engaged() || v.animating,
+            engaged: v.machine.engaged() || v.animating || v.dragging_files,
             dismissed: self.dismissed,
             asked: self.awaiting(),
             privacy: self.privacy.is_active(),
@@ -2189,9 +2218,11 @@ impl Notch {
                     }
                     self.panel_move(i, x, y);
                 }
-                // Sürüklerken (yakalama) ayrılma yok sayılır; bırakınca denetlenir.
+                // Sürüklerken (yakalama ya da dosya sürükleme) ayrılma yok sayılır.
                 (Src::Notch, WindowMsg::MouseLeave)
-                    if self.views[i].ui.drag.is_none() && self.views[i].ui.hud_drag.is_none() =>
+                    if self.views[i].ui.drag.is_none()
+                        && self.views[i].ui.hud_drag.is_none()
+                        && !self.views[i].dragging_files =>
                 {
                     let owner = Owner::View(self.views[i].id);
                     if self.views[i].ui.agent.hover(None, Instant::now()) {
@@ -2258,23 +2289,54 @@ impl Notch {
                         self.lyrics_wheel(i, delta);
                     }
                 }
-                (Src::Notch, WindowMsg::DropFiles) => {
-                    let files = self.views[i].window.take_dropped_files();
+                (Src::Notch, WindowMsg::DragEnter) => self.drag_enter(i, false),
+                (Src::Strip, WindowMsg::DragEnter) => self.drag_enter(i, true),
+                (Src::Notch, WindowMsg::DragLeave) => {
+                    let v = &mut self.views[i];
+                    v.dragging_files = false;
+                    v.ui.shelf.drop_active = false;
+                    v.pointer_in = false;
+                    self.redraw(i);
+                    self.step(i, Input::PointerLeave);
+                }
+                (Src::Strip, WindowMsg::DragLeave) => {
+                    self.step(i, Input::PointerLeave);
+                }
+                (src @ (Src::Notch | Src::Strip), WindowMsg::DropFiles) => {
+                    let files = if src == Src::Strip {
+                        self.views[i].strip.take_dropped_files()
+                    } else {
+                        self.views[i].window.take_dropped_files()
+                    };
+                    {
+                        let v = &mut self.views[i];
+                        v.dragging_files = false;
+                        v.peeking = false;
+                        v.pointer_in = true;
+                        v.ui.shelf.drop_active = false;
+                    }
                     if !files.is_empty() {
-                        self.views[i].ui.shelf.sub = shelf::SubTab::Files;
-                        self.views[i].ui.shelf.clear_selection();
-                        self.views[i].ui.shelf.scroll = 0;
-                        let _ = self.events.send(Event::ShelfDrop(files));
+                        {
+                            let s = &mut self.views[i].ui.shelf;
+                            s.sub = shelf::SubTab::Files;
+                            s.clear_selection();
+                            s.scroll = 0;
+                        }
                         if self.selector.get(SHELF).is_some() {
                             self.tab = Some(SHELF);
                             self.last_opened = Some(SHELF);
                             self.selector.set_interaction(Some(SHELF));
                         }
+                        let _ = self.events.send(Event::ShelfDrop(files));
+                        self.reevaluate(i);
+                        self.step(i, Input::PointerEnter);
                         if self.views[i].machine.phase() != Phase::Open {
                             self.step(i, Input::Open);
                         } else {
                             self.relayout_open(i);
                         }
+                    } else {
+                        self.redraw(i);
                     }
                 }
                 (Src::Strip, WindowMsg::MouseMove { .. }) if !self.views[i].peeking => {

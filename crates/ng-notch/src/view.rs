@@ -179,6 +179,8 @@ pub(crate) struct View {
     pub pointer_in: bool,
     /// Fare şeride geldi; notch kısa süre görünür (N-10).
     pub peeking: bool,
+    /// Fare dosya sürüklüyor ve notch ya da şeridin üzerinde (R-01).
+    pub dragging_files: bool,
     pub covered: bool,
     /// Ön plan penceresi bu monitörün tamamını kaplıyor (tam ekran adayı, N-07).
     pub fills_monitor: bool,
@@ -272,6 +274,7 @@ impl View {
         );
         let strip = PopupWindow::new("NotchGlow.PeekStrip", strip_bounds, handler(Src::Strip))
             .map_err(|_| "strip_window_failed")?;
+        strip.set_accept_files(true);
 
         let size = (bounds.width() as u32, bounds.height() as u32);
         // WinRT katmanı her temada kurulur (kenar çizgisi ve kenar ışığı şekli izlesin);
@@ -289,6 +292,7 @@ impl View {
             animating: false,
             pointer_in: false,
             peeking: false,
+            dragging_files: false,
             covered: false,
             fills_monitor: false,
             pulses: VecDeque::new(),
