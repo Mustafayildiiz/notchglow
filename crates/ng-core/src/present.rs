@@ -166,6 +166,7 @@ impl ViewState {
             || self.agent().is_some_and(|a| !a.lit)
             || self.shelf().is_some()
             || self.tools().is_some()
+            || self.notify().is_some()
     }
 
     /// Agent ayrıntısı varsa.
@@ -204,6 +205,22 @@ impl ViewState {
     pub fn capture_toast(&self) -> Option<&CaptureToast> {
         match self.detail.as_deref() {
             Some(Detail::CaptureToast(t)) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// Uygulama bildirimleri sekmesi ayrıntısı varsa (`U-01..U-04`).
+    pub fn notify(&self) -> Option<&NotifyDetail> {
+        match self.detail.as_deref() {
+            Some(Detail::Notify(n)) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// Kısa genişleme uygulama bildirimi varsa (`U-01`).
+    pub fn app_notice(&self) -> Option<&AppNotice> {
+        match self.detail.as_deref() {
+            Some(Detail::AppNotice(n)) => Some(n),
             _ => None,
         }
     }
@@ -347,6 +364,8 @@ pub enum Detail {
     Shelf(ShelfDetail),
     Tools(ScreenshotDetail),
     CaptureToast(CaptureToast),
+    Notify(NotifyDetail),
+    AppNotice(AppNotice),
 }
 
 /// Agent ışığının durumu (A-02, A-05); bir oturumun ya da öne çıkan durumun görünümü.
@@ -757,6 +776,71 @@ pub enum Command {
     Shelf(ShelfCommand),
     /// Ekran görüntüsü / mini araçlar modülüne (`X-10`).
     Tools(ToolsCommand),
+    /// Uygulama bildirimleri modülüne (`U-01..U-04`).
+    Notify(NotifyCommand),
+}
+
+/// Bildirim erişim ve kimlik durumu (`U-02`, ADR 0007).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NotifyAccess {
+    /// Süreçte isteğe bağlı kimlik paketi yok (`GetCurrentPackageFullName` = 15700).
+    #[default]
+    NoIdentity,
+    /// Kullanıcı henüz Windows bildirim iznini belirlemedi.
+    Unspecified,
+    /// Kullanıcı bildirim erişimini reddetti.
+    Denied,
+    /// Bildirim dinleyici aktif ve olay alıyor.
+    Allowed,
+}
+
+/// Bildirim gönderen keşfedilmiş uygulama satırı (`U-03`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifyApp {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
+/// Oturum içi tek uygulama bildirimi (`U-01`, `U-04`: yalnızca RAM'de tutulur).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotifyItem {
+    pub id: u32,
+    pub app_id: String,
+    pub app_name: String,
+    pub title: String,
+    pub body: String,
+    pub at_secs: u64,
+    pub icon: Option<ImageHandle>,
+}
+
+/// Bildirim geçmişi sekmesi verisi (`U-01`, `U-02`, `U-04`, Figma `246:5374`, `246:5567`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NotifyDetail {
+    pub access: NotifyAccess,
+    pub items: Vec<NotifyItem>,
+    pub identity_msix_ready: bool,
+}
+
+/// Kısa genişleme uygulama bildirimi (`U-01`, Figma `248:21238`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppNotice {
+    pub id: u32,
+    pub app_name: String,
+    pub title: String,
+    pub body: String,
+    pub icon: Option<ImageHandle>,
+}
+
+/// Notch ve Ayarlar'dan bildirim modülüne komutlar (`U-01..U-04`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyCommand {
+    Clear,
+    Dismiss(u32),
+    RequestAccess,
+    OpenWindowsSettings,
+    RegisterIdentity,
+    UnregisterIdentity,
 }
 
 /// Son alınan ekran görüntüsü önizlemesi (`X-10`).
