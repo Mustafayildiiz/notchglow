@@ -15,7 +15,7 @@ use crate::config::{ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
     CalendarSetup, CalendarSourceStatus, Command, LyricsState, PriorityClass, PrivacyState,
-    SystemControl, SystemSignal, TrackKey, UpdateStatus, ViewState, Volume,
+    ShelfDropAction, SystemControl, SystemSignal, TrackKey, UpdateStatus, ViewState, Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -106,6 +106,14 @@ pub enum Event {
     ClipboardUpdate,
     /// Raf penceresine/notch'a sürüklenen dosya yolları (`R-01`).
     ShelfDrop(Vec<PathBuf>),
+    /// Hızlı sürükle-bırak tepsisi eylemi (`X-02`).
+    ShelfQuickAction {
+        action: ShelfDropAction,
+        paths: Vec<PathBuf>,
+        move_title: String,
+    },
+    /// Arka planda taşınan bir dosya/klasörün eski ve yeni yolu (`X-02`).
+    ShelfMoved { from: PathBuf, to: PathBuf },
     /// Raf ve pano çalışma ayarları güncellendi (`R-02`, `R-03`).
     ShelfSetup {
         limit: u16,

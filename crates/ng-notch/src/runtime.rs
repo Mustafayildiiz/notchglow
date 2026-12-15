@@ -1446,6 +1446,8 @@ impl Notch {
             v.ui.shelf.clear_selection();
             v.ui.shelf.scroll = 0;
             v.ui.shelf.drop_active = true;
+            v.ui.shelf.drop_action = ng_core::ShelfDropAction::Shelf;
+            v.ui.shelf.quick_bar = shelf::QuickBar::Hidden;
         }
         if self.selector.get(SHELF).is_some() {
             self.tab = Some(SHELF);
@@ -2291,12 +2293,36 @@ impl Notch {
                 }
                 (Src::Notch, WindowMsg::DragEnter) => self.drag_enter(i, false),
                 (Src::Strip, WindowMsg::DragEnter) => self.drag_enter(i, true),
+                (Src::Notch, WindowMsg::DragOver { x, y }) => {
+                    if self.views[i].dragging_files {
+                        let (dx, dy) = self.panel_point(i, x, y);
+                        let action = self
+                            .content_for(i)
+                            .and_then(|c| c.shelf().cloned())
+                            .map_or(ng_core::ShelfDropAction::Shelf, |d| {
+                                shelf::drop_action_at(&d, dx, dy)
+                            });
+                        if self.views[i].ui.shelf.drop_action != action {
+                            self.views[i].ui.shelf.drop_action = action;
+                            self.redraw(i);
+                        }
+                    }
+                }
+                (Src::Strip, WindowMsg::DragOver { .. }) => {}
                 (Src::Notch, WindowMsg::DragLeave) => {
-                    let v = &mut self.views[i];
-                    v.dragging_files = false;
-                    v.ui.shelf.drop_active = false;
-                    v.pointer_in = false;
-                    self.redraw(i);
+                    let phase = self.views[i].machine.phase();
+                    {
+                        let v = &mut self.views[i];
+                        v.dragging_files = false;
+                        v.ui.shelf.drop_active = false;
+                        v.ui.shelf.drop_action = ng_core::ShelfDropAction::Shelf;
+                        v.pointer_in = false;
+                    }
+                    if phase == Phase::Open {
+                        self.relayout_open(i);
+                    } else {
+                        self.redraw(i);
+                    }
                     self.step(i, Input::PointerLeave);
                 }
                 (Src::Strip, WindowMsg::DragLeave) => {
@@ -2308,12 +2334,18 @@ impl Notch {
                     } else {
                         self.views[i].window.take_dropped_files()
                     };
+                    let action = if src == Src::Strip {
+                        ng_core::ShelfDropAction::Shelf
+                    } else {
+                        self.views[i].ui.shelf.drop_action
+                    };
                     {
                         let v = &mut self.views[i];
                         v.dragging_files = false;
                         v.peeking = false;
                         v.pointer_in = true;
                         v.ui.shelf.drop_active = false;
+                        v.ui.shelf.drop_action = ng_core::ShelfDropAction::Shelf;
                     }
                     if !files.is_empty() {
                         {
@@ -2321,13 +2353,24 @@ impl Notch {
                             s.sub = shelf::SubTab::Files;
                             s.clear_selection();
                             s.scroll = 0;
+                            s.quick_bar = match action {
+                                ng_core::ShelfDropAction::Shelf => shelf::QuickBar::Recent,
+                                ng_core::ShelfDropAction::Share => shelf::QuickBar::Shared,
+                                ng_core::ShelfDropAction::Open | ng_core::ShelfDropAction::Move => {
+                                    shelf::QuickBar::Hidden
+                                }
+                            };
                         }
                         if self.selector.get(SHELF).is_some() {
                             self.tab = Some(SHELF);
                             self.last_opened = Some(SHELF);
                             self.selector.set_interaction(Some(SHELF));
                         }
-                        let _ = self.events.send(Event::ShelfDrop(files));
+                        let _ = self.events.send(Event::ShelfQuickAction {
+                            action,
+                            paths: files,
+                            move_title: self.texts.shelf.move_title.clone(),
+                        });
                         self.reevaluate(i);
                         self.step(i, Input::PointerEnter);
                         if self.views[i].machine.phase() != Phase::Open {

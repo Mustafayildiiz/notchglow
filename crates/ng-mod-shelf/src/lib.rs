@@ -11,13 +11,14 @@
 pub mod model;
 pub mod store;
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ng_core::setting::SettingChange;
 use ng_core::{
-    Command, Ctx, Detail, Event, Module, ModuleError, ModuleId, PriorityClass, ShelfCommand,
-    ViewState, logging,
+    Command, Ctx, Detail, Event, EventSender, Module, ModuleError, ModuleId, PriorityClass,
+    ShelfCommand, ShelfDropAction, ViewState, logging,
 };
 use ng_platform::clipboard::{self, ClipboardData};
 
@@ -25,6 +26,9 @@ use model::{NewImageClip, ShelfModel, ThumbDecoder, make_thumb};
 
 pub const ID: ModuleId = "shelf";
 const THUMB_MAX_SIDE: u32 = 48;
+/// "Aç" eyleminde tek seferde açılacak azami dosya sayısı (`X-02`).
+const MAX_OPEN_BATCH: usize = 5;
+const DEFAULT_MOVE_TITLE: &str = "Hedef klasörü seç";
 
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -55,11 +59,15 @@ impl Default for Settings {
 pub struct ShelfModule {
     settings: Settings,
     model: ShelfModel,
+    last_batch: Vec<PathBuf>,
+    move_title: String,
     read_clip: fn(bool, bool) -> Option<ClipboardData>,
     write_text: fn(&str) -> bool,
     write_png: fn(&[u8]) -> bool,
+    write_files: fn(&[PathBuf]) -> bool,
     decode_thumb: ThumbDecoder,
     open_target: fn(&str) -> bool,
+    pick_folder: fn(&str) -> Option<PathBuf>,
 }
 
 impl ShelfModule {
@@ -68,11 +76,15 @@ impl ShelfModule {
         Self {
             settings,
             model,
+            last_batch: Vec::new(),
+            move_title: DEFAULT_MOVE_TITLE.to_owned(),
             read_clip: clipboard::read,
             write_text: clipboard::write_text,
             write_png: clipboard::write_image_png,
+            write_files: clipboard::write_files,
             decode_thumb: clipboard::decode_png_thumb,
             open_target: ng_platform::open::open,
+            pick_folder: ng_platform::dialog::pick_folder,
         }
     }
 
@@ -156,6 +168,53 @@ impl ShelfModule {
         }
     }
 
+    fn open_paths(&self, paths: &[PathBuf]) {
+        for p in paths.iter().filter(|p| p.exists()).take(MAX_OPEN_BATCH) {
+            if let Some(s) = p.to_str()
+                && !(self.open_target)(s)
+            {
+                logging::warn(ID, "shelf_open_failed");
+            }
+        }
+    }
+
+    fn share_paths(&self, paths: &[PathBuf]) {
+        let existing: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
+        if !existing.is_empty() && !(self.write_files)(&existing) {
+            logging::warn(ID, "shelf_share_failed");
+        }
+    }
+
+    fn spawn_move(&self, paths: Vec<PathBuf>, title: String, events: EventSender) {
+        if paths.is_empty() {
+            return;
+        }
+        let pick = self.pick_folder;
+        if let Err(err) = std::thread::Builder::new()
+            .name("ng-shelf-move".into())
+            .spawn(move || {
+                let Some(dest_dir) = pick(&title) else {
+                    return;
+                };
+                for src in paths {
+                    match move_entry_into_dir(&src, &dest_dir) {
+                        Ok(dest) => {
+                            let _ = events.send(Event::ShelfMoved {
+                                from: src,
+                                to: dest,
+                            });
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                        Err(_) => logging::warn(ID, "shelf_move_failed"),
+                    }
+                }
+            })
+        {
+            let _ = err;
+            logging::warn(ID, "shelf_move_spawn_failed");
+        }
+    }
+
     fn handle_command(&mut self, ctx: &mut Ctx<'_>, cmd: ShelfCommand) {
         match cmd {
             ShelfCommand::OpenFile(id) => {
@@ -218,8 +277,106 @@ impl ShelfModule {
                     self.present(ctx);
                 }
             }
+            ShelfCommand::OpenRecent => {
+                let paths = self.last_batch.clone();
+                self.open_paths(&paths);
+            }
+            ShelfCommand::ShareRecent => {
+                let paths = self.last_batch.clone();
+                self.share_paths(&paths);
+            }
+            ShelfCommand::MoveRecent => {
+                self.spawn_move(
+                    self.last_batch.clone(),
+                    self.move_title.clone(),
+                    ctx.events.clone(),
+                );
+            }
         }
     }
+}
+
+/// Dosya veya klasörü hedef dizine taşır (`X-02`). Çakışmada üzerine yazmaz, `(2)` eki üretir.
+pub(crate) fn move_entry_into_dir(src: &Path, dest_dir: &Path) -> io::Result<PathBuf> {
+    if !src.exists() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "source_missing"));
+    }
+    if !dest_dir.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "destination_not_dir",
+        ));
+    }
+    if src.parent() == Some(dest_dir) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "same_dir"));
+    }
+    if src.is_dir() && dest_dir.starts_with(src) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "move_into_self",
+        ));
+    }
+    let name = src
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no_file_name"))?;
+    let dest = unique_dest(dest_dir, Path::new(name));
+    if std::fs::rename(src, &dest).is_ok() {
+        return Ok(dest);
+    }
+    if src.is_dir() {
+        if let Err(err) = copy_dir_all(src, &dest) {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(err);
+        }
+        std::fs::remove_dir_all(src)?;
+    } else {
+        if let Err(err) = std::fs::copy(src, &dest) {
+            let _ = std::fs::remove_file(&dest);
+            return Err(err);
+        }
+        std::fs::remove_file(src)?;
+    }
+    Ok(dest)
+}
+
+fn unique_dest(dir: &Path, file_name: &Path) -> PathBuf {
+    let first = dir.join(file_name);
+    if !first.exists() {
+        return first;
+    }
+    let stem = file_name
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = file_name
+        .extension()
+        .map(|s| s.to_string_lossy().into_owned());
+    for n in 2..1000u32 {
+        let candidate_name = match &ext {
+            Some(e) if !e.is_empty() => format!("{stem} ({n}).{e}"),
+            _ => format!("{stem} ({n})"),
+        };
+        let p = dir.join(candidate_name);
+        if !p.exists() {
+            return p;
+        }
+    }
+    first
+}
+
+fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 impl Module for ShelfModule {
@@ -244,7 +401,42 @@ impl Module for ShelfModule {
         match event {
             Event::ClipboardUpdate => self.handle_clipboard_update(ctx),
             Event::ShelfDrop(paths) => {
+                self.last_batch = paths.clone();
                 if self.model.add_files(paths, |p| (p.exists(), p.is_dir())) {
+                    self.save();
+                    self.present(ctx);
+                }
+            }
+            Event::ShelfQuickAction {
+                action,
+                paths,
+                move_title,
+            } => {
+                if !move_title.is_empty() {
+                    self.move_title = move_title.clone();
+                }
+                match action {
+                    ShelfDropAction::Shelf => {
+                        self.last_batch = paths.clone();
+                        if self.model.add_files(paths, |p| (p.exists(), p.is_dir())) {
+                            self.save();
+                            self.present(ctx);
+                        }
+                    }
+                    ShelfDropAction::Open => self.open_paths(paths),
+                    ShelfDropAction::Share => self.share_paths(paths),
+                    ShelfDropAction::Move => {
+                        self.spawn_move(paths.clone(), self.move_title.clone(), ctx.events.clone())
+                    }
+                }
+            }
+            Event::ShelfMoved { from, to } => {
+                for p in &mut self.last_batch {
+                    if p == from {
+                        *p = to.clone();
+                    }
+                }
+                if self.model.update_file_path(from, to, to.is_dir()) {
                     self.save();
                     self.present(ctx);
                 }
@@ -366,5 +558,83 @@ mod tests {
             &mut ctx,
         );
         assert!(m.model.clips.is_empty());
+    }
+
+    #[test]
+    fn move_entry_into_dir_moves_and_avoids_overwrite() {
+        let tmp = std::env::temp_dir().join(format!("ng-shelf-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let src_dir = tmp.join("src");
+        let dst_dir = tmp.join("dst");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::create_dir_all(&dst_dir).unwrap();
+
+        let src = src_dir.join("not.txt");
+        let clash = dst_dir.join("not.txt");
+        std::fs::write(&src, "yeni").unwrap();
+        std::fs::write(&clash, "eski").unwrap();
+
+        let moved = move_entry_into_dir(&src, &dst_dir).expect("moved");
+        assert_eq!(moved, dst_dir.join("not (2).txt"));
+        assert!(!src.exists());
+        assert_eq!(std::fs::read_to_string(&clash).unwrap(), "eski");
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), "yeni");
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn quick_action_share_and_shelf_moved_update_model() {
+        static SHARED_COUNT: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
+        fn fake_write_files(paths: &[PathBuf]) -> bool {
+            SHARED_COUNT.store(paths.len(), Ordering::Relaxed);
+            true
+        }
+
+        let tmp = std::env::temp_dir().join(format!("ng-shelf-qa-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let src = tmp.join("belge.txt");
+        let dst = tmp.join("tasinan.txt");
+        std::fs::write(&src, "a").unwrap();
+
+        let bus = EventBus::new(Box::new(NoWake));
+        let tx = bus.sender();
+        let mut ctx = Ctx { events: &tx };
+        let mut m = ShelfModule::new(Settings::default());
+        m.write_files = fake_write_files;
+        m.start(&mut ctx).unwrap();
+
+        m.on_event(
+            &Event::ShelfQuickAction {
+                action: ShelfDropAction::Share,
+                paths: vec![src.clone()],
+                move_title: "Hedef".into(),
+            },
+            &mut ctx,
+        );
+        assert_eq!(SHARED_COUNT.load(Ordering::Relaxed), 1);
+        assert!(m.model.files.is_empty());
+
+        m.on_event(
+            &Event::ShelfQuickAction {
+                action: ShelfDropAction::Shelf,
+                paths: vec![src.clone()],
+                move_title: String::new(),
+            },
+            &mut ctx,
+        );
+        assert_eq!(m.model.files.len(), 1);
+
+        std::fs::rename(&src, &dst).unwrap();
+        m.on_event(
+            &Event::ShelfMoved {
+                from: src,
+                to: dst.clone(),
+            },
+            &mut ctx,
+        );
+        assert_eq!(m.model.files[0].path, dst.to_string_lossy());
+        let _ = std::fs::remove_dir_all(tmp);
     }
 }

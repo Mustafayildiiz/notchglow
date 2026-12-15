@@ -9,11 +9,18 @@ use std::mem::size_of;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{COLORREF, HWND};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
+};
 use windows::Win32::UI::Controls::Dialogs::{
     CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, CommDlgExtendedError, GetOpenFileNameW,
     GetSaveFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
     OPENFILENAMEW,
+};
+use windows::Win32::UI::Shell::{
+    FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+    SIGDN_FILESYSPATH,
 };
 use windows::core::PCWSTR;
 
@@ -140,6 +147,35 @@ pub fn save_file(
     default_name: &str,
 ) -> Option<PathBuf> {
     run(owner, title, label, ext, default_name, true)
+}
+
+/// Hedef klasör seçtirir (`IFileOpenDialog` + `FOS_PICKFOLDERS`; X-02). İptalde `None`.
+/// Kiplidir: arayüz iş parçacığında değil, arka plan iş parçacığında çağrılmalıdır.
+pub fn pick_folder(title: &str) -> Option<PathBuf> {
+    let title_w = (!title.is_empty()).then(|| wide_z(title));
+    with_sta(|| {
+        // SAFETY: Bu iş parçacığında STA COM başlatılıdır; `FileOpenDialog` standart
+        // sistem COM sınıfıdır.
+        let dlg: IFileOpenDialog =
+            unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.ok()?;
+        // SAFETY: Geçerli `IFileOpenDialog` örneği üzerinde seçenek ve başlık ayarlanır.
+        unsafe {
+            let opts = dlg.GetOptions().ok()?;
+            dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+                .ok()?;
+            if let Some(t) = &title_w {
+                dlg.SetTitle(PCWSTR(t.as_ptr())).ok()?;
+            }
+            if dlg.Show(None).is_err() {
+                return None;
+            }
+            let item = dlg.GetResult().ok()?;
+            let pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let path = pwstr.to_string().ok();
+            CoTaskMemFree(Some(pwstr.0.cast()));
+            path.filter(|s| !s.is_empty()).map(PathBuf::from)
+        }
+    })
 }
 
 #[cfg(test)]
