@@ -14,9 +14,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::config::{CaptureMode, ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
-    CalendarSetup, CalendarSourceStatus, Command, ImageHandle, LyricsState, PriorityClass,
-    PrivacyState, ShelfDropAction, SystemControl, SystemSignal, TrackKey, UpdateStatus, ViewState,
-    Volume,
+    CalendarSetup, CalendarSourceStatus, Command, ImageHandle, LyricsState, NotifyAccess,
+    NotifyApp, PriorityClass, PrivacyState, ShelfDropAction, SystemControl, SystemSignal, TrackKey,
+    UpdateStatus, ViewState, Volume,
 };
 use crate::setting::SettingChange;
 use crate::timer::TimerId;
@@ -139,6 +139,16 @@ pub enum Event {
         skip_passwords: bool,
         save_images: bool,
     },
+    /// Arka plan bildirim dinleyicisi yeni olaylar bıraktı (`U-01`).
+    NotifyWake,
+    /// Bildirim erişim durumu ve keşfedilen uygulamalar (`U-02`, `U-03`).
+    NotifyStatus {
+        access: NotifyAccess,
+        apps: Vec<NotifyApp>,
+        identity_msix_ready: bool,
+    },
+    /// Kapalı uygulama listesi güncellendi (`U-03`).
+    NotifySetup { disabled_apps: Vec<String> },
     /// Uygulama kapanıyor.
     Shutdown,
 }

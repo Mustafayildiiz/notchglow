@@ -7,24 +7,29 @@ use std::{env, fs};
 
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
+const RT_MANIFEST: u16 = 24;
 const LANGUAGE: u16 = 0x0409;
 
 fn main() -> Result<(), String> {
     println!("cargo:rerun-if-changed=icon/notchglow.ico");
+    println!("cargo:rerun-if-changed=notchglow.manifest");
     println!("cargo:rerun-if-changed=build.rs");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return Ok(());
     }
     let ico = fs::read("icon/notchglow.ico").map_err(|e| format!("simge okunamadı: {e}"))?;
-    let res = resources(&ico).ok_or("simge dosyası bozuk")?;
+    let manifest =
+        fs::read("notchglow.manifest").map_err(|e| format!("manifest okunamadı: {e}"))?;
+    let res = resources(&ico, &manifest).ok_or("simge veya manifest dosyası bozuk")?;
     let out = PathBuf::from(env::var("OUT_DIR").map_err(|e| e.to_string())?).join("icon.res");
     fs::write(&out, res).map_err(|e| format!("kaynak dosyası yazılamadı: {e}"))?;
     println!("cargo:rustc-link-arg-bins={}", out.display());
     Ok(())
 }
 
-/// `.ico` → `.res`: her görüntü bir `RT_ICON`, dizin bir `RT_GROUP_ICON` (kimlik 1).
-fn resources(ico: &[u8]) -> Option<Vec<u8>> {
+/// `.ico` + `.manifest` → `.res`: her görüntü bir `RT_ICON`, dizin bir `RT_GROUP_ICON` (1),
+/// sparse kimlik bildirimi `RT_MANIFEST` (1).
+fn resources(ico: &[u8], manifest: &[u8]) -> Option<Vec<u8>> {
     let word = |at: usize| Some(u16::from_le_bytes(ico.get(at..at + 2)?.try_into().ok()?));
     let long = |at: usize| Some(u32::from_le_bytes(ico.get(at..at + 4)?.try_into().ok()?));
     let count = word(4)?;
@@ -49,6 +54,7 @@ fn resources(ico: &[u8]) -> Option<Vec<u8>> {
         group.extend_from_slice(&id.to_le_bytes());
     }
     entry(&mut out, RT_GROUP_ICON, 1, LANGUAGE, &group)?;
+    entry(&mut out, RT_MANIFEST, 1, LANGUAGE, manifest)?;
     Some(out)
 }
 

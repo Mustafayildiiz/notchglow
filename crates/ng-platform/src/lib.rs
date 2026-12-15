@@ -28,6 +28,7 @@
 //! - [`audio_watch`]: sistem ses düzeyi ve mikrofon durumu (E-03, X-04)
 //! - [`brightness`]: ekran parlaklığı ayarı (E-09, X-04)
 //! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
+//! - [`notify`]: uygulama bildirimleri dinleyicisi ve isteğe bağlı kimlik paketi (U-01..U-04, ADR 0007)
 //! - [`radio`]: kablosuz radyolar ve Bluetooth durumu (E-05, E-08)
 //! - [`wifi`]: Wi-Fi bağlantı olayları (E-07)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
@@ -65,6 +66,7 @@ pub mod http;
 pub mod jump;
 pub mod locks;
 pub mod monitor;
+pub mod notify;
 pub mod open;
 pub mod pipe;
 pub mod power;

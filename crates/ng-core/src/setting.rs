@@ -144,6 +144,11 @@ pub enum SettingChange {
     ScreenshotDelay(u8),
     /// Ekran görüntüsünde imleç yakalansın mı (`X-10`).
     ScreenshotCursor(bool),
+    /// Uygulama bildirimlerini uygulama bazında aç/kapat (`U-03`).
+    NotifyApp {
+        app_id: String,
+        enabled: bool,
+    },
     /// İlk açılış karşılaması bitti ya da atlandı (S-07).
     FirstRunDone,
 }
@@ -330,6 +335,7 @@ impl SettingChange {
             Self::ScreenshotMode(v) => c.screenshot.mode = *v,
             Self::ScreenshotDelay(v) => c.screenshot.delay_secs = Screenshot::clamp_delay(*v),
             Self::ScreenshotCursor(v) => c.screenshot.include_cursor = *v,
+            Self::NotifyApp { app_id, enabled } => c.notifications.set_enabled(app_id, *enabled),
         }
     }
 }

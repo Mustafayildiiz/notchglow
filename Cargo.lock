@@ -211,6 +211,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-mod-notify"
+version = "0.3.0-beta.1"
+dependencies = [
+ "ng-core",
+ "ng-platform",
+]
+
+[[package]]
 name = "ng-mod-pomodoro"
 version = "0.3.0-beta.1"
 dependencies = [
