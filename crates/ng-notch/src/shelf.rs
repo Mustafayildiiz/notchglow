@@ -298,18 +298,24 @@ fn drop_action_rect(d: &ShelfDetail, action: ShelfDropAction) -> RectDip {
 }
 
 pub(crate) fn drop_action_at(d: &ShelfDetail, x: f32, y: f32) -> ShelfDropAction {
-    for action in [
-        ShelfDropAction::Open,
-        ShelfDropAction::Move,
-        ShelfDropAction::Share,
-        ShelfDropAction::Shelf,
-    ] {
-        let b = drop_action_rect(d, action);
-        if x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h {
-            return action;
+    let bar_y = action_bar_y(d);
+    if (bar_y - 6.0..=bar_y + FOOT_H + BOTTOM_PAD).contains(&y)
+        && (MARGIN_X - 8.0..=MARGIN_X + CONTENT_W + 8.0).contains(&x)
+    {
+        // Haplar arası 6 DIP boşlukta varsayılan Raf'a sıçramamak için orta noktalardan böl (X-02).
+        let rel = x - MARGIN_X;
+        if rel < 88.5 {
+            ShelfDropAction::Shelf
+        } else if rel < 180.0 {
+            ShelfDropAction::Open
+        } else if rel < 271.5 {
+            ShelfDropAction::Move
+        } else {
+            ShelfDropAction::Share
         }
+    } else {
+        ShelfDropAction::Shelf
     }
-    ShelfDropAction::Shelf
 }
 
 fn quick_pill_rect(d: &ShelfDetail, slot: usize) -> RectDip {
@@ -1309,6 +1315,32 @@ mod tests {
             let r = drop_action_rect(&d, action);
             assert_eq!(drop_action_at(&d, r.x + 10.0, r.y + 10.0), action);
         }
+        // Haplar arası boşluklarda Raf'a düşmeden komşu hedefi korur.
+        let by = action_bar_y(&d) + 10.0;
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 87.0, by),
+            ShelfDropAction::Shelf
+        );
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 90.0, by),
+            ShelfDropAction::Open
+        );
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 178.5, by),
+            ShelfDropAction::Open
+        );
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 181.5, by),
+            ShelfDropAction::Move
+        );
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 270.0, by),
+            ShelfDropAction::Move
+        );
+        assert_eq!(
+            drop_action_at(&d, MARGIN_X + 273.0, by),
+            ShelfDropAction::Share
+        );
         assert_eq!(drop_action_at(&d, 100.0, 120.0), ShelfDropAction::Shelf);
     }
 
