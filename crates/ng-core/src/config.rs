@@ -33,6 +33,8 @@ pub struct Config {
     pub focus: Focus,
     pub shelf: Shelf,
     pub screenshot: Screenshot,
+    /// Uygulama bildirimleri (`U-03`, yalnızca kapalı uygulamalar; içerik saklanmaz `U-04`).
+    pub notifications: Notifications,
     pub custom: Custom,
     /// Sistem olayları (E-01, E-10; ADR 0041).
     pub system_events: SystemEvents,
@@ -961,6 +963,7 @@ impl Default for Config {
             focus: Focus::default(),
             shelf: Shelf::default(),
             screenshot: Screenshot::default(),
+            notifications: Notifications::default(),
             system_events: SystemEvents::default(),
             custom: Custom::default(),
             themes: Vec::new(),
@@ -1642,4 +1645,84 @@ font = 110
         assert_eq!(parsed.screenshot.delay_secs, 3);
         assert!(parsed.screenshot.include_cursor);
     }
+
+    #[test]
+    fn notifications_defaults_and_toggles_apps() {
+        let mut cfg = Config::default();
+        assert!(cfg.notifications.disabled_apps.is_empty());
+        assert!(cfg.notifications.is_enabled("App.WhatsApp"));
+
+        cfg.notifications.set_enabled("App.WhatsApp", false);
+        assert!(!cfg.notifications.is_enabled("app.whatsapp"));
+        assert!(cfg.notifications.is_enabled("App.Mail"));
+
+        // Yineleme ve boşluklar temizlenir.
+        cfg.notifications.set_enabled("  App.WhatsApp ", false);
+        assert_eq!(cfg.notifications.disabled_apps.len(), 1);
+
+        cfg.notifications.set_enabled("App.WhatsApp", true);
+        assert!(cfg.notifications.is_enabled("App.WhatsApp"));
+        assert!(cfg.notifications.disabled_apps.is_empty());
+
+        let parsed: Config =
+            toml::from_str("[notifications]\ndisabled_apps = [\"A\", \"a\", \"\", 42, \"B\"]\n")
+                .unwrap();
+        assert_eq!(parsed.notifications.disabled_apps, vec!["A", "B"]);
+    }
+}
+
+/// Uygulama bildirimleri ayarları (`U-03`, `U-04`: yalnızca kapalı uygulama kimlikleri;
+/// bildirim metinleri hiçbir zaman diske yazılmaz).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+    #[serde(deserialize_with = "lenient_app_ids")]
+    pub disabled_apps: Vec<String>,
+}
+
+impl Notifications {
+    pub const MAX_DISABLED_APPS: usize = 200;
+
+    pub fn is_enabled(&self, app_id: &str) -> bool {
+        let trimmed = app_id.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        !self
+            .disabled_apps
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case(trimmed))
+    }
+
+    pub fn set_enabled(&mut self, app_id: &str, enabled: bool) {
+        let trimmed = app_id.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.disabled_apps
+            .retain(|id| !id.eq_ignore_ascii_case(trimmed));
+        if !enabled && self.disabled_apps.len() < Self::MAX_DISABLED_APPS {
+            self.disabled_apps.push(trimmed.to_owned());
+        }
+    }
+}
+
+fn lenient_app_ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let v = toml::Value::deserialize(d)?;
+    let Some(arr) = v.as_array() else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<String> = Vec::new();
+    for item in arr {
+        let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(s)) {
+            out.push(s.to_owned());
+        }
+        if out.len() >= Notifications::MAX_DISABLED_APPS {
+            break;
+        }
+    }
+    Ok(out)
 }
