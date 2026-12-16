@@ -68,6 +68,8 @@ pub(crate) enum Item {
     Settings,
     /// Odak modunu açar ya da kapatır (F-06).
     Focus,
+    /// NotchGlow taskbar'ını açar ya da kapatır (`T-14`, `T-24`).
+    Taskbar,
     /// Güncelleme satırı: ne yaptığı duruma bağlı.
     Update,
     Exit,
@@ -92,6 +94,7 @@ const MAIN: &[Part] = &[
     Part::Item(Item::Toggle),
     Part::Item(Item::Appearance),
     Part::Item(Item::Focus),
+    Part::Item(Item::Taskbar),
     Part::Item(Item::Settings),
     Part::Divider,
     Part::Item(Item::Exit),
@@ -103,6 +106,7 @@ const MAIN_UPDATE: &[Part] = &[
     Part::Item(Item::Toggle),
     Part::Item(Item::Appearance),
     Part::Item(Item::Focus),
+    Part::Item(Item::Taskbar),
     Part::Item(Item::Update),
     Part::Item(Item::Settings),
     Part::Divider,
@@ -213,6 +217,8 @@ pub(crate) struct MenuCtx<'a> {
     /// Odak modu açık ve kayıtlı kısayolu (yoksa boş).
     pub focus_on: bool,
     pub focus_hotkey: &'a str,
+    /// Alt taskbar etkin mi (`T-24`).
+    pub taskbar_on: bool,
     /// Güncelleme satırının durumu.
     pub update: Option<&'a UpdateStatus>,
     pub hover: Option<Item>,
@@ -313,6 +319,8 @@ fn paint_row(p: &mut Painter<'_>, c: &MenuCtx<'_>, item: Item, b: RectDip) {
         Item::Toggle => (Some(Icon::GozKapali), &c.texts.tray_hide, 400),
         Item::Appearance => (Some(Icon::Palet), &c.texts.tray_appearance, 400),
         Item::Focus => (Some(Icon::Odak), &c.texts.focus.name, 400),
+        Item::Taskbar if c.taskbar_on => (Some(Icon::Ekran), &c.texts.tray_taskbar_off, 400),
+        Item::Taskbar => (Some(Icon::Ekran), &c.texts.tray_taskbar_on, 400),
         Item::Settings => (Some(Icon::Genel), &c.texts.tray_settings, 400),
         Item::Update => (
             Some(Icon::Yenile),
@@ -414,9 +422,9 @@ mod tests {
     #[test]
     fn layout_follows_figma() {
         let ys = |page| items(page).map(|(_, r)| r.y).collect::<Vec<_>>();
-        // Figma `286:31234` ve "Odak modu — taslak": başlık 7–55, satırlar 60, 96, 132, 171.
-        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 132.0, 168.0, 207.0]);
-        assert_eq!(height(MAIN_PAGE), 248.0);
+        // Figma `286:31234` + Focus + Taskbar: başlık 7–55, satırlar 60..204, çıkış 243.
+        assert_eq!(ys(MAIN_PAGE), [60.0, 96.0, 132.0, 168.0, 204.0, 243.0]);
+        assert_eq!(height(MAIN_PAGE), 284.0);
         // Figma `291:31350`: geri 7, temalar 46..190, tonlar 229 ve 265, şekiller 304 ve 340.
         assert_eq!(
             ys(Page::Look),
@@ -429,13 +437,14 @@ mod tests {
 
     #[test]
     fn update_row_sits_under_appearance() {
-        // Figma `293:31294`: güncelleme satırı odak satırının altında.
+        // Figma `293:31294`: güncelleme satırı taskbar satırının altında.
         let page = Page::Main { update: true };
         let ys: Vec<f32> = items(page).map(|(_, r)| r.y).collect();
-        assert_eq!(ys, [60.0, 96.0, 132.0, 168.0, 204.0, 243.0]);
-        assert_eq!(height(page), 284.0);
+        assert_eq!(ys, [60.0, 96.0, 132.0, 168.0, 204.0, 240.0, 279.0]);
+        assert_eq!(height(page), 320.0);
         assert_eq!(hit(page, 100.0, 150.0), Some(Item::Focus));
-        assert_eq!(hit(page, 100.0, 185.0), Some(Item::Update));
+        assert_eq!(hit(page, 100.0, 185.0), Some(Item::Taskbar));
+        assert_eq!(hit(page, 100.0, 220.0), Some(Item::Update));
         assert_eq!(next(page, Some(Item::Update), true), Some(Item::Settings));
         assert_eq!(next(page, Some(Item::Settings), true), Some(Item::Exit));
     }
@@ -461,9 +470,10 @@ mod tests {
         assert_eq!(main(70.0), Some(Item::Toggle));
         assert_eq!(main(110.0), Some(Item::Appearance));
         assert_eq!(main(150.0), Some(Item::Focus));
-        assert_eq!(main(185.0), Some(Item::Settings));
-        assert_eq!(main(225.0), Some(Item::Exit));
-        for (x, y) in [(100.0, 30.0), (100.0, 205.0), (3.0, 70.0), (100.0, 250.0)] {
+        assert_eq!(main(185.0), Some(Item::Taskbar));
+        assert_eq!(main(220.0), Some(Item::Settings));
+        assert_eq!(main(260.0), Some(Item::Exit));
+        for (x, y) in [(100.0, 30.0), (100.0, 240.0), (3.0, 70.0), (100.0, 290.0)] {
             assert_eq!(hit(MAIN_PAGE, x, y), None);
         }
         assert_eq!(hit(Page::Look, 100.0, 20.0), Some(Item::Back));
@@ -508,7 +518,7 @@ mod tests {
                 );
             }
         }
-        // Altta: menü çubuğun 8 üstünde ve simgeye ortalı.
+        // Altta: menü çubuğun 8 üstünde ve simgeye ortalı (height 284).
         let r = place(MAIN_PAGE, (1700, 1056), RectPx::new(0, 0, 1920, 1032), 1.0);
         assert_eq!((r.left, r.bottom), (1570, 1024));
         // Üstte: çubuğun 8 altında.

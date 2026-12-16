@@ -4,7 +4,7 @@
 use ng_core::config::{
     Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, DEFAULT_SCREENSHOT_HOTKEY,
     FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle,
-    ShapeChoice, ThemeChoice, ToneChoice, Visibility,
+    ShapeChoice, TaskbarMonitors, TaskbarStyle, ThemeChoice, ToneChoice, Visibility,
 };
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
@@ -51,6 +51,14 @@ pub const ALLOW_ADD: u32 = 502;
 pub const SOUND: u32 = 503;
 /// "Bitince yanıtla" (Notch sekmesi).
 pub const REPLY: u32 = 360;
+/// Taskbar sekmesi denetimleri.
+pub const TASKBAR_ENABLED: u32 = 370;
+pub const TASKBAR_STYLE: u32 = 371;
+pub const TASKBAR_VISIBILITY: u32 = 372;
+pub const TASKBAR_MONITORS: u32 = 373;
+pub const TASKBAR_HEIGHT: u32 = 374;
+pub const TASKBAR_ICON_SIZE: u32 = 375;
+pub const TASKBAR_BOTTOM_GAP: u32 = 376;
 pub const ALLOW_REMOVE: u32 = 600;
 pub const SHELF_LIMIT: u32 = 680;
 pub const SHELF_SKIP_PW: u32 = 681;
@@ -591,6 +599,9 @@ impl Builder<'_> {
         let text = match slider {
             Slider::SystemDuration => format!("{}.{}", value / 10, value % 10),
             Slider::ShelfLimit => value.to_string(),
+            Slider::TaskbarHeight | Slider::TaskbarIconSize | Slider::TaskbarBottomGap => {
+                format!("{value} px")
+            }
             _ if self.state.config.general.language == Language::Tr => format!("%{value}"),
             _ => format!("{value}%"),
         };
@@ -1050,6 +1061,89 @@ impl Builder<'_> {
             reply,
             SettingChange::ReplyOnDone,
         );
+    }
+
+    fn taskbar(&mut self) {
+        let tb = self.state.config.taskbar.clone();
+        self.lead();
+        self.toggle(
+            TASKBAR_ENABLED,
+            Icon::Ekran,
+            "settings-taskbar-enable",
+            tb.enabled,
+            SettingChange::TaskbarEnabled,
+        );
+        let style = [
+            (TaskbarStyle::Island, "settings-taskbar-style-island"),
+            (TaskbarStyle::FullWidth, "settings-taskbar-style-full"),
+        ]
+        .map(|(v, k)| (self.t(k), SettingChange::TaskbarStyle(v), tb.style == v));
+        self.combo(
+            TASKBAR_STYLE,
+            Icon::Palet,
+            "settings-taskbar-style",
+            style.into(),
+        );
+        let visibility = [
+            (Visibility::Fixed, "settings-visibility-fixed"),
+            (Visibility::Peek, "settings-visibility-peek"),
+            (Visibility::Smart, "settings-visibility-smart"),
+        ]
+        .map(|(v, k)| {
+            (
+                self.t(k),
+                SettingChange::TaskbarVisibility(v),
+                tb.visibility == v,
+            )
+        });
+        self.combo(
+            TASKBAR_VISIBILITY,
+            Icon::GozKapali,
+            "settings-taskbar-visibility",
+            visibility.into(),
+        );
+        let monitors = [
+            (TaskbarMonitors::PerMonitor, "settings-taskbar-monitors-per"),
+            (TaskbarMonitors::AllOnEvery, "settings-taskbar-monitors-all"),
+        ]
+        .map(|(v, k)| {
+            (
+                self.t(k),
+                SettingChange::TaskbarMonitors(v),
+                tb.monitors == v,
+            )
+        });
+        self.combo(
+            TASKBAR_MONITORS,
+            Icon::Ekran,
+            "settings-taskbar-monitors",
+            monitors.into(),
+        );
+        self.heading("settings-taskbar-sizing");
+        self.slider_row(
+            TASKBAR_HEIGHT,
+            Icon::Ekran,
+            "settings-taskbar-height",
+            Slider::TaskbarHeight,
+            i32::from(tb.height),
+        );
+        self.slider_row(
+            TASKBAR_ICON_SIZE,
+            Icon::Genel,
+            "settings-taskbar-icon-size",
+            Slider::TaskbarIconSize,
+            i32::from(tb.icon_size),
+        );
+        if tb.style == TaskbarStyle::Island {
+            self.slider_row(
+                TASKBAR_BOTTOM_GAP,
+                Icon::NotchKutu,
+                "settings-taskbar-bottom-gap",
+                Slider::TaskbarBottomGap,
+                i32::from(tb.bottom_gap),
+            );
+        }
+        self.info_row(Icon::Kalkan, "settings-taskbar-recovery");
     }
 
     /// "Ana ekran" ve bağlı ekranlar. Kayıtlı aygıt bağlı değilse ana ekran seçili görünür.
@@ -2250,6 +2344,7 @@ pub fn build(env: &Env<'_>, state: &State, ui: &Ui) -> Scene {
         Tab::Look => b.look(),
         Tab::Custom => b.custom(),
         Tab::Notch => b.notch(),
+        Tab::Taskbar => b.taskbar(),
         Tab::Media => b.media(),
         Tab::Focus => b.focus(),
         Tab::SystemEvents => b.system_events(),

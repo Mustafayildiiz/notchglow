@@ -221,6 +221,7 @@ impl Notch {
             dismissed,
             focus_on: self.focus.on(),
             focus_hotkey: self.focus.hotkey(),
+            taskbar_on: self.taskbar_on,
             update: self.update.as_ref(),
             hover: m.hover,
             texts: &self.texts,
@@ -259,6 +260,14 @@ impl Notch {
             Item::Focus => {
                 self.close_menu();
                 self.toggle_focus();
+            }
+            Item::Taskbar => {
+                self.close_menu();
+                let next = !self.taskbar_on;
+                self.taskbar_on = next;
+                let _ = self
+                    .events
+                    .send(Event::Setting(ng_core::SettingChange::TaskbarEnabled(next)));
             }
             // Menü açık kalır: ilerleme satırda görünür.
             Item::Update => self.update_pick(),

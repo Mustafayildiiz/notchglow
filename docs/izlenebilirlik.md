@@ -46,13 +46,13 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | C-03 | O | 3 | yapıldı | ADR 0029; `Feed` 30 dk/5 dk yenileme, "şimdi yenile" komutu; Ayarlar › Takvim'de yenileme sıklığı 15/30/60/120 dk, değişince canlı uygulanır |
 | C-04 | Z | 3 | yapıldı | ADR 0029; kapalı notch'ta etkinliğe 60 dk kala hap (ad + geri sayım; 10 dk altı sarı, 1 dk altı kırmızı, Figma `248:20037/59/81`), 5 dk altı "kritik" öncelik; geri sayım tek atımlık zamanlayıcıyla |
 | C-05 | O | 3 | yapıldı | ADR 0029; ayar açıkken etkinliğe 10 ve 1 dk kala notch kısa genişler (Pulse, hap); alarm anları 60/10/5/1 dk; Ayarlar › Takvim › "Notch'u kendiliğinden aç" |
-| T-01 | Z | 5 | planlandı |  |
-| T-02 | Z | 5 | planlandı |  |
-| T-03 | Z | 5 | planlandı |  |
-| T-04 | O | 5 | planlandı |  |
+| T-01 | Z | 5 | yapılıyor (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::BottomAppBar` + `ng_taskbar` monitör başına `NotchGlow.Taskbar` penceresi (`Visibility::Fixed`'da AppBar) |
+| T-02 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::{TaskbarWinWatch, enumerate_windows, window_icon}` (`SetWinEventHook` + 60 ms birleştirme, `DWMWA_CLOAKED` + tool/owned filtresi) |
+| T-03 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::activate_or_toggle` + `ng_taskbar::runtime::activate_hit` |
+| T-04 | O | 5 | kısmen (konfigürasyon + açma hazır; sürükle-bırak sabitleme Dilim 2+ / T-23) | `ng_core::config::PinnedApp` (`[taskbar].pinned`), `ng_taskbar::runtime::build_items` |
 | T-05 | Ol | 5 | planlandı |  |
-| T-06 | Z | 5 | yapılıyor | spike 04 |
-| T-07 | O | 5 | planlandı |  |
+| T-06 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | spike 04; `ng_platform::taskbar::{WinTaskbarGuard, TaskbarWinWatch}` (`TaskbarCreated` + `EVENT_OBJECT_SHOW` koruması + `--restore-taskbar`) |
+| T-07 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_taskbar::dock::{target_scale, DockSprings}` (`300/26/1`, `tokens::dock` `MAX_SCALE=1.6`) |
 | R-01 | Z | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `ng_platform::window` (`DragAcceptFiles`, `WM_DROPFILES`), `ng_mod_shelf` (`shelf.toml` yalnızca yol saklar, kopyalamaz), `ng_notch::shelf` 4 sütunlu dosya rafı (Figma `246:2397`, `246:2835`, `246:3023`) |
 | R-02 | O | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` (sıfır yoklama), WIC DIB↔PNG (`4 MB`/öğe, toplam `100 MB`), `10..=200` sınır (varsayılan `50`), kendi yankısını atlayarak geri kopyalama (Figma `246:2623`, `250:134384`) |
 | R-03 | O | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory == 0`, `Clipboard Viewer Ignore`, `Password`, `org.nspasteboard.ConcealedType` süzgeci ve Ayarlar › Raf ve Pano anahtarı |
@@ -95,14 +95,14 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | N-11 | O | 1 | yapıldı | ng-core `config::OpenScreen` + `open_screen_module`; ng-notch `placement::open_screen` |
 | M-07 | O | 1 | yapıldı (kullanıcı denedi 2026-12-05) | süzülen pencere: `ng_platform::window::PopupWindow::new_float` (her zaman üstte, etkinleşmez, başlıktan taşınır, sağ alttan boyutlanır, en az 300×200), `ng_notch::float` (yerleşim, çizim, isabet; 3 test), `runtime/float_rt.rs` (Pencereye al / Notch'a geri dön / Kapat, sözler pencere açıkken istenir, satır zamanlayıcısı); konum `state.toml`; Figma v2 `89:29795` ile 5 tema × 2 ton karşılaştırıldı |
 | M-08 | O | 1 | yapıldı | `[lyrics] open_in` = notch / window / last; "last" `state.toml` `lyrics_last` (`ng_core::state`); ayar penceresi Faz 2 |
-| T-08 | Z | 5 | planlandı |  |
-| T-09 | O | 5 | planlandı |  |
-| T-10 | Z | 5 | planlandı |  |
+| T-08 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `TaskbarStyle::{Island, FullWidth}`, `ng_taskbar::layout`, Ayarlar › Taskbar |
+| T-09 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `TaskbarMonitors::{PerMonitor, AllOnEvery}`, `ng_taskbar::runtime::build_items`, Ayarlar › Taskbar |
+| T-10 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_taskbar::visibility::decide` (`Sabit / Göz atma / Akıllı`), `TaskbarPeek`, Ayarlar › Taskbar |
 | T-11 | Z | 5 | planlandı |  |
 | T-12 | O | 5 | planlandı |  |
-| T-13 | O | 5 | planlandı |  |
-| T-14 | Z | 5 | yapılıyor | spike 04 (geri yükleme) |
-| V-06 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0023; `ng-theme::Custom`, `[custom]`, Özelleştirme sayfası. Görev çubuğu yüksekliği, simge boyutu ve ada alt boşluğu Faz 5'te |
+| T-13 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_platform::taskbar::toggle_show_desktop` (`Win+D`), `Hit::ShowDesktop` sağ kenar şeridi |
+| T-14 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | spike 04; `SettingChange::TaskbarEnabled`, `WinTaskbarGuard::drop`, Tepsi menüsü + Ayarlar › Taskbar + `--restore-taskbar` |
+| V-06 | O | 2→5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0023; `ng-theme::Custom`, `[custom]`, Özelleştirme sayfası; `[taskbar]` (`height`, `icon_size`, `bottom_gap`) Ayarlar › Taskbar ile eklendi |
 | T-15 | Z | 5 | planlandı |  |
 | T-16 | Z | 5 | planlandı |  |
 | T-17 | O | 5 | planlandı |  |
@@ -120,8 +120,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | V-08 | Z | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0023, ADR 0026, ADR 0028; "Hareketi azalt" ayarı; Windows Yüksek Kontrast açıkken tema otomatik Yüksek Kontrast, Windows animasyonları kapalıysa hareket azalır (`ng-platform::a11y`, `WM_SETTINGCHANGE`, `shown()`); ayar penceresi ve tepsi menüsü klavyeyle tam gezilir. Notch'ta klavye: panel kısayolla açılınca Tab/ok/Enter/Boşluk/Esc ve `color/focus-ring` halkası (`runtime/kbd_rt.rs`). İlerleme ve ses oklarla ayarlanır; süzülen söz penceresi de klavyeyle gezilir. Kalan: UIA (Faz 5) |
 | S-08 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0024; Kısayollar sekmesi (`ng-settings`), `SettingChange::{NotchHotkey, FocusHotkey, ResetHotkeys}`, `ng-core::hotkey` (çakışma karşılaştırması, kayıt durumu), `AppWindow::set_key_capture` + `AppMsg::Chord`, `Event::HotkeyCapture` |
 | S-09 | O | 1 | yapıldı | ADR 0018; ng-mod-update (sürüm listesi, imzalı bildirim, indirme, exe değiştirme), ng-platform `crypto` ve `http::download`, menü satırı ve notch bildirimi, tools/ng-sign. İlk imzalı sürüm `0.1.0-alpha.2` yayımlandı; gerçek GitHub'dan indirme, imza doğrulama ve exe değiştirme denendi (2026-12-04). Kalan: beta kanalı seçeneği ve Hakkında'dan denetim ayarlar penceresiyle |
-| T-24 | Z | 1 | yapıldı | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (kullanıcı isteği; notch gizliyken simgenin ışığı söner); menüde gizle/göster, tema, ton ve şekil seçimi ("Görünüm" sayfası) (canlı uygulanır, `config.toml`'a yazılır) ve çıkış. "Odak modu" satırı (F-06) ve güncelleme satırı var; Ayarlar ve taskbar maddeleri özellikleriyle eklenecek |
-| V-09 | O | 5 | planlandı |  |
+| T-24 | Z | 1→5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0015; ng-platform `tray` (simge, koyu/açık, yeniden ekleme), ng-notch `firefly`, `menu`, `menu_rt`. Sol ve sağ tık menü açar (notch gizliyken simgenin ışığı söner); gizle/göster, Görünüm, Odak modu, **NotchGlow taskbar'ını aç/kapat** (`Item::Taskbar`), güncelleme, Ayarlar ve çıkış içerir |
+| V-09 | O | 5 | kısmen (taskbar başlatıcı + Hakkında hazır) | `ng_notch::paint_logo`, `ng_taskbar::paint` başlatıcı düğmesi hover/basılı ölçek |
 | X-11 | D | 2 | kısmen | ADR 0027; göz kırpma (4–8 sn) ve hareketi azalt hazır. Uçuş ve pil %15 animasyonu bildirim/pil modülü gelince |
 | S-10 | O | 2 | kısmen (kullanıcı denemesi bekliyor) | ADR 0025; seçimler anında ayar olarak yazılır: gerçek notch ve pencerenin kendisi temalanır. Işıl ve taskbar önizlemesi o modüller gelince |
 | NF-01 | — | 0→4 | yapıldı | spike 01: boşta %0,000; tools/ng-measure; adım 3 kapı: ürün varsayılanı (4 kanca) ve görünür notch %0,000; Faz 1 kapanış: %0,000 (d7eeb50); Faz 3 kapanış: ürün derlemesi boşta %0,020 (`364bf94`, `olcumler.md`); Faz 4 kapanış: ürün derlemesi boşta %0,026 (`bc45c5d`, `olcumler.md`) |

@@ -96,7 +96,8 @@ impl Hwnd {
         self.0
     }
 
-    pub(crate) const fn from_raw(v: isize) -> Self {
+    /// Ham değerden tanıtıcı oluşturur (test ve iç köprüler için).
+    pub const fn from_raw(v: isize) -> Self {
         Self(v)
     }
 }

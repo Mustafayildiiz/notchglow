@@ -14,8 +14,9 @@ NotchGlow Faz 5'te ekranın altında, üst notch'tan tamamen bağımsız kendi g
      - **`BottomAppBar` (`T-01`):** Her monitördeki bar penceresi için `SHAppBarMessage(ABM_NEW / ABM_QUERYPOS / ABM_SETPOS / ABM_REMOVE)` ile alttan bağımsız AppBar alanı ayırır.
      - **`TaskbarWinWatch` (`T-02`, `T-06`):** `SetWinEventHook` (`EVENT_OBJECT_CREATE..HIDE`, `NAMECHANGE`, `CLOAKED..UNCLOAKED`, `FOREGROUND`, `MOVESIZEEND`, `MINIMIZESTART..END`) olaylarını 60 ms'lik `TASKBAR_COALESCE_TIMER` üzerinde birleştirir; `HIDDEN_BY_US` açıkken Windows birincil/ikincil çubuğu kendiliğinden yeniden gösterirse (`EVENT_OBJECT_SHOW`) `WM_APP_TASKBAR` ile anında `TaskbarTrayShown` sinyali gönderir; `TaskbarCreated` mesajında `Signal::TaskbarCreated` yayınlar. Sıfır yoklama (`NF-04`).
      - **`enumerate_windows`, `window_icon`, `activate_or_toggle`, `toggle_show_desktop`:** Görünür/cloaked olmayan/uygun `GWL_EXSTYLE` pencereleri (`T-02`), `WM_GETICON` / `GCLP_HICON` / `app_icon::for_path` ile 32bpp PBGRA simge çıkarımı, tek tıkla öne/simgeye geçiş (`T-03`) ve `Win+D` (`SendInput`) masaüstü şeridi (`T-13`).
-2. **Dilim 2 — `crates/ng-taskbar` (UI, dock büyütme, sabitleme, sürükle-sırala, Ayarlar › Taskbar ve Tepsi anahtarı):**
-   - `T-01..T-04`, `T-07..T-10`, `T-13`, `T-14`, `T-23`, `V-06`, `T-24` ("NotchGlow taskbar'ını aç" tepsi satırı), `S-10` önizleme.
+2. **Dilim 2 — `crates/ng-taskbar` (`#![forbid(unsafe_code)]`, UI, dock büyütme, Ayarlar › Taskbar ve Tepsi anahtarı, uygulandı):**
+   - `T-01..T-04`, `T-07..T-10`, `T-13`, `T-14`, `V-06`, `V-09`, `T-24` ("NotchGlow taskbar'ını aç" tepsi satırı).
+   - `DockSprings` (`dock.rs`), `visibility` (`Always`/`AutoHide`/`SmartHide`, `bottom_covered`), `layout` (`Island`/`FullWidth`, `PerMonitor`/`AllOnEvery`, 6 px Masaüstünü Göster şeridi) ve `paint` (`Gpu` + `Surface`, tema uyumlu yüzey + grain) D3D11/DComp üzerinden çoklu monitörde render edilir; `Tab::Taskbar` ve `menu::Item::Taskbar` ile canlı senkronize olur. Sabitleme ve sürükle-sırala (`T-23`) sonraki dilime taşındı.
 3. **Dilim 3 — DWM thumbnail önizleme ve Pencere Yerleşimi (`T-05`, `T-18`):**
    - Hover önizleme kartı (`DwmRegisterThumbnail`), `Win+Z` / kart üzerinden 6 yerleşim şablonu.
 4. **Dilim 4 — Denetim Merkezi (`T-11`, `T-17`, `T-20`, `T-22`), Takvim/Bildirim Paneli (`T-12`) ve Taşma Tepsisi (`T-16`):**

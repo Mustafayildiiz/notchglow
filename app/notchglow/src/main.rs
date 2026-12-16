@@ -208,6 +208,18 @@ fn with_notch(notch: &mut Option<Notch>, f: impl FnOnce(&mut Notch)) {
     }
 }
 
+fn with_taskbar(
+    taskbar: &mut Option<ng_taskbar::Taskbar>,
+    f: impl FnOnce(&mut ng_taskbar::Taskbar),
+) {
+    let Some(tb) = taskbar.as_mut() else { return };
+    if catch_unwind(AssertUnwindSafe(|| f(tb))).is_err() {
+        logging::error("taskbar", "panic_disabled");
+        *taskbar = None;
+        ng_platform::taskbar::restore_if_hidden();
+    }
+}
+
 /// `dev` derlemesi `--config` ile ayrı kilit kullanır: deneme, kullanıcının çalışan
 /// NotchGlow'unu kapatmadan açılabilir.
 fn instance_lock() -> &'static str {
@@ -566,6 +578,12 @@ fn main() {
         let _ = privacy_tx.send(Event::Privacy(state));
     });
     let loop_host = Rc::clone(&host);
+    let mut taskbar = Some(ng_taskbar::Taskbar::new(
+        shown(&cfg, win),
+        event_loop.timers(),
+        event_loop.waker(),
+        bus.sender(),
+    ));
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);
     let code = event_loop.run(move |signal| {
@@ -573,6 +591,7 @@ fn main() {
             // Oturum kapanırken süreç bu iletiden hemen sonra bitirilebilir: modüller
             // (süren seansın kaydı) burada kapatılır.
             Signal::EndSession => {
+                taskbar = None;
                 ng_platform::taskbar::restore_if_hidden();
                 loop_host.borrow_mut().shutdown_all();
                 return Control::Quit;
@@ -580,6 +599,9 @@ fn main() {
             // Modül zamanlayıcıları (TimerRegistry) olay olarak modüllere gider (ADR 0008).
             Signal::Timer(id) if id < APP_TIMER_BASE => {
                 let _ = tx.send(Event::TimerFired(TimerId(id)));
+            }
+            Signal::Timer(id) if id >= ng_taskbar::TIMER_BASE => {
+                with_taskbar(&mut taskbar, |tb| tb.on_timer(id));
             }
             Signal::Timer(id) => with_notch(&mut notch, |n| {
                 n.on_timer(id);
@@ -592,6 +614,7 @@ fn main() {
             Signal::SessionLock => system.on_away(std::time::Instant::now()),
             Signal::Resume => {
                 with_notch(&mut notch, Notch::on_resume);
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_resume);
                 let t = ng_platform::clock::now();
                 let clock = format!("{:02}:{:02}", t.hour, t.minute);
                 if let Some(v) = system.on_welcome(std::time::Instant::now(), &clock) {
@@ -637,6 +660,7 @@ fn main() {
                 }
             }
             Signal::DisplayChanged => {
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_display_change);
                 let count = ng_platform::monitor::all().len();
                 if let Some(v) = system.on_monitors(count) {
                     let _ = tx.send(Event::Pulse {
@@ -653,21 +677,35 @@ fn main() {
                     });
                 }
             }
-            Signal::Shell(ev) => with_notch(&mut notch, |n| n.on_shell(ev)),
+            Signal::Shell(ev) => {
+                with_notch(&mut notch, |n| n.on_shell(ev));
+                with_taskbar(&mut taskbar, |tb| tb.on_shell(ev));
+            }
             Signal::Events => {
                 with_notch(&mut notch, Notch::pump);
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::pump);
                 settings.pump(&shown(&cfg, win), &loop_host, &tx);
             }
             Signal::Tray(TrayEvent::Refresh) => tray.refresh(),
-            Signal::Tray(TrayEvent::Exit) => return Control::Quit,
+            Signal::Tray(TrayEvent::Exit) => {
+                taskbar = None;
+                return Control::Quit;
+            }
             Signal::Tray(TrayEvent::Menu { x, y }) => {
                 with_notch(&mut notch, |n| n.open_menu(x, y));
             }
             Signal::ClipboardUpdate => {
                 let _ = tx.send(Event::ClipboardUpdate);
             }
-            // Faz 5 Dilim 2 (`ng-taskbar`) bağlandığında işlenecek platform sinyalleri.
-            Signal::TaskbarCreated | Signal::TaskbarWindows | Signal::TaskbarTrayShown => {}
+            Signal::TaskbarCreated => {
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_taskbar_created);
+            }
+            Signal::TaskbarWindows => {
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_windows_changed);
+            }
+            Signal::TaskbarTrayShown => {
+                with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_tray_shown);
+            }
         }
         if notch.is_none() {
             tray.set_fallback_exit(&exit_label);
@@ -858,6 +896,14 @@ fn main() {
                     n.set_system_duration(cfg.system_events.duration_ms)
                 });
             }
+            if old.taskbar != cfg.taskbar {
+                with_notch(&mut notch, |n| n.set_taskbar_on(cfg.taskbar.enabled));
+                let c = shown(&cfg, win);
+                with_taskbar(&mut taskbar, |tb| tb.apply_config(&c));
+            } else if rebuilds_notch(&old, &cfg) {
+                let c = shown(&cfg, win);
+                with_taskbar(&mut taskbar, |tb| tb.apply_config(&c));
+            }
             if rebuilds_notch(&old, &cfg) {
                 with_notch(&mut notch, |n| {
                     n.apply_config(
@@ -878,6 +924,7 @@ fn main() {
         // Yapılandırma aynı kaldı ama Windows vurgusu değişti (S-02).
         if (a11y_changed || accent_changed && cfg.custom.follow_windows) && !applied {
             let c = shown(&cfg, win);
+            with_taskbar(&mut taskbar, |tb| tb.apply_config(&c));
             with_notch(&mut notch, |n| {
                 n.apply_config(
                     &c.notch,
@@ -908,6 +955,7 @@ fn main() {
             );
         }
         if quit {
+            taskbar = None;
             Control::Quit
         } else {
             Control::Continue
