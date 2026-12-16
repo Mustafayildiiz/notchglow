@@ -15,17 +15,25 @@ use std::mem::size_of;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, SelectObject,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetObjectW, SelectObject,
 };
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
 };
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE,
     ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
@@ -34,15 +42,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, CHILDID_SELF, DI_NORMAL, DrawIconEx, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW,
     EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumWindows, FindWindowW, GCLP_HICON,
-    GCLP_HICONSM, GW_OWNER, GWL_EXSTYLE, GetClassLongPtrW, GetClassNameW, GetForegroundWindow,
-    GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    HICON, ICON_BIG, ICON_SMALL2, IsIconic, IsWindow, IsWindowVisible, KillTimer, OBJID_WINDOW,
-    PostMessageW, SMTO_ABORTIFHUNG, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA,
-    SendMessageTimeoutW, SetForegroundWindow, SetTimer, ShowWindow, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_GETICON, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows, EnumWindows,
+    FindWindowW, GCLP_HICON, GCLP_HICONSM, GW_OWNER, GWL_EXSTYLE, GetClassLongPtrW, GetClassNameW,
+    GetForegroundWindow, GetIconInfo, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, HICON, ICON_BIG, ICON_SMALL2, ICONINFO, IsIconic,
+    IsWindow, IsWindowVisible, KillTimer, OBJID_WINDOW, PostMessageW, SMTO_ABORTIFHUNG, SW_HIDE,
+    SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
+    ShowWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_GETICON, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
-use windows::core::{BOOL, PCWSTR};
+use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
 
 use crate::app_icon::{self, IconPixels};
 use crate::event_loop::{TASKBAR_COALESCE_TIMER, WM_APP_TASKBAR};
@@ -473,8 +482,124 @@ fn hicon_from_window(hwnd: HWND) -> Option<HICON> {
         })
 }
 
+const PKEY_APPUSERMODEL_ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
+    pid: 5,
+};
+
+fn is_frame_host(path: Option<&str>) -> bool {
+    path.and_then(|p| Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("applicationframehost.exe"))
+}
+
+fn window_aumid(hwnd: HWND) -> Option<String> {
+    // SAFETY: `SHGetPropertyStoreForWindow` pencere özellik deposunu salt okunur açar;
+    // dönen `PWSTR` `CoTaskMemFree` ile bu blokta serbest bırakılır.
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        let pv = store.GetValue(&PKEY_APPUSERMODEL_ID).ok()?;
+        let pw = PropVariantToStringAlloc(&pv).ok()?;
+        let s = pw.to_string().ok();
+        CoTaskMemFree(Some(pw.0.cast()));
+        s.filter(|v| !v.trim().is_empty())
+    }
+}
+
+fn process_aumid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: Yalnızca sınırlı sorgu hakkıyla süreç açılır, AUMID okunur ve tanıtıcı kapatılır.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let err = GetApplicationUserModelId(h, &mut len, Some(PWSTR(buf.as_mut_ptr())));
+        let _ = CloseHandle(h);
+        if err != ERROR_SUCCESS || len <= 1 {
+            return None;
+        }
+        let s = String::from_utf16_lossy(&buf[..(len as usize - 1)]);
+        (!s.trim().is_empty()).then_some(s)
+    }
+}
+
+struct ChildPidCtx {
+    host_pid: u32,
+    found: u32,
+}
+
+unsafe extern "system" fn collect_uwp_child_pid(hwnd: HWND, lp: LPARAM) -> BOOL {
+    // SAFETY: `lp` `uwp_child_pid` çağrısındaki yerel `ChildPidCtx` işaretçisidir.
+    unsafe {
+        let ctx = &mut *(lp.0 as *mut ChildPidCtx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 && pid != ctx.host_pid {
+            ctx.found = pid;
+            return BOOL(0);
+        }
+    }
+    BOOL(1)
+}
+
+fn uwp_child_pid(hwnd: HWND, host_pid: u32) -> Option<u32> {
+    let mut ctx = ChildPidCtx { host_pid, found: 0 };
+    // SAFETY: `ctx` bu çağrı boyunca yığında yaşar.
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(collect_uwp_child_pid),
+            LPARAM(&raw mut ctx as isize),
+        );
+    }
+    (ctx.found != 0).then_some(ctx.found)
+}
+
+fn hicon_min_side(icon: HICON) -> Option<u32> {
+    let mut info = ICONINFO::default();
+    // SAFETY: `GetIconInfo` başarılıysa `hbmColor` ve `hbmMask` bitmapleri bu blokta silinir.
+    unsafe {
+        GetIconInfo(icon, &mut info).ok()?;
+        let mut min_side = None;
+        if !info.hbmColor.is_invalid() {
+            let mut bmp = BITMAP::default();
+            if GetObjectW(
+                info.hbmColor.into(),
+                size_of::<BITMAP>() as i32,
+                Some(std::ptr::from_mut(&mut bmp).cast()),
+            ) > 0
+                && bmp.bmWidth > 0
+                && bmp.bmHeight > 0
+            {
+                min_side = Some((bmp.bmWidth as u32).min(bmp.bmHeight as u32));
+            }
+        } else if !info.hbmMask.is_invalid() {
+            let mut bmp = BITMAP::default();
+            if GetObjectW(
+                info.hbmMask.into(),
+                size_of::<BITMAP>() as i32,
+                Some(std::ptr::from_mut(&mut bmp).cast()),
+            ) > 0
+                && bmp.bmWidth > 0
+                && bmp.bmHeight > 1
+            {
+                min_side = Some((bmp.bmWidth as u32).min((bmp.bmHeight as u32) / 2));
+            }
+        }
+        if !info.hbmColor.is_invalid() {
+            let _ = DeleteObject(info.hbmColor.into());
+        }
+        if !info.hbmMask.is_invalid() {
+            let _ = DeleteObject(info.hbmMask.into());
+        }
+        min_side
+    }
+}
+
 fn render_hicon_pbgra(icon: HICON, size: u32) -> Option<IconPixels> {
-    let side = i32::try_from(size.clamp(16, 128)).ok()?;
+    let side = i32::try_from(size.clamp(16, 256)).ok()?;
     let bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -527,16 +652,58 @@ fn render_hicon_pbgra(icon: HICON, size: u32) -> Option<IconPixels> {
     }
 }
 
-/// Pencerenin `size × size` PBGRA ikonunu döner (`WM_GETICON` / `GCLP_HICON` veya yürütülebilir dosya).
+/// Pencerenin `size × size` PBGRA ikonunu döner (AUMID / Shell .exe yüksek çözünürlük öncelikli).
 pub fn window_icon(hwnd: Hwnd, exe_path: Option<&str>, size: u32) -> Option<IconPixels> {
     let raw = HWND(hwnd.raw() as *mut _);
-    if !raw.is_invalid()
-        && let Some(hicon) = hicon_from_window(raw)
-        && let Some(px) = render_hicon_pbgra(hicon, size)
+    let mut target_pid = None;
+    let mut cached_hicon = None;
+
+    if !raw.is_invalid() {
+        if let Some(aumid) = window_aumid(raw)
+            && let Some(px) = app_icon::for_aumid(&aumid, size)
+        {
+            return Some(px);
+        }
+
+        let mut host_pid = 0u32;
+        // SAFETY: Pencere geçerliyse süreç kimliği yalnızca okunur.
+        unsafe {
+            GetWindowThreadProcessId(raw, Some(&mut host_pid));
+        }
+        target_pid = if is_frame_host(exe_path) {
+            uwp_child_pid(raw, host_pid)
+        } else {
+            (host_pid != 0).then_some(host_pid)
+        };
+        if let Some(pid) = target_pid
+            && let Some(aumid) = process_aumid(pid)
+            && let Some(px) = app_icon::for_aumid(&aumid, size)
+        {
+            return Some(px);
+        }
+
+        cached_hicon = hicon_from_window(raw);
+        if let Some(hicon) = cached_hicon
+            && hicon_min_side(hicon).is_some_and(|side| side >= 96)
+            && let Some(px) = render_hicon_pbgra(hicon, size)
+        {
+            return Some(px);
+        }
+    }
+
+    let resolved_path = if is_frame_host(exe_path) {
+        target_pid.and_then(app_icon::process_image_path)
+    } else {
+        exe_path.map(str::to_owned)
+    };
+    if let Some(px) = resolved_path
+        .as_deref()
+        .and_then(|p| app_icon::for_path(p, size))
     {
         return Some(px);
     }
-    exe_path.and_then(|p| app_icon::for_path(p, size))
+
+    cached_hicon.and_then(|hicon| render_hicon_pbgra(hicon, size))
 }
 
 /// Pencere simge durumundaysa geri yükler ve öne alır; etkinse küçültür; arkadaysa öne getirir (`T-03`).
@@ -755,5 +922,15 @@ mod tests {
     fn enumerate_windows_runs_without_panicking() {
         let list = enumerate_windows();
         assert!(list.iter().all(|w| !w.title.trim().is_empty()));
+    }
+
+    #[test]
+    fn frame_host_detection_matches_uwp_host_only() {
+        assert!(is_frame_host(Some(
+            r"C:\Windows\System32\ApplicationFrameHost.exe"
+        )));
+        assert!(is_frame_host(Some("applicationframehost.exe")));
+        assert!(!is_frame_host(Some(r"C:\Windows\notepad.exe")));
+        assert!(!is_frame_host(None));
     }
 }

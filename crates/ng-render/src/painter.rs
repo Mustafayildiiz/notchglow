@@ -12,12 +12,12 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, CLSID_D2D1Shadow, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
-    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
-    D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_PROPERTY_TYPE_FLOAT,
-    D2D1_PROPERTY_TYPE_VECTOR4, D2D1_ROUNDED_RECT, D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-    D2D1_SHADOW_PROP_COLOR, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-    ID2D1DeviceContext, ID2D1Effect, ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1,
-    ID2D1SolidColorBrush,
+    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER,
+    D2D1_PROPERTY_TYPE_FLOAT, D2D1_PROPERTY_TYPE_VECTOR4, D2D1_ROUNDED_RECT,
+    D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, D2D1_SHADOW_PROP_COLOR,
+    D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1DeviceContext,
+    ID2D1Effect, ID2D1Factory1, ID2D1Image, ID2D1PathGeometry1, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
@@ -614,39 +614,70 @@ impl Painter<'_> {
         }
     }
 
-    /// Görseli şeklin içine gerer ve şekle kırpar (ör. yuvarlak köşeli kapak, M-03).
+    /// Görseli yüksek kaliteli bikübik süzgeçle şeklin içine çizer ve köşelere kırpar.
     pub fn image(&mut self, img: &Image, s: ShapeDip) {
-        if self.err.is_some() || img.width == 0 || img.height == 0 {
+        if self.err.is_some()
+            || img.width == 0
+            || img.height == 0
+            || s.rect.w <= 0.0
+            || s.rect.h <= 0.0
+        {
             return;
         }
-        let props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
-            extendModeX: D2D1_EXTEND_MODE_CLAMP,
-            extendModeY: D2D1_EXTEND_MODE_CLAMP,
-            interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
+        let dst = D2D_RECT_F {
+            left: s.rect.x,
+            top: s.rect.y,
+            right: s.rect.right(),
+            bottom: s.rect.bottom(),
         };
-        // Görsel 96 DPI ile yüklenir: 1 piksel = 1 DIP; dönüşüm şekle gerer.
-        let m = Matrix3x2 {
-            M11: s.rect.w / img.width as f32,
-            M12: 0.0,
-            M21: 0.0,
-            M22: s.rect.h / img.height as f32,
-            M31: s.rect.x,
-            M32: s.rect.y,
-        };
-        // SAFETY: Bitmap aynı D2D cihazından; fırça bu çizim içinde kullanılıp bırakılır.
-        let brush = unsafe {
-            self.ctx
-                .CreateBitmapBrush(&img.bmp, Some(&props), None)
-                .map_err(e("d2d_bitmap_brush"))
-        };
-        match brush {
-            Ok(b) => {
-                // SAFETY: Yalnızca dönüşüm atanır.
-                unsafe { b.SetTransform(&m) };
-                let b: ID2D1Brush = b.into();
-                self.fill_with(s, &b);
+        let radii = s.radii.clamp_to(&s.rect);
+        if radii.top <= f32::EPSILON && radii.bottom <= f32::EPSILON {
+            // SAFETY: Bitmap aynı D2D cihazından; hedef dikdörtgen geçerlidir.
+            unsafe {
+                self.ctx.DrawBitmap(
+                    &img.bmp,
+                    Some(&dst),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    None,
+                    None,
+                );
             }
-            Err(err) => self.record(Err(err)),
+            return;
+        }
+        let mask = match path(self.factory, s.rect, radii) {
+            Ok(g) => g,
+            Err(err) => return self.record(Err(err)),
+        };
+        let mask_geom: ID2D1Geometry = mask.into();
+        let params = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: dst,
+            geometricMask: std::mem::ManuallyDrop::new(Some(mask_geom)),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: std::mem::ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        // SAFETY: Katman bu çizimde açılıp kapatılır ve `ManuallyDrop` alanları aşağıda serbest bırakılır.
+        unsafe {
+            self.ctx.PushLayer(&params, None);
+            self.ctx.DrawBitmap(
+                &img.bmp,
+                Some(&dst),
+                1.0,
+                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                None,
+                None,
+            );
+            self.ctx.PopLayer();
+            let D2D1_LAYER_PARAMETERS1 {
+                geometricMask,
+                opacityBrush,
+                ..
+            } = params;
+            drop(std::mem::ManuallyDrop::into_inner(geometricMask));
+            drop(std::mem::ManuallyDrop::into_inner(opacityBrush));
         }
     }
 

@@ -642,15 +642,21 @@ impl Taskbar {
         let key = item
             .exe_path
             .as_deref()
-            .filter(|s| !s.is_empty())
+            .filter(|s| {
+                !s.is_empty()
+                    && !Path::new(s)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("applicationframehost.exe"))
+            })
             .map(str::to_ascii_lowercase)
             .unwrap_or_else(|| format!("hwnd:{}", item.hwnd.map_or(0, |h| h.raw())));
         if let Some(cached) = self.icon_cache.get(&key) {
             return cached.clone();
         }
         let icon_px = match (item.hwnd, item.exe_path.as_deref()) {
-            (Some(hwnd), path) => window_icon(hwnd, path, 48),
-            (None, Some(path)) => ng_platform::app_icon::for_path(path, 48),
+            (Some(hwnd), path) => window_icon(hwnd, path, 128),
+            (None, Some(path)) => ng_platform::app_icon::for_path(path, 128),
             (None, None) => None,
         };
         let uploaded = icon_px.and_then(|px| {

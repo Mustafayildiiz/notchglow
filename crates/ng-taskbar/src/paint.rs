@@ -118,7 +118,7 @@ pub fn paint(p: &mut Painter<'_>, c: &PaintCtx<'_>) {
                 img,
                 ShapeDip {
                     rect: icon_rect,
-                    radii: Radii::new(6.0, 6.0),
+                    radii: Radii::new(0.0, 0.0),
                 },
             );
         } else {
