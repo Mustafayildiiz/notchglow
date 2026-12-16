@@ -7,9 +7,10 @@
 
 use crate::config::{
     Calendar, CalendarSource, CaptureKind, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY,
-    DEFAULT_HOTKEY, DEFAULT_SCREENSHOT_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace,
-    MonitorMode, OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents, Taskbar,
-    TaskbarMonitors, TaskbarStyle, ThemeChoice, ToneChoice, Visibility, ranges,
+    DEFAULT_HOTKEY, DEFAULT_SCREENSHOT_HOTKEY, DEFAULT_SNAP_HOTKEY, FocusScope, IdleContent,
+    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, PinnedApp, ProgressStyle, Screenshot,
+    ShapeChoice, Shelf, SystemEvents, Taskbar, TaskbarMonitors, TaskbarStyle, ThemeChoice,
+    ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -165,6 +166,10 @@ pub enum SettingChange {
     TaskbarIconSize(u16),
     /// Ada biçiminde alt boşluk px (`V-06`).
     TaskbarBottomGap(u16),
+    /// Sabitlenmiş taskbar uygulamaları (`T-04`, `T-23`).
+    TaskbarPinned(Vec<PinnedApp>),
+    /// Pencere yerleşimi global kısayolu (`T-18`).
+    SnapHotkey(String),
     /// İlk açılış karşılaması bitti ya da atlandı (S-07).
     FirstRunDone,
 }
@@ -319,8 +324,9 @@ impl SettingChange {
             Self::NotchHotkey(None) => c.notch.triggers.hotkey = false,
             Self::NotchHotkey(Some(spec)) => {
                 let spec = spec.trim();
-                let taken =
-                    hotkey::same(spec, &c.focus.hotkey) || hotkey::same(spec, &c.screenshot.hotkey);
+                let taken = hotkey::same(spec, &c.focus.hotkey)
+                    || hotkey::same(spec, &c.screenshot.hotkey)
+                    || hotkey::same(spec, &c.taskbar.snap_hotkey);
                 if !spec.is_empty() && !taken {
                     c.notch.hotkey = spec.to_owned();
                     c.notch.triggers.hotkey = true;
@@ -329,7 +335,8 @@ impl SettingChange {
             Self::FocusHotkey(spec) => {
                 let spec = spec.trim();
                 let taken = (c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey))
-                    || hotkey::same(spec, &c.screenshot.hotkey);
+                    || hotkey::same(spec, &c.screenshot.hotkey)
+                    || hotkey::same(spec, &c.taskbar.snap_hotkey);
                 if !taken {
                     c.focus.hotkey = spec.to_owned();
                 }
@@ -337,9 +344,19 @@ impl SettingChange {
             Self::ScreenshotHotkey(spec) => {
                 let spec = spec.trim();
                 let taken = (c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey))
-                    || hotkey::same(spec, &c.focus.hotkey);
+                    || hotkey::same(spec, &c.focus.hotkey)
+                    || hotkey::same(spec, &c.taskbar.snap_hotkey);
                 if !taken {
                     c.screenshot.hotkey = spec.to_owned();
+                }
+            }
+            Self::SnapHotkey(spec) => {
+                let spec = spec.trim();
+                let taken = (c.notch.triggers.hotkey && hotkey::same(spec, &c.notch.hotkey))
+                    || hotkey::same(spec, &c.focus.hotkey)
+                    || hotkey::same(spec, &c.screenshot.hotkey);
+                if !taken {
+                    c.taskbar.snap_hotkey = spec.to_owned();
                 }
             }
             Self::ResetHotkeys => {
@@ -347,6 +364,7 @@ impl SettingChange {
                 c.notch.triggers.hotkey = true;
                 c.focus.hotkey = DEFAULT_FOCUS_HOTKEY.to_owned();
                 c.screenshot.hotkey = DEFAULT_SCREENSHOT_HOTKEY.to_owned();
+                c.taskbar.snap_hotkey = DEFAULT_SNAP_HOTKEY.to_owned();
             }
             Self::ScreenshotKind(v) => c.screenshot.kind = *v,
             Self::ScreenshotMode(v) => c.screenshot.set_active_mode(*v),
@@ -360,6 +378,9 @@ impl SettingChange {
             Self::TaskbarHeight(v) => c.taskbar.height = Taskbar::clamp_height(*v),
             Self::TaskbarIconSize(v) => c.taskbar.icon_size = Taskbar::clamp_icon_size(*v),
             Self::TaskbarBottomGap(v) => c.taskbar.bottom_gap = Taskbar::clamp_bottom_gap(*v),
+            Self::TaskbarPinned(list) => {
+                c.taskbar.pinned = Taskbar::sanitize_pinned(list.iter().cloned());
+            }
         }
     }
 }
@@ -701,5 +722,37 @@ language = \"en\"
         assert_eq!(c.taskbar.height, Taskbar::MIN_HEIGHT);
         assert_eq!(c.taskbar.icon_size, Taskbar::MAX_ICON_SIZE);
         assert_eq!(c.taskbar.bottom_gap, Taskbar::MAX_BOTTOM_GAP);
+
+        S::SnapHotkey("Ctrl+Shift+Z".into()).apply(&mut c);
+        assert_eq!(c.taskbar.snap_hotkey, "Ctrl+Shift+Z");
+        S::SnapHotkey("Win+Alt+N".into()).apply(&mut c);
+        assert_eq!(c.taskbar.snap_hotkey, "Ctrl+Shift+Z", "çakışma reddedilir");
+        S::ResetHotkeys.apply(&mut c);
+        assert_eq!(c.taskbar.snap_hotkey, DEFAULT_SNAP_HOTKEY);
+
+        let mut list = vec![
+            PinnedApp {
+                path: "  ".into(),
+                label: "Boş".into(),
+            },
+            PinnedApp {
+                path: r" C:\A.exe ".into(),
+                label: " A ".into(),
+            },
+            PinnedApp {
+                path: r"c:\a.exe".into(),
+                label: "Tekrar".into(),
+            },
+        ];
+        for i in 0..50 {
+            list.push(PinnedApp {
+                path: format!(r"C:\App{i}.exe"),
+                label: format!("App {i}"),
+            });
+        }
+        S::TaskbarPinned(list).apply(&mut c);
+        assert_eq!(c.taskbar.pinned.len(), Taskbar::MAX_PINNED);
+        assert_eq!(c.taskbar.pinned[0].path, r"C:\A.exe");
+        assert_eq!(c.taskbar.pinned[0].label, "A");
     }
 }

@@ -610,4 +610,12 @@ settings-taskbar-bottom-gap = Ada alt boşluğu
 settings-taskbar-bottom-gap-desc = Ada biçiminde alt kenardan boşluk (0–24 px).
 settings-taskbar-recovery = Kurtarma komutu
 settings-taskbar-recovery-desc = Gerekirse notchglow.exe --restore-taskbar komutu Windows görev çubuğunu anında geri açar.
+settings-keys-snap = Pencere yerleşimi
+taskbar-pin = Sabitle
+taskbar-unpin = Sabitlemeyi kaldır
+taskbar-close = Pencereyi kapat
+taskbar-snap-title = Pencere yerleşimi
+taskbar-snap-pick = Kalan bölgeye pencere seç
+taskbar-snap-skip = Atla
+taskbar-drag-unpin = Bırakınca sabitleme kalkar
 

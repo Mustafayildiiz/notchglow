@@ -13,6 +13,8 @@ pub struct PaintCtx<'a> {
     pub icons: &'a [Option<Image>],
     pub hovered: Option<Hit>,
     pub pressed: Option<Hit>,
+    pub dragging: Option<(usize, bool)>,
+    pub drag_unpin: &'a str,
     pub clock_hm: &'a str,
     pub clock_dm: &'a str,
 }
@@ -86,6 +88,50 @@ pub fn paint(p: &mut Painter<'_>, c: &PaintCtx<'_>) {
         let Some(item) = c.items.get(i) else { continue };
         let is_hover = c.hovered == Some(Hit::App(i));
         let is_press = c.pressed == Some(Hit::App(i));
+        let drag_out = c.dragging.filter(|(di, _)| *di == i).map(|(_, out)| out);
+        if let Some(outside) = drag_out {
+            let ring_col = if outside && item.pinned {
+                Color {
+                    r: 0.90,
+                    g: 0.25,
+                    b: 0.25,
+                    a: 0.85,
+                }
+            } else {
+                look.accent()
+            };
+            p.stroke_shape(
+                ShapeDip {
+                    rect: slot.inflate(2.5),
+                    radii: Radii::new(9.0, 9.0),
+                },
+                ring_col,
+                2.0,
+            );
+            if outside && item.pinned && !c.drag_unpin.is_empty() {
+                let badge_w =
+                    (c.drag_unpin.chars().count() as f32 * 6.5 + 18.0).clamp(110.0, 220.0);
+                let bx = (slot.x + (slot.w - badge_w) * 0.5)
+                    .clamp(8.0, (l.win_w - badge_w - 8.0).max(8.0));
+                let badge = RectDip::new(bx, (slot.y - 28.0).max(2.0), badge_w, 22.0);
+                let bshape = ShapeDip {
+                    rect: badge,
+                    radii: Radii::new(7.0, 7.0),
+                };
+                p.fill_shape(bshape, tokens::color::SURFACE_RAISED.at(look));
+                p.stroke_shape(bshape, ring_col, tokens::stroke::HAIRLINE);
+                p.text(
+                    c.drag_unpin,
+                    badge,
+                    TextStyle {
+                        size: tokens::r#type::TYPE_11,
+                        weight: 600,
+                        color: primary,
+                        align: Align::Center,
+                    },
+                );
+            }
+        }
         if is_hover || item.active {
             let alpha = if is_press {
                 0.18

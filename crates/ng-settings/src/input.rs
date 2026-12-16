@@ -256,6 +256,7 @@ pub fn chord(ui: &mut Ui, state: &State, mods: [bool; 4], vk: u32) -> Vec<Effect
             Slot::Notch => SettingChange::NotchHotkey(None),
             Slot::Focus => SettingChange::FocusHotkey(String::new()),
             Slot::Screenshot => SettingChange::ScreenshotHotkey(String::new()),
+            Slot::SnapLayout => SettingChange::SnapHotkey(String::new()),
         })];
     }
     let Some(spec) = ng_platform::hotkey::spec_from(win, ctrl, alt, shift, vk) else {
@@ -268,6 +269,7 @@ pub fn chord(ui: &mut Ui, state: &State, mods: [bool; 4], vk: u32) -> Vec<Effect
             Slot::Notch => c.notch.triggers.hotkey.then_some(&c.notch.hotkey),
             Slot::Focus => Some(&c.focus.hotkey),
             Slot::Screenshot => Some(&c.screenshot.hotkey),
+            Slot::SnapLayout => Some(&c.taskbar.snap_hotkey),
         };
         s.is_some_and(|o| hotkey::same(o, &spec))
     });
@@ -280,6 +282,7 @@ pub fn chord(ui: &mut Ui, state: &State, mods: [bool; 4], vk: u32) -> Vec<Effect
         Slot::Notch => SettingChange::NotchHotkey(Some(spec)),
         Slot::Focus => SettingChange::FocusHotkey(spec),
         Slot::Screenshot => SettingChange::ScreenshotHotkey(spec),
+        Slot::SnapLayout => SettingChange::SnapHotkey(spec),
     })]
 }
 

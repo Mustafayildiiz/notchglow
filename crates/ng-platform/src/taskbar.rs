@@ -16,9 +16,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, RECT, WPARAM,
+    CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, RECT, SIZE, WPARAM,
 };
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetObjectW, SelectObject,
@@ -44,11 +49,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EnumChildWindows, EnumWindows,
     FindWindowW, GCLP_HICON, GCLP_HICONSM, GW_OWNER, GWL_EXSTYLE, GetClassLongPtrW, GetClassNameW,
-    GetForegroundWindow, GetIconInfo, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, HICON, ICON_BIG, ICON_SMALL2, ICONINFO, IsIconic,
-    IsWindow, IsWindowVisible, KillTimer, OBJID_WINDOW, PostMessageW, SMTO_ABORTIFHUNG, SW_HIDE,
-    SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SendMessageTimeoutW, SetForegroundWindow, SetTimer,
-    ShowWindow, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_GETICON, WS_EX_APPWINDOW,
+    GetForegroundWindow, GetIconInfo, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HICON, ICON_BIG, ICON_SMALL2,
+    ICONINFO, IsIconic, IsWindow, IsWindowVisible, KillTimer, OBJID_WINDOW, PostMessageW,
+    SMTO_ABORTIFHUNG, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOZORDER,
+    SendMessageTimeoutW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_GETICON, WS_EX_APPWINDOW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
@@ -727,6 +733,148 @@ pub fn activate_or_toggle(hwnd: Hwnd) {
     }
 }
 
+/// Hedef pencereye bağlı canlı DWM küçük resmi (`T-05`). Bırakıldığında kaydı siler.
+pub struct DwmThumbnail {
+    id: isize,
+}
+
+impl DwmThumbnail {
+    pub fn register(dest: Hwnd, src: Hwnd) -> Option<Self> {
+        let dst_raw = HWND(dest.raw() as *mut _);
+        let src_raw = HWND(src.raw() as *mut _);
+        if dst_raw.is_invalid() || src_raw.is_invalid() {
+            return None;
+        }
+        // SAFETY: Kaynak pencere varlığı DWM tarafından doğrulanır; başarısızsa hata döner.
+        unsafe {
+            if !IsWindow(Some(dst_raw)).as_bool() || !IsWindow(Some(src_raw)).as_bool() {
+                return None;
+            }
+            let id = DwmRegisterThumbnail(dst_raw, src_raw).ok()?;
+            (id != 0).then_some(Self { id })
+        }
+    }
+
+    pub fn source_size(&self) -> Option<(u32, u32)> {
+        // SAFETY: `self.id` bu nesne yaşadıkça geçerli bir DWM thumbnail tanıtıcısıdır.
+        let sz: SIZE = unsafe { DwmQueryThumbnailSourceSize(self.id).ok()? };
+        (sz.cx > 0 && sz.cy > 0).then_some((sz.cx as u32, sz.cy as u32))
+    }
+
+    pub fn update(&self, dst: RectPx, opacity: u8) -> bool {
+        let props = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION
+                | DWM_TNP_OPACITY
+                | DWM_TNP_VISIBLE
+                | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination: RECT {
+                left: dst.left,
+                top: dst.top,
+                right: dst.right,
+                bottom: dst.bottom,
+            },
+            rcSource: RECT::default(),
+            opacity,
+            fVisible: true.into(),
+            fSourceClientAreaOnly: false.into(),
+        };
+        // SAFETY: `self.id` bu nesne yaşadıkça geçerlidir; özellik yapısı yereldir.
+        unsafe { DwmUpdateThumbnailProperties(self.id, &props) }.is_ok()
+    }
+}
+
+impl Drop for DwmThumbnail {
+    fn drop(&mut self) {
+        // SAFETY: Tanıtıcı `register` tarafından oluşturuldu ve bir kez serbest bırakılır.
+        let _ = unsafe { DwmUnregisterThumbnail(self.id) };
+    }
+}
+
+/// Pencereye kapatma isteği (`WM_CLOSE`) gönderir (`T-05`).
+pub fn close_window(hwnd: Hwnd) {
+    let raw = HWND(hwnd.raw() as *mut _);
+    // SAFETY: Tanıtıcı önce `IsWindow` ile doğrulanır.
+    unsafe {
+        if !raw.is_invalid() && IsWindow(Some(raw)).as_bool() {
+            let _ = PostMessageW(Some(raw), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Pencere simge durumundaysa geri yükler ve öne getirir; küçültmez (`T-05`).
+pub fn bring_to_front(hwnd: Hwnd) {
+    let raw = HWND(hwnd.raw() as *mut _);
+    // SAFETY: Tanıtıcı önce `IsWindow` ile doğrulanır.
+    unsafe {
+        if raw.is_invalid() || !IsWindow(Some(raw)).as_bool() {
+            return;
+        }
+        if IsIconic(raw).as_bool() {
+            let _ = ShowWindow(raw, SW_RESTORE);
+        }
+        if !SetForegroundWindow(raw).as_bool() {
+            let _ = BringWindowToTop(raw);
+        }
+    }
+}
+
+/// Görünmez DWM pencere gölge kenar boşluğunu telafi ederek hedef dikdörtgeni hesaplar (`T-18`).
+pub fn adjust_frame_bounds(target: RectPx, win_rect: RectPx, ext_rect: RectPx) -> RectPx {
+    let pad_l = (ext_rect.left - win_rect.left).clamp(0, 32);
+    let pad_t = (ext_rect.top - win_rect.top).clamp(0, 32);
+    let pad_r = (win_rect.right - ext_rect.right).clamp(0, 32);
+    let pad_b = (win_rect.bottom - ext_rect.bottom).clamp(0, 32);
+    RectPx::new(
+        target.left - pad_l,
+        target.top - pad_t,
+        target.right + pad_r,
+        target.bottom + pad_b,
+    )
+}
+
+/// Pencereyi `target` (fiziksel piksel) bölgesine yerleştirir ve öne alır (`T-18`).
+pub fn snap_window_to_rect(hwnd: Hwnd, target: RectPx) -> bool {
+    let raw = HWND(hwnd.raw() as *mut _);
+    // SAFETY: Tanıtıcı `IsWindow` ile doğrulanır; yerel `RECT` yapıları yalnızca okuma/yazma için geçerlidir.
+    unsafe {
+        if raw.is_invalid() || !IsWindow(Some(raw)).as_bool() {
+            return false;
+        }
+        let _ = ShowWindow(raw, SW_RESTORE);
+        let mut wr = RECT::default();
+        let mut er = RECT::default();
+        let r = if GetWindowRect(raw, &mut wr).is_ok()
+            && DwmGetWindowAttribute(
+                raw,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                std::ptr::from_mut(&mut er).cast(),
+                size_of::<RECT>() as u32,
+            )
+            .is_ok()
+        {
+            adjust_frame_bounds(
+                target,
+                RectPx::new(wr.left, wr.top, wr.right, wr.bottom),
+                RectPx::new(er.left, er.top, er.right, er.bottom),
+            )
+        } else {
+            target
+        };
+        let ok = SetWindowPos(
+            raw,
+            None,
+            r.left,
+            r.top,
+            r.width().max(120),
+            r.height().max(80),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok();
+        let _ = SetForegroundWindow(raw);
+        ok
+    }
+}
+
 /// Masaüstünü göster (`Win+D` eşdeğeri; `T-13`).
 pub fn toggle_show_desktop() {
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
@@ -932,5 +1080,16 @@ mod tests {
         assert!(is_frame_host(Some("applicationframehost.exe")));
         assert!(!is_frame_host(Some(r"C:\Windows\notepad.exe")));
         assert!(!is_frame_host(None));
+    }
+
+    #[test]
+    fn frame_bounds_adjustment_compensates_dwm_shadow_borders() {
+        let target = RectPx::new(0, 0, 960, 1040);
+        let win_rect = RectPx::new(100, 100, 900, 700);
+        let ext_rect = RectPx::new(107, 100, 893, 693);
+        assert_eq!(
+            adjust_frame_bounds(target, win_rect, ext_rect),
+            RectPx::new(-7, 0, 967, 1047)
+        );
     }
 }

@@ -1804,6 +1804,9 @@ pub enum TaskbarMonitors {
     AllOnEvery,
 }
 
+/// Pencere yerleşimi (`T-18`) için varsayılan global kısayol.
+pub const DEFAULT_SNAP_HOTKEY: &str = "Win+Alt+Z";
+
 /// Taskbar'a sabitlenmiş uygulama (`T-04`, `T-16`, `T-23`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedApp {
@@ -1821,6 +1824,7 @@ pub struct Taskbar {
     pub height: u16,
     pub icon_size: u16,
     pub bottom_gap: u16,
+    pub snap_hotkey: String,
     pub pinned: Vec<PinnedApp>,
 }
 
@@ -1844,6 +1848,27 @@ impl Taskbar {
     pub fn clamp_bottom_gap(v: u16) -> u16 {
         v.clamp(Self::MIN_BOTTOM_GAP, Self::MAX_BOTTOM_GAP)
     }
+
+    /// Sabit uygulama listesini temizler, tekilleştirir ve `MAX_PINNED` ile sınırlar (`T-04`, `T-23`).
+    pub fn sanitize_pinned(apps: impl IntoIterator<Item = PinnedApp>) -> Vec<PinnedApp> {
+        let mut pinned: Vec<PinnedApp> = Vec::new();
+        for mut app in apps {
+            app.path = app.path.trim().to_owned();
+            app.label = app.label.trim().to_owned();
+            if app.path.is_empty()
+                || pinned
+                    .iter()
+                    .any(|p| p.path.eq_ignore_ascii_case(&app.path))
+            {
+                continue;
+            }
+            pinned.push(app);
+            if pinned.len() >= Self::MAX_PINNED {
+                break;
+            }
+        }
+        pinned
+    }
 }
 
 impl Default for Taskbar {
@@ -1856,6 +1881,7 @@ impl Default for Taskbar {
             height: 52,
             icon_size: 36,
             bottom_gap: 10,
+            snap_hotkey: DEFAULT_SNAP_HOTKEY.to_owned(),
             pinned: Vec::new(),
         }
     }
@@ -1865,27 +1891,16 @@ impl<'de> Deserialize<'de> for Taskbar {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = toml::Value::deserialize(d)?;
         let def = Self::default();
-        let mut pinned = Vec::new();
-        if let Some(arr) = v.get("pinned").and_then(toml::Value::as_array) {
-            for item in arr {
-                let Ok(mut app) = PinnedApp::deserialize(item.clone()) else {
-                    continue;
-                };
-                app.path = app.path.trim().to_owned();
-                app.label = app.label.trim().to_owned();
-                if app.path.is_empty()
-                    || pinned
-                        .iter()
-                        .any(|p: &PinnedApp| p.path.eq_ignore_ascii_case(&app.path))
-                {
-                    continue;
-                }
-                pinned.push(app);
-                if pinned.len() >= Self::MAX_PINNED {
-                    break;
-                }
-            }
-        }
+        let pinned = v
+            .get("pinned")
+            .and_then(toml::Value::as_array)
+            .map(|arr| {
+                Self::sanitize_pinned(
+                    arr.iter()
+                        .filter_map(|item| PinnedApp::deserialize(item.clone()).ok()),
+                )
+            })
+            .unwrap_or_default();
         Ok(Self {
             enabled: v
                 .get("enabled")
@@ -1921,6 +1936,11 @@ impl<'de> Deserialize<'de> for Taskbar {
                 .and_then(toml::Value::as_integer)
                 .and_then(|n| u16::try_from(n).ok())
                 .map_or(def.bottom_gap, Self::clamp_bottom_gap),
+            snap_hotkey: v
+                .get("snap_hotkey")
+                .and_then(toml::Value::as_str)
+                .map(|s| s.trim().to_owned())
+                .unwrap_or(def.snap_hotkey),
             pinned,
         })
     }

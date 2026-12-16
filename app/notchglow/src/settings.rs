@@ -115,6 +115,7 @@ impl Settings {
             notch_blocked: hotkey::blocked(HotkeySlot::Notch),
             focus_blocked: hotkey::blocked(HotkeySlot::Focus),
             screenshot_blocked: hotkey::blocked(HotkeySlot::Screenshot),
+            snap_blocked: hotkey::blocked(HotkeySlot::SnapLayout),
             calendar: self.calendar.clone(),
             clip: None,
             notify_access: self.notify_access,
@@ -137,6 +138,7 @@ impl Settings {
                 s.notch_blocked = state.notch_blocked;
                 s.focus_blocked = state.focus_blocked;
                 s.screenshot_blocked = state.screenshot_blocked;
+                s.snap_blocked = state.snap_blocked;
                 s.calendar = state.calendar;
                 s.notify_access = state.notify_access;
                 s.notify_apps = state.notify_apps;

@@ -17,8 +17,9 @@ NotchGlow Faz 5'te ekranın altında, üst notch'tan tamamen bağımsız kendi g
 2. **Dilim 2 — `crates/ng-taskbar` (`#![forbid(unsafe_code)]`, UI, dock büyütme, Ayarlar › Taskbar ve Tepsi anahtarı, uygulandı):**
    - `T-01..T-04`, `T-07..T-10`, `T-13`, `T-14`, `V-06`, `V-09`, `T-24` ("NotchGlow taskbar'ını aç" tepsi satırı).
    - `DockSprings` (`dock.rs`), `visibility` (`Always`/`AutoHide`/`SmartHide`, `bottom_covered`), `layout` (`Island`/`FullWidth`, `PerMonitor`/`AllOnEvery`, 6 px Masaüstünü Göster şeridi) ve `paint` (`Gpu` + `Surface`, tema uyumlu yüzey + grain) D3D11/DComp üzerinden çoklu monitörde render edilir; `Tab::Taskbar` ve `menu::Item::Taskbar` ile canlı senkronize olur. Sabitleme ve sürükle-sırala (`T-23`) sonraki dilime taşındı.
-3. **Dilim 3 — DWM thumbnail önizleme ve Pencere Yerleşimi (`T-05`, `T-18`):**
-   - Hover önizleme kartı (`DwmRegisterThumbnail`), `Win+Z` / kart üzerinden 6 yerleşim şablonu.
+3. **Dilim 3 — DWM thumbnail önizleme, Pencere Yerleşimi ve Sabitleme/Sürükleme (uygulandı):**
+   - `ng-platform::taskbar`: `DwmThumbnail` (`DwmRegisterThumbnail`, `DwmQueryThumbnailSourceSize`, `DwmUpdateThumbnailProperties`, `Drop`'ta `DwmUnregisterThumbnail`), `close_window`, `bring_to_front`, DWM gölge kenar boşluğu telafili (`adjust_frame_bounds`) `snap_window_to_rect`.
+   - `crates/ng-taskbar::{snap, preview, runtime, paint}` (`T-04`, `T-05`, `T-18`, `T-23`): uygulama ikonu üzerinde `220 ms` bekleme sonrası `NotchGlow.TaskbarPreview` kartı (başlık, **Sabitle / Sabitlemeyi kaldır**, **Kapat**, canlı DWM küçük resmi ve altta 6 etkileşimli düzen küçük resmi), global `Win+Alt+Z` (`HotkeySlot::SnapLayout`, `HOTKEY_SNAP`) ile monitör ortasında 6 düzen seçicisi (`2/2`, `2/1`, `3`, `1+2`, `4`, `1/2/1`) ve yerleştirme sonrası **Snap Assist** (kalan bölgeler için aynı monitördeki açık pencereleri önerme), basılı tutup sürükleyerek sıraya dizme ve adadan dışarı bırakınca sabitlemeyi kaldırma.
 4. **Dilim 4 — Denetim Merkezi (`T-11`, `T-17`, `T-20`, `T-22`), Takvim/Bildirim Paneli (`T-12`) ve Taşma Tepsisi (`T-16`):**
    - Wi-Fi / Bluetooth / ses çıkış-giriş / cihaz pilleri / hızlı düğme Düzenle modu / birleşik takvim-bildirim kartı.
 5. **Dilim 5 — Başlatıcı (`T-15`, `V-09`) + Faz 5 Çıkış Kapısı Doğrulaması:**

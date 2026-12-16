@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-NotchGlow
-//! Alt taskbar çalışma zamanı (`T-01..T-04`, `T-06..T-10`, `T-13`, `T-14`, `V-06`; ADR 0046).
+//! Alt taskbar çalışma zamanı (`T-01..T-10`, `T-13`, `T-14`, `T-18`, `T-23`, `V-06`; ADR 0046).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -7,25 +7,32 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use ng_core::config::{Config, Taskbar as TaskbarConfig, TaskbarMonitors, Visibility};
-use ng_core::{Event, EventSender, Waker, logging};
+use ng_core::config::{Config, PinnedApp, Taskbar as TaskbarConfig, TaskbarMonitors, Visibility};
+use ng_core::hotkey::{self, HotkeySlot};
+use ng_core::{Event, EventSender, SettingChange, Waker, logging};
 use ng_notch::layout::look_of;
 use ng_platform::clock;
 use ng_platform::event_loop::{APP_TIMER_BASE, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
+use ng_platform::hotkey::{HotkeyError, HotkeyHandle};
 use ng_platform::monitor::{self, MonitorInfo};
 use ng_platform::shell::{self, FullscreenHint, ShellEvents};
 use ng_platform::taskbar::{
-    BottomAppBar, TaskWindow, TaskbarWinWatch, WinTaskbarGuard, activate_or_toggle,
-    enumerate_windows, toggle_show_desktop, window_icon,
+    BottomAppBar, DwmThumbnail, TaskWindow, TaskbarWinWatch, WinTaskbarGuard, activate_or_toggle,
+    bring_to_front, close_window, enumerate_windows, snap_window_to_rect, toggle_show_desktop,
+    window_icon,
 };
-use ng_platform::window::{PopupWindow, WindowMsg};
-use ng_render::{Gpu, Image, Surface};
+use ng_platform::window::{Hwnd, PopupWindow, WindowMsg};
+use ng_render::{Gpu, Image, RectDip, Surface};
 use ng_theme::Look;
 
 use crate::dock::{self, DockSprings};
 use crate::layout::{self, BarLayout, Hit, TaskItem};
 use crate::paint::{self, PaintCtx};
+use crate::preview::{
+    self, AssistCandidate, PreviewHit, PreviewLayout, PreviewMode, PreviewPaintCtx, PreviewTexts,
+};
+use crate::snap::{self, SnapLayout};
 use crate::visibility;
 
 /// Uygulama döngüsünde notch zamanlayıcılarıyla çakışmayan başlangıç kimliği.
@@ -35,17 +42,33 @@ const TIMER_PEEK_OFFSET: u32 = 1;
 const TIMER_CLOCK_OFFSET: u32 = 2;
 const TIMER_SLOTS_PER_VIEW: usize = 4;
 
+const TIMER_PREVIEW_SHOW: u32 = TIMER_BASE + 900;
+const TIMER_PREVIEW_HIDE: u32 = TIMER_BASE + 901;
+
+/// Pencere yerleşimi (`T-18`) global kısayol kimliği (`ng-notch` 1..=3 kullanır).
+pub const HOTKEY_SNAP: i32 = 10;
+
 const DOCK_TICK: Duration = Duration::from_millis(16);
 const PEEK_HOLD: Duration = Duration::from_millis(350);
+const PREVIEW_SHOW_DELAY: Duration = Duration::from_millis(220);
+const PREVIEW_HIDE_DELAY: Duration = Duration::from_millis(260);
 const MAX_ICON_CACHE: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MsgSrc {
-    Bar,
-    Peek,
+    Bar(usize),
+    Peek(usize),
+    Preview,
 }
 
-type Inbox = Rc<RefCell<VecDeque<(usize, MsgSrc, WindowMsg)>>>;
+type Inbox = Rc<RefCell<VecDeque<(MsgSrc, WindowMsg)>>>;
+
+#[derive(Debug, Clone, Copy)]
+struct DragState {
+    idx: usize,
+    outside: bool,
+    reordered: bool,
+}
 
 struct BarView {
     mon: MonitorInfo,
@@ -60,6 +83,8 @@ struct BarView {
     cursor_x: Option<f32>,
     hovered: Option<Hit>,
     pressed: Option<Hit>,
+    drag_candidate: Option<(usize, f32, f32)>,
+    drag: Option<DragState>,
     pointer_in: bool,
     peeking: bool,
     visible: bool,
@@ -74,11 +99,85 @@ impl BarView {
     }
 }
 
+struct PreviewHost {
+    window: PopupWindow,
+    surface: Surface,
+    thumb: Option<DwmThumbnail>,
+    mode: PreviewMode,
+    layout: PreviewLayout,
+    mon: MonitorInfo,
+    open: bool,
+    pointer_in: bool,
+    hovered: Option<PreviewHit>,
+    pressed: Option<PreviewHit>,
+}
+
+fn contains_dip(r: RectDip, x: f32, y: f32) -> bool {
+    x >= r.x && x < r.right() && y >= r.y && y < r.bottom()
+}
+
+fn item_order_key(item: &TaskItem) -> String {
+    if let Some(p) = item.exe_path.as_deref().filter(|s| !s.is_empty()) {
+        p.to_ascii_lowercase()
+    } else if !item.exe_name.is_empty() {
+        item.exe_name.to_ascii_lowercase()
+    } else {
+        format!("hwnd:{}", item.hwnd.map_or(0, Hwnd::raw))
+    }
+}
+
+fn pinned_entry_from_item(item: &TaskItem) -> Option<PinnedApp> {
+    let path = item.exe_path.as_deref()?.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let label = if !item.title.trim().is_empty() {
+        item.title.trim()
+    } else if !item.exe_name.trim().is_empty() {
+        item.exe_name.trim()
+    } else {
+        path
+    };
+    Some(PinnedApp {
+        path: path.to_owned(),
+        label: label.to_owned(),
+    })
+}
+
+fn is_frame_host_path(path: Option<&str>) -> bool {
+    path.and_then(|p| Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("applicationframehost.exe"))
+}
+
+fn register_snap_hotkey(hotkeys: HotkeyHandle, spec: &str) -> bool {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        hotkey::set_blocked(HotkeySlot::SnapLayout, false);
+        return false;
+    }
+    match hotkeys.register(HOTKEY_SNAP, spec) {
+        Ok(()) => {
+            hotkey::set_blocked(HotkeySlot::SnapLayout, false);
+            logging::info("taskbar", "snap_hotkey_registered");
+            true
+        }
+        Err(e) => {
+            hotkey::set_blocked(HotkeySlot::SnapLayout, e == HotkeyError::InUse);
+            logging::warn("taskbar", e.kind());
+            false
+        }
+    }
+}
+
 pub struct Taskbar {
     cfg: Config,
     look: Look,
+    texts: PreviewTexts,
     timers: TimerHandle,
     waker: HwndWaker,
+    hotkeys: HotkeyHandle,
+    snap_hotkey_ok: bool,
     events: EventSender,
     gpu: Option<Rc<Gpu>>,
     guard: Option<WinTaskbarGuard>,
@@ -86,17 +185,31 @@ pub struct Taskbar {
     inbox: Inbox,
     views: Vec<BarView>,
     windows: Vec<TaskWindow>,
+    session_order: Vec<String>,
+    pending_hover: Option<(usize, usize)>,
+    preview: Option<PreviewHost>,
     icon_cache: HashMap<String, Option<Image>>,
 }
 
 impl Taskbar {
-    pub fn new(cfg: Config, timers: TimerHandle, waker: HwndWaker, events: EventSender) -> Self {
+    pub fn new(
+        cfg: Config,
+        timers: TimerHandle,
+        waker: HwndWaker,
+        hotkeys: HotkeyHandle,
+        events: EventSender,
+        texts: PreviewTexts,
+    ) -> Self {
         let look = look_of(&cfg.notch, &cfg.custom);
+        let snap_hotkey_ok = register_snap_hotkey(hotkeys, &cfg.taskbar.snap_hotkey);
         let mut tb = Self {
             cfg,
             look,
+            texts,
             timers,
             waker,
+            hotkeys,
+            snap_hotkey_ok,
             events,
             gpu: None,
             guard: None,
@@ -104,6 +217,9 @@ impl Taskbar {
             inbox: Rc::new(RefCell::new(VecDeque::new())),
             views: Vec::new(),
             windows: Vec::new(),
+            session_order: Vec::new(),
+            pending_hover: None,
+            preview: None,
             icon_cache: HashMap::new(),
         };
         if tb.cfg.taskbar.enabled {
@@ -116,8 +232,45 @@ impl Taskbar {
         self.cfg.taskbar.enabled
     }
 
+    pub fn set_texts(&mut self, texts: PreviewTexts) {
+        self.texts = texts;
+        if self.preview.as_ref().is_some_and(|p| p.open) {
+            self.paint_preview();
+            self.commit();
+        }
+    }
+
+    pub fn hold_hotkeys(&mut self, hold: bool) {
+        if hold {
+            if self.snap_hotkey_ok {
+                self.hotkeys.unregister(HOTKEY_SNAP);
+                self.snap_hotkey_ok = false;
+            }
+        } else {
+            self.snap_hotkey_ok = register_snap_hotkey(self.hotkeys, &self.cfg.taskbar.snap_hotkey);
+        }
+    }
+
     pub fn apply_config(&mut self, cfg: &Config) {
+        if self.cfg.taskbar.snap_hotkey != cfg.taskbar.snap_hotkey {
+            if self.snap_hotkey_ok {
+                self.hotkeys.unregister(HOTKEY_SNAP);
+            }
+            self.snap_hotkey_ok = register_snap_hotkey(self.hotkeys, &cfg.taskbar.snap_hotkey);
+        }
         let was_enabled = self.cfg.taskbar.enabled;
+        let only_pinned_changed = was_enabled
+            && cfg.taskbar.enabled
+            && self.cfg.notch.theme == cfg.notch.theme
+            && self.cfg.notch.tone == cfg.notch.tone
+            && self.cfg.custom == cfg.custom
+            && self.cfg.taskbar.style == cfg.taskbar.style
+            && self.cfg.taskbar.visibility == cfg.taskbar.visibility
+            && self.cfg.taskbar.monitors == cfg.taskbar.monitors
+            && self.cfg.taskbar.height == cfg.taskbar.height
+            && self.cfg.taskbar.icon_size == cfg.taskbar.icon_size
+            && self.cfg.taskbar.bottom_gap == cfg.taskbar.bottom_gap
+            && self.cfg.taskbar.pinned != cfg.taskbar.pinned;
         let rebuild_needed = self.cfg.taskbar != cfg.taskbar
             || self.cfg.notch.theme != cfg.notch.theme
             || self.cfg.notch.tone != cfg.notch.tone
@@ -136,9 +289,36 @@ impl Taskbar {
         }
         if !was_enabled {
             self.enable();
+        } else if only_pinned_changed {
+            self.sync_all_items();
+            self.reevaluate_all();
         } else if rebuild_needed {
             self.rebuild_views();
         }
+    }
+
+    /// Global `Win+Alt+Z` kısayoluyla etkin pencere için Pencere Yerleşimi seçicisini açar (`T-18`).
+    pub fn on_snap_hotkey(&mut self) {
+        let Some(fg) = shell::foreground() else {
+            return;
+        };
+        if fg.ignorable {
+            return;
+        }
+        self.windows = enumerate_windows();
+        let Some(win_info) = self.windows.iter().find(|w| w.hwnd == fg.hwnd) else {
+            return;
+        };
+        let mon = monitor::of_window(fg.hwnd)
+            .or_else(|| monitor::all().into_iter().next())
+            .unwrap_or_default();
+        let mode = PreviewMode::SnapStandalone {
+            hwnd: fg.hwnd,
+            title: win_info.title.clone(),
+        };
+        let (cw, ch) = mode.card_size();
+        let bounds = preview::card_bounds_centered(mon.rect, mon.scale(), cw, ch);
+        self.show_preview(mon, bounds, mode);
     }
 
     pub fn on_taskbar_created(&mut self) {
@@ -166,12 +346,15 @@ impl Taskbar {
     }
 
     pub fn on_display_change(&mut self) {
+        self.close_preview();
         if self.cfg.taskbar.enabled {
             self.rebuild_views();
         }
     }
 
     pub fn on_resume(&mut self) {
+        self.close_preview();
+        self.preview = None;
         if !self.cfg.taskbar.enabled {
             return;
         }
@@ -207,6 +390,27 @@ impl Taskbar {
         if id < TIMER_BASE {
             return;
         }
+        if id == TIMER_PREVIEW_SHOW {
+            self.timers.stop(id);
+            if let Some((view_idx, item_idx)) = self.pending_hover.take() {
+                self.open_hover_preview(view_idx, item_idx);
+            }
+            return;
+        }
+        if id == TIMER_PREVIEW_HIDE {
+            self.timers.stop(id);
+            let bar_has_ptr = self.views.iter().any(|v| v.pointer_in);
+            let prev_has_ptr = self.preview.as_ref().is_some_and(|p| p.pointer_in);
+            let is_hover_mode = self
+                .preview
+                .as_ref()
+                .is_some_and(|p| matches!(p.mode, PreviewMode::HoverWindow { .. }));
+            if is_hover_mode && !bar_has_ptr && !prev_has_ptr {
+                self.close_preview();
+            }
+            return;
+        }
+
         let rel = (id - TIMER_BASE) as usize;
         let idx = rel / TIMER_SLOTS_PER_VIEW;
         let slot = (rel % TIMER_SLOTS_PER_VIEW) as u32;
@@ -268,11 +472,12 @@ impl Taskbar {
                 drained.push(item);
             }
         }
-        for (idx, src, msg) in drained {
-            if idx >= self.views.len() {
-                continue;
+        for (src, msg) in drained {
+            match src {
+                MsgSrc::Bar(idx) | MsgSrc::Peek(idx) if idx >= self.views.len() => continue,
+                _ => {}
             }
-            self.handle_msg(idx, src, msg);
+            self.handle_msg(src, msg);
         }
     }
 
@@ -289,6 +494,8 @@ impl Taskbar {
 
     fn disable(&mut self) {
         self.stop_all_timers();
+        self.close_preview();
+        self.preview = None;
         self.views.clear();
         self.icon_cache.clear();
         self.gpu = None;
@@ -297,6 +504,8 @@ impl Taskbar {
     }
 
     fn stop_all_timers(&self) {
+        self.timers.stop(TIMER_PREVIEW_SHOW);
+        self.timers.stop(TIMER_PREVIEW_HIDE);
         for i in 0..self.views.len() {
             self.timers.stop(BarView::timer_id(i, TIMER_DOCK_OFFSET));
             self.timers.stop(BarView::timer_id(i, TIMER_PEEK_OFFSET));
@@ -310,6 +519,8 @@ impl Taskbar {
         {
             return Some(Rc::clone(g));
         }
+        self.close_preview();
+        self.preview = None;
         self.views.clear();
         self.icon_cache.clear();
         match Gpu::new() {
@@ -327,6 +538,8 @@ impl Taskbar {
 
     fn rebuild_views(&mut self) {
         self.stop_all_timers();
+        self.close_preview();
+        self.preview = None;
         self.views.clear();
         if !self.cfg.taskbar.enabled {
             return;
@@ -340,7 +553,7 @@ impl Taskbar {
             let waker = self.waker;
             let sink = Rc::clone(&self.inbox);
             let Ok(window) = PopupWindow::new("NotchGlow.Taskbar", bounds, move |msg| {
-                sink.borrow_mut().push_back((idx, MsgSrc::Bar, msg));
+                sink.borrow_mut().push_back((MsgSrc::Bar(idx), msg));
                 Waker::wake(&waker);
             }) else {
                 continue;
@@ -350,7 +563,7 @@ impl Taskbar {
             let sink_p = Rc::clone(&self.inbox);
             let Ok(peek_window) =
                 PopupWindow::new("NotchGlow.TaskbarPeek", peek_bounds, move |msg| {
-                    sink_p.borrow_mut().push_back((idx, MsgSrc::Peek, msg));
+                    sink_p.borrow_mut().push_back((MsgSrc::Peek(idx), msg));
                     Waker::wake(&waker);
                 })
             else {
@@ -380,7 +593,8 @@ impl Taskbar {
                 })
                 .flatten();
 
-            let items = build_items(&self.cfg.taskbar, &mon, &self.windows);
+            let mut items = build_items(&self.cfg.taskbar, &mon, &self.windows);
+            apply_session_order(&mut items, &self.session_order);
             let mut springs = DockSprings::new();
             springs.sync_len(items.len());
             let scales = springs.scales();
@@ -400,6 +614,8 @@ impl Taskbar {
                 cursor_x: None,
                 hovered: None,
                 pressed: None,
+                drag_candidate: None,
+                drag: None,
                 pointer_in: false,
                 peeking: false,
                 visible: false,
@@ -414,7 +630,11 @@ impl Taskbar {
     fn sync_all_items(&mut self) {
         let mut changed = Vec::new();
         for (i, v) in self.views.iter_mut().enumerate() {
-            let next = build_items(&self.cfg.taskbar, &v.mon, &self.windows);
+            if v.drag.is_some() {
+                continue;
+            }
+            let mut next = build_items(&self.cfg.taskbar, &v.mon, &self.windows);
+            apply_session_order(&mut next, &self.session_order);
             if next != v.items {
                 v.items = next;
                 v.springs.sync_len(v.items.len());
@@ -430,9 +650,12 @@ impl Taskbar {
         self.commit();
     }
 
-    fn handle_msg(&mut self, idx: usize, src: MsgSrc, msg: WindowMsg) {
+    fn handle_msg(&mut self, src: MsgSrc, msg: WindowMsg) {
         match src {
-            MsgSrc::Peek => {
+            MsgSrc::Preview => {
+                self.handle_preview_msg(msg);
+            }
+            MsgSrc::Peek(idx) => {
                 if matches!(msg, WindowMsg::MouseMove { .. }) {
                     self.timers.stop(BarView::timer_id(idx, TIMER_PEEK_OFFSET));
                     if let Some(v) = self.views.get_mut(idx) {
@@ -444,103 +667,703 @@ impl Taskbar {
                         .start(BarView::timer_id(idx, TIMER_PEEK_OFFSET), PEEK_HOLD);
                 }
             }
-            MsgSrc::Bar => match msg {
-                WindowMsg::MouseMove { x, y } => {
-                    self.timers.stop(BarView::timer_id(idx, TIMER_PEEK_OFFSET));
+            MsgSrc::Bar(idx) => self.handle_bar_msg(idx, msg),
+        }
+    }
+
+    fn handle_bar_msg(&mut self, idx: usize, msg: WindowMsg) {
+        match msg {
+            WindowMsg::MouseMove { x, y } => {
+                self.timers.stop(BarView::timer_id(idx, TIMER_PEEK_OFFSET));
+                self.timers.stop(TIMER_PREVIEW_HIDE);
+                let (xd, yd) = {
+                    let s = self.views[idx].mon.scale();
+                    (x as f32 / s, y as f32 / s)
+                };
+
+                // Sürükleme aktifse sırayı canlı güncelle (`T-23`).
+                if self.views[idx].drag.is_some() {
+                    self.update_drag(idx, xd, yd);
+                    return;
+                }
+                if let Some((di, sx, sy)) = self.views[idx].drag_candidate
+                    && (xd - sx).hypot(yd - sy) > 6.0
+                    && di < self.views[idx].items.len()
+                {
+                    self.views[idx].drag_candidate = None;
+                    self.views[idx].pressed = None;
+                    self.views[idx].drag = Some(DragState {
+                        idx: di,
+                        outside: false,
+                        reordered: false,
+                    });
+                    self.pending_hover = None;
+                    self.timers.stop(TIMER_PREVIEW_SHOW);
+                    self.close_preview();
+                    self.views[idx].window.capture();
+                    self.update_drag(idx, xd, yd);
+                    return;
+                }
+
+                let (hovered, need_hover_repaint, is_open_app) = {
                     let v = &mut self.views[idx];
-                    let scale = v.mon.scale();
-                    let xd = x as f32 / scale;
-                    let yd = y as f32 / scale;
                     let hovered = layout::hit_test(&v.layout, xd, yd);
                     let need_hover_repaint = hovered != v.hovered;
                     v.pointer_in = true;
                     v.peeking = true;
                     v.cursor_x = Some(xd);
                     v.hovered = hovered;
+                    let is_open_app = match hovered {
+                        Some(Hit::App(i)) => v.items.get(i).and_then(|it| it.hwnd),
+                        _ => None,
+                    };
+                    (hovered, need_hover_repaint, is_open_app)
+                };
 
-                    let targets = dock::targets_for(v.cursor_x, &v.layout.app_centers_x);
-                    let reduce = self.cfg.custom.reduce_motion;
-                    v.springs.set_targets(&targets, reduce);
-                    if reduce {
-                        let mon_w = v.mon.rect.width() as f32 / scale;
-                        v.layout = layout::compute(
-                            mon_w,
-                            &self.cfg.taskbar,
-                            &v.items,
-                            &targets,
-                            v.hovered,
-                        );
-                        self.paint_view(idx);
-                        self.commit();
-                    } else if v.springs.is_moving() {
-                        if v.last_step.is_none() {
-                            v.last_step = Some(Instant::now());
-                            self.timers
-                                .start(BarView::timer_id(idx, TIMER_DOCK_OFFSET), DOCK_TICK);
-                        }
-                        if need_hover_repaint {
-                            self.paint_view(idx);
-                            self.commit();
-                        }
-                    } else if need_hover_repaint {
-                        self.paint_view(idx);
-                        self.commit();
+                if let (Some(Hit::App(i)), Some(hwnd)) = (hovered, is_open_app) {
+                    let already_showing = self.preview.as_ref().is_some_and(|p| {
+                        p.open
+                            && matches!(p.mode, PreviewMode::HoverWindow { hwnd: cur, .. } if cur == hwnd)
+                    });
+                    if !already_showing && self.pending_hover != Some((idx, i)) {
+                        self.pending_hover = Some((idx, i));
+                        self.timers.start(TIMER_PREVIEW_SHOW, PREVIEW_SHOW_DELAY);
+                    }
+                } else {
+                    self.pending_hover = None;
+                    self.timers.stop(TIMER_PREVIEW_SHOW);
+                    if self.preview.as_ref().is_some_and(|p| p.open) {
+                        self.timers.start(TIMER_PREVIEW_HIDE, PREVIEW_HIDE_DELAY);
                     }
                 }
-                WindowMsg::MouseLeave => {
-                    let v = &mut self.views[idx];
-                    v.pointer_in = false;
-                    v.cursor_x = None;
-                    v.hovered = None;
-                    v.pressed = None;
-                    let targets = dock::targets_for(None, &v.layout.app_centers_x);
-                    let reduce = self.cfg.custom.reduce_motion;
-                    v.springs.set_targets(&targets, reduce);
-                    if reduce {
-                        let mon_w = v.mon.rect.width() as f32 / v.mon.scale();
-                        v.layout =
-                            layout::compute(mon_w, &self.cfg.taskbar, &v.items, &targets, None);
-                        self.paint_view(idx);
-                        self.commit();
-                    } else if v.springs.is_moving() && v.last_step.is_none() {
+
+                let v = &mut self.views[idx];
+                let scale = v.mon.scale();
+                let targets = dock::targets_for(v.cursor_x, &v.layout.app_centers_x);
+                let reduce = self.cfg.custom.reduce_motion;
+                v.springs.set_targets(&targets, reduce);
+                if reduce {
+                    let mon_w = v.mon.rect.width() as f32 / scale;
+                    v.layout =
+                        layout::compute(mon_w, &self.cfg.taskbar, &v.items, &targets, v.hovered);
+                    self.paint_view(idx);
+                    self.commit();
+                } else if v.springs.is_moving() {
+                    if v.last_step.is_none() {
                         v.last_step = Some(Instant::now());
                         self.timers
                             .start(BarView::timer_id(idx, TIMER_DOCK_OFFSET), DOCK_TICK);
                     }
-                    self.timers
-                        .start(BarView::timer_id(idx, TIMER_PEEK_OFFSET), PEEK_HOLD);
+                    if need_hover_repaint {
+                        self.paint_view(idx);
+                        self.commit();
+                    }
+                } else if need_hover_repaint {
+                    self.paint_view(idx);
+                    self.commit();
                 }
-                WindowMsg::LButtonDown { x, y } => {
+            }
+            WindowMsg::MouseLeave => {
+                let is_dragging = self.views[idx].drag.is_some();
+                if is_dragging {
+                    return;
+                }
+                self.pending_hover = None;
+                self.timers.stop(TIMER_PREVIEW_SHOW);
+                if self.preview.as_ref().is_some_and(|p| p.open) {
+                    self.timers.start(TIMER_PREVIEW_HIDE, PREVIEW_HIDE_DELAY);
+                }
+                let v = &mut self.views[idx];
+                v.pointer_in = false;
+                v.cursor_x = None;
+                v.hovered = None;
+                v.pressed = None;
+                let targets = dock::targets_for(None, &v.layout.app_centers_x);
+                let reduce = self.cfg.custom.reduce_motion;
+                v.springs.set_targets(&targets, reduce);
+                if reduce {
+                    let mon_w = v.mon.rect.width() as f32 / v.mon.scale();
+                    v.layout = layout::compute(mon_w, &self.cfg.taskbar, &v.items, &targets, None);
+                    self.paint_view(idx);
+                    self.commit();
+                } else if v.springs.is_moving() && v.last_step.is_none() {
+                    v.last_step = Some(Instant::now());
+                    self.timers
+                        .start(BarView::timer_id(idx, TIMER_DOCK_OFFSET), DOCK_TICK);
+                }
+                self.timers
+                    .start(BarView::timer_id(idx, TIMER_PEEK_OFFSET), PEEK_HOLD);
+            }
+            WindowMsg::LButtonDown { x, y } => {
+                let v = &mut self.views[idx];
+                let scale = v.mon.scale();
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                let hit = layout::hit_test(&v.layout, xd, yd);
+                v.pressed = hit;
+                v.drag_candidate = match hit {
+                    Some(Hit::App(i)) => Some((i, xd, yd)),
+                    _ => None,
+                };
+                self.paint_view(idx);
+                self.commit();
+            }
+            WindowMsg::LButtonUp { x, y } => {
+                self.views[idx].drag_candidate = None;
+                if let Some(drag) = self.views[idx].drag.take() {
+                    self.views[idx].window.release();
+                    self.finish_drag(idx, drag);
+                    return;
+                }
+                let action = {
                     let v = &mut self.views[idx];
                     let scale = v.mon.scale();
-                    v.pressed = layout::hit_test(&v.layout, x as f32 / scale, y as f32 / scale);
-                    self.paint_view(idx);
-                    self.commit();
+                    let hit = layout::hit_test(&v.layout, x as f32 / scale, y as f32 / scale);
+                    v.pressed.take().filter(|p| Some(*p) == hit)
+                };
+                self.paint_view(idx);
+                self.commit();
+                if let Some(hit) = action {
+                    self.close_preview();
+                    self.activate_hit(idx, hit);
                 }
-                WindowMsg::LButtonUp { x, y } => {
-                    let action = {
-                        let v = &mut self.views[idx];
-                        let scale = v.mon.scale();
-                        let hit = layout::hit_test(&v.layout, x as f32 / scale, y as f32 / scale);
-                        v.pressed.take().filter(|p| Some(*p) == hit)
-                    };
-                    self.paint_view(idx);
-                    self.commit();
-                    if let Some(hit) = action {
-                        self.activate_hit(idx, hit);
-                    }
-                }
-                WindowMsg::CaptureChanged => {
-                    self.views[idx].pressed = None;
-                    self.paint_view(idx);
-                    self.commit();
-                }
-                WindowMsg::DpiChanged { .. } | WindowMsg::DisplayChanged => {
-                    self.rebuild_views();
-                }
-                _ => {}
-            },
+            }
+            WindowMsg::CaptureChanged => {
+                let v = &mut self.views[idx];
+                v.drag = None;
+                v.drag_candidate = None;
+                v.pressed = None;
+                self.paint_view(idx);
+                self.commit();
+            }
+            WindowMsg::DpiChanged { .. } | WindowMsg::DisplayChanged => {
+                self.close_preview();
+                self.rebuild_views();
+            }
+            _ => {}
         }
+    }
+
+    fn update_drag(&mut self, idx: usize, xd: f32, yd: f32) {
+        let Some(mut drag) = self.views[idx].drag else {
+            return;
+        };
+        drag.outside = !contains_dip(self.views[idx].layout.bar_shape.rect.inflate(18.0), xd, yd);
+
+        if drag.idx > 0
+            && let Some(&prev_cx) = self.views[idx].layout.app_centers_x.get(drag.idx - 1)
+            && xd < prev_cx
+            && self.views[idx].items[drag.idx].pinned == self.views[idx].items[drag.idx - 1].pinned
+        {
+            self.views[idx].items.swap(drag.idx, drag.idx - 1);
+            drag.idx -= 1;
+            drag.reordered = true;
+        } else if drag.idx + 1 < self.views[idx].items.len()
+            && let Some(&next_cx) = self.views[idx].layout.app_centers_x.get(drag.idx + 1)
+            && xd > next_cx
+            && self.views[idx].items[drag.idx].pinned == self.views[idx].items[drag.idx + 1].pinned
+        {
+            self.views[idx].items.swap(drag.idx, drag.idx + 1);
+            drag.idx += 1;
+            drag.reordered = true;
+        }
+
+        let v = &mut self.views[idx];
+        v.drag = Some(drag);
+        v.hovered = Some(Hit::App(drag.idx));
+        let targets = vec![1.0f32; v.items.len()];
+        v.springs.set_targets(&targets, true);
+        let mon_w = v.mon.rect.width() as f32 / v.mon.scale();
+        v.layout = layout::compute(mon_w, &self.cfg.taskbar, &v.items, &targets, None);
+        self.paint_view(idx);
+        self.commit();
+    }
+
+    fn finish_drag(&mut self, idx: usize, drag: DragState) {
+        let item = self
+            .views
+            .get(idx)
+            .and_then(|v| v.items.get(drag.idx))
+            .cloned();
+        if drag.outside
+            && let Some(it) = &item
+            && it.pinned
+        {
+            self.unpin_item(it);
+        } else if drag.reordered {
+            if item.as_ref().is_some_and(|it| it.pinned) {
+                let next: Vec<PinnedApp> = self.views[idx]
+                    .items
+                    .iter()
+                    .filter(|it| it.pinned)
+                    .filter_map(pinned_entry_from_item)
+                    .collect();
+                let clean = TaskbarConfig::sanitize_pinned(next);
+                self.cfg.taskbar.pinned = clean.clone();
+                let _ = self
+                    .events
+                    .send(Event::Setting(SettingChange::TaskbarPinned(clean)));
+                self.sync_all_items();
+            } else {
+                self.session_order = self.views[idx]
+                    .items
+                    .iter()
+                    .filter(|it| !it.pinned)
+                    .map(item_order_key)
+                    .collect();
+                self.sync_all_items();
+            }
+        }
+        let v = &mut self.views[idx];
+        let scales = v.springs.scales();
+        let mon_w = v.mon.rect.width() as f32 / v.mon.scale();
+        v.layout = layout::compute(mon_w, &self.cfg.taskbar, &v.items, &scales, v.hovered);
+        self.paint_view(idx);
+        self.commit();
+    }
+
+    fn handle_preview_msg(&mut self, msg: WindowMsg) {
+        let Some(scale) = self.preview.as_ref().map(|p| p.mon.scale()) else {
+            return;
+        };
+        match msg {
+            WindowMsg::MouseMove { x, y } => {
+                self.timers.stop(TIMER_PREVIEW_HIDE);
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                let changed = if let Some(p) = &mut self.preview {
+                    p.pointer_in = true;
+                    let h = preview::hit_test(&p.layout, xd, yd);
+                    let diff = h != p.hovered;
+                    p.hovered = h;
+                    diff
+                } else {
+                    false
+                };
+                if changed {
+                    self.paint_preview();
+                    self.commit();
+                }
+            }
+            WindowMsg::MouseLeave => {
+                if let Some(p) = &mut self.preview {
+                    p.pointer_in = false;
+                    p.hovered = None;
+                    p.pressed = None;
+                }
+                self.paint_preview();
+                self.commit();
+                if self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| matches!(p.mode, PreviewMode::HoverWindow { .. }))
+                {
+                    self.timers.start(TIMER_PREVIEW_HIDE, PREVIEW_HIDE_DELAY);
+                }
+            }
+            WindowMsg::LButtonDown { x, y } => {
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                if let Some(p) = &mut self.preview {
+                    p.pressed = preview::hit_test(&p.layout, xd, yd);
+                }
+                self.paint_preview();
+                self.commit();
+            }
+            WindowMsg::LButtonUp { x, y } => {
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                let action = if let Some(p) = &mut self.preview {
+                    let hit = preview::hit_test(&p.layout, xd, yd);
+                    p.pressed.take().filter(|prev| Some(*prev) == hit)
+                } else {
+                    None
+                };
+                if let Some(hit) = action {
+                    self.activate_preview_hit(hit);
+                } else {
+                    self.paint_preview();
+                    self.commit();
+                }
+            }
+            WindowMsg::CaptureChanged => {
+                if let Some(p) = &mut self.preview {
+                    p.pressed = None;
+                }
+                self.paint_preview();
+                self.commit();
+            }
+            _ => {}
+        }
+    }
+
+    fn activate_preview_hit(&mut self, hit: PreviewHit) {
+        let Some(mode) = self.preview.as_ref().map(|p| p.mode.clone()) else {
+            return;
+        };
+        match (mode, hit) {
+            (
+                PreviewMode::HoverWindow {
+                    hwnd,
+                    exe_path,
+                    title,
+                    pinned,
+                },
+                PreviewHit::Pin,
+            ) => {
+                if pinned {
+                    let dummy = TaskItem {
+                        hwnd: Some(hwnd),
+                        title,
+                        exe_name: String::new(),
+                        exe_path,
+                        active: false,
+                        minimized: false,
+                        pinned: true,
+                    };
+                    self.unpin_item(&dummy);
+                } else if let Some(path) = exe_path.as_deref().filter(|s| !s.is_empty()) {
+                    let app = PinnedApp {
+                        path: path.to_owned(),
+                        label: if title.trim().is_empty() {
+                            path.to_owned()
+                        } else {
+                            title
+                        },
+                    };
+                    let mut next = self.cfg.taskbar.pinned.clone();
+                    next.push(app);
+                    let clean = TaskbarConfig::sanitize_pinned(next);
+                    self.cfg.taskbar.pinned = clean.clone();
+                    let _ = self
+                        .events
+                        .send(Event::Setting(SettingChange::TaskbarPinned(clean)));
+                    self.sync_all_items();
+                }
+                if let Some(p) = &mut self.preview
+                    && let PreviewMode::HoverWindow { pinned: cur, .. } = &mut p.mode
+                {
+                    *cur = !*cur;
+                }
+                self.paint_preview();
+                self.commit();
+            }
+            (PreviewMode::HoverWindow { hwnd, .. }, PreviewHit::Close) => {
+                self.close_preview();
+                close_window(hwnd);
+            }
+            (PreviewMode::SnapStandalone { .. }, PreviewHit::Close) => {
+                self.close_preview();
+            }
+            (PreviewMode::HoverWindow { hwnd, .. }, PreviewHit::Thumbnail) => {
+                self.close_preview();
+                bring_to_front(hwnd);
+            }
+            (
+                PreviewMode::HoverWindow { hwnd, .. } | PreviewMode::SnapStandalone { hwnd, .. },
+                PreviewHit::SnapZone(layout, zone_idx),
+            ) => {
+                self.apply_snap_zone(hwnd, layout, zone_idx);
+            }
+            (
+                PreviewMode::SnapAssist {
+                    layout,
+                    mut filled,
+                    next_zone,
+                    mut candidates,
+                },
+                PreviewHit::AssistWindow(cand_idx),
+            ) => {
+                let Some(mon) = self.preview.as_ref().map(|p| p.mon) else {
+                    self.close_preview();
+                    return;
+                };
+                if cand_idx >= candidates.len() {
+                    return;
+                }
+                let cand = candidates.remove(cand_idx);
+                let work = self.work_area_for(&mon);
+                if let Some(&z) = snap::zones(layout).get(next_zone) {
+                    snap_window_to_rect(cand.hwnd, snap::zone_rect_px(work, z));
+                }
+                filled.push(next_zone);
+                let total = snap::zones(layout).len();
+                let next_empty = (0..total).find(|i| !filled.contains(i));
+                if let Some(nz) = next_empty
+                    && !candidates.is_empty()
+                {
+                    let next_mode = PreviewMode::SnapAssist {
+                        layout,
+                        filled,
+                        next_zone: nz,
+                        candidates,
+                    };
+                    let (cw, ch) = next_mode.card_size();
+                    let bounds = preview::card_bounds_centered(mon.rect, mon.scale(), cw, ch);
+                    self.show_preview(mon, bounds, next_mode);
+                } else {
+                    self.close_preview();
+                }
+            }
+            (_, PreviewHit::AssistSkip) => {
+                self.close_preview();
+            }
+            _ => {}
+        }
+    }
+
+    fn work_area_for(&self, mon: &MonitorInfo) -> RectPx {
+        let mon_name = mon.device_name();
+        monitor::all()
+            .into_iter()
+            .find(|m| m.device_name().eq_ignore_ascii_case(&mon_name))
+            .map_or(mon.work, |m| m.work)
+    }
+
+    fn apply_snap_zone(&mut self, hwnd: Hwnd, layout: SnapLayout, zone_idx: usize) {
+        let Some(mon) = self.preview.as_ref().map(|p| p.mon) else {
+            self.close_preview();
+            return;
+        };
+        let work = self.work_area_for(&mon);
+        let zs = snap::zones(layout);
+        let Some(&z) = zs.get(zone_idx) else {
+            self.close_preview();
+            return;
+        };
+        snap_window_to_rect(hwnd, snap::zone_rect_px(work, z));
+
+        let mon_name = mon.device_name();
+        let candidates: Vec<AssistCandidate> = self
+            .windows
+            .iter()
+            .filter(|w| w.hwnd != hwnd)
+            .filter(|w| match self.cfg.taskbar.monitors {
+                TaskbarMonitors::PerMonitor => {
+                    w.monitor_device.is_empty() || w.monitor_device.eq_ignore_ascii_case(&mon_name)
+                }
+                TaskbarMonitors::AllOnEvery => true,
+            })
+            .take(4)
+            .map(|w| AssistCandidate {
+                hwnd: w.hwnd,
+                title: w.title.clone(),
+                exe_name: w.exe_name.clone(),
+                exe_path: w.exe_path.clone(),
+            })
+            .collect();
+
+        let filled = vec![zone_idx];
+        let next_empty = (0..zs.len()).find(|i| *i != zone_idx);
+        if let Some(next_zone) = next_empty
+            && !candidates.is_empty()
+        {
+            let mode = PreviewMode::SnapAssist {
+                layout,
+                filled,
+                next_zone,
+                candidates,
+            };
+            let (cw, ch) = mode.card_size();
+            let bounds = preview::card_bounds_centered(mon.rect, mon.scale(), cw, ch);
+            self.show_preview(mon, bounds, mode);
+        } else {
+            self.close_preview();
+        }
+    }
+
+    fn unpin_item(&mut self, item: &TaskItem) {
+        let path = item.exe_path.as_deref().unwrap_or("");
+        let next: Vec<PinnedApp> = self
+            .cfg
+            .taskbar
+            .pinned
+            .iter()
+            .filter(|p| {
+                !p.path.eq_ignore_ascii_case(path)
+                    && (item.exe_name.is_empty()
+                        || Path::new(&p.path)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_none_or(|n| !n.eq_ignore_ascii_case(&item.exe_name)))
+            })
+            .cloned()
+            .collect();
+        if next.len() != self.cfg.taskbar.pinned.len() {
+            self.cfg.taskbar.pinned = next.clone();
+            let _ = self
+                .events
+                .send(Event::Setting(SettingChange::TaskbarPinned(next)));
+            self.sync_all_items();
+        }
+    }
+
+    fn open_hover_preview(&mut self, view_idx: usize, item_idx: usize) {
+        let Some(v) = self.views.get(view_idx) else {
+            return;
+        };
+        if !v.visible || v.drag.is_some() {
+            return;
+        }
+        let Some(item) = v.items.get(item_idx) else {
+            return;
+        };
+        let Some(hwnd) = item.hwnd else {
+            return;
+        };
+        let Some(&anchor_x) = v.layout.app_centers_x.get(item_idx) else {
+            return;
+        };
+        let mon = v.mon;
+        let bar_top_px = mon.rect.top + (v.layout.bar_shape.rect.y * mon.scale()).round() as i32;
+        let mode = PreviewMode::HoverWindow {
+            hwnd,
+            title: item.title.clone(),
+            exe_path: item.exe_path.clone(),
+            pinned: item.pinned,
+        };
+        let (cw, ch) = mode.card_size();
+        let bounds =
+            preview::card_bounds_above_slot(mon.rect, mon.scale(), anchor_x, bar_top_px, cw, ch);
+        self.show_preview(mon, bounds, mode);
+    }
+
+    fn show_preview(&mut self, mon: MonitorInfo, bounds: RectPx, mode: PreviewMode) {
+        self.timers.stop(TIMER_PREVIEW_HIDE);
+        let Some(gpu) = self.ensure_gpu() else {
+            return;
+        };
+        let layout = preview::compute_layout(&mode);
+        let size_px = (bounds.width().max(1) as u32, bounds.height().max(1) as u32);
+
+        if self.preview.is_none() {
+            let waker = self.waker;
+            let sink = Rc::clone(&self.inbox);
+            let Ok(window) = PopupWindow::new("NotchGlow.TaskbarPreview", bounds, move |msg| {
+                sink.borrow_mut().push_back((MsgSrc::Preview, msg));
+                Waker::wake(&waker);
+            }) else {
+                return;
+            };
+            let Ok(surface) = Surface::new(&gpu, window.hwnd(), size_px, mon.dpi) else {
+                return;
+            };
+            self.preview = Some(PreviewHost {
+                window,
+                surface,
+                thumb: None,
+                mode: mode.clone(),
+                layout: layout.clone(),
+                mon,
+                open: false,
+                pointer_in: false,
+                hovered: None,
+                pressed: None,
+            });
+        }
+
+        let Some(p) = self.preview.as_mut() else {
+            return;
+        };
+        p.thumb = None;
+        let _ = p.window.set_bounds(bounds);
+        if let Err(err) = p.surface.resize(size_px, mon.dpi) {
+            logging::warn("taskbar", err.kind);
+            return;
+        }
+        p.mode = mode;
+        p.layout = layout;
+        p.mon = mon;
+        p.open = true;
+        p.hovered = None;
+        p.pressed = None;
+
+        self.paint_preview();
+        self.commit();
+
+        let Some(p) = self.preview.as_mut() else {
+            return;
+        };
+        p.window.show();
+        let _ = p.window.reassert_topmost();
+
+        if let (PreviewMode::HoverWindow { hwnd, .. }, Some(tr)) = (&p.mode, p.layout.thumb_rect)
+            && let Some(th) = DwmThumbnail::register(p.window.hwnd(), *hwnd)
+        {
+            let s = p.mon.scale();
+            let box_px = RectPx::new(
+                (tr.x * s).round() as i32,
+                (tr.y * s).round() as i32,
+                (tr.right() * s).round() as i32,
+                (tr.bottom() * s).round() as i32,
+            );
+            let dst = th
+                .source_size()
+                .map_or(box_px, |(sw, sh)| snap::fit_thumbnail_rect(box_px, sw, sh));
+            let _ = th.update(dst, 255);
+            p.thumb = Some(th);
+        }
+    }
+
+    fn close_preview(&mut self) {
+        self.timers.stop(TIMER_PREVIEW_SHOW);
+        self.timers.stop(TIMER_PREVIEW_HIDE);
+        self.pending_hover = None;
+        if let Some(p) = &mut self.preview {
+            p.thumb = None;
+            p.open = false;
+            p.pointer_in = false;
+            p.hovered = None;
+            p.pressed = None;
+            p.window.hide();
+        }
+    }
+
+    fn paint_preview(&mut self) {
+        let Some(assist_candidates) = self.preview.as_ref().map(|p| match &p.mode {
+            PreviewMode::SnapAssist { candidates, .. } => candidates.clone(),
+            _ => Vec::new(),
+        }) else {
+            return;
+        };
+        let mut assist_icons = Vec::with_capacity(assist_candidates.len());
+        for cand in &assist_candidates {
+            assist_icons.push(self.assist_icon_for(cand));
+        }
+
+        let Some(p) = self.preview.as_mut() else {
+            return;
+        };
+        let look = self.look;
+        let texts = &self.texts;
+        let ctx = PreviewPaintCtx {
+            mode: &p.mode,
+            layout: &p.layout,
+            look,
+            texts,
+            hovered: p.hovered,
+            pressed: p.pressed,
+            assist_icons: &assist_icons,
+        };
+        if let Err(err) = p.surface.draw(|painter| preview::paint(painter, &ctx)) {
+            logging::warn("taskbar", err.kind);
+        }
+    }
+
+    fn assist_icon_for(&mut self, cand: &AssistCandidate) -> Option<Image> {
+        let dummy = TaskItem {
+            hwnd: Some(cand.hwnd),
+            title: cand.title.clone(),
+            exe_name: cand.exe_name.clone(),
+            exe_path: cand.exe_path.clone(),
+            active: false,
+            minimized: false,
+            pinned: false,
+        };
+        if self.views.is_empty() {
+            return None;
+        }
+        self.icon_for(0, &dummy)
     }
 
     fn activate_hit(&mut self, idx: usize, hit: Hit) {
@@ -642,15 +1465,9 @@ impl Taskbar {
         let key = item
             .exe_path
             .as_deref()
-            .filter(|s| {
-                !s.is_empty()
-                    && !Path::new(s)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.eq_ignore_ascii_case("applicationframehost.exe"))
-            })
+            .filter(|s| !s.is_empty() && !is_frame_host_path(Some(s)))
             .map(str::to_ascii_lowercase)
-            .unwrap_or_else(|| format!("hwnd:{}", item.hwnd.map_or(0, |h| h.raw())));
+            .unwrap_or_else(|| format!("hwnd:{}", item.hwnd.map_or(0, Hwnd::raw)));
         if let Some(cached) = self.icon_cache.get(&key) {
             return cached.clone();
         }
@@ -690,6 +1507,8 @@ impl Taskbar {
         let hm = format!("{:02}:{:02}", t.hour, t.minute);
         let dm = format!("{:02}.{:02}", t.day, t.month);
         let look = self.look;
+        let preview_open = self.preview.as_ref().is_some_and(|p| p.open);
+        let drag_unpin = &self.texts.drag_unpin;
         let v = &mut self.views[idx];
         let region = layout::hit_region(&v.layout, v.mon.scale());
         let sig = (
@@ -703,13 +1522,19 @@ impl Taskbar {
             let _ = v.window.set_region(region);
         }
         let _ = v.bar_bounds;
+        let mut layout_draw = v.layout.clone();
+        if preview_open || v.drag.is_some() {
+            layout_draw.tooltip = None;
+        }
         let ctx = PaintCtx {
-            layout: &v.layout,
+            layout: &layout_draw,
             look,
             items: &v.items,
             icons: &icons,
             hovered: v.hovered,
             pressed: v.pressed,
+            dragging: v.drag.map(|d| (d.idx, d.outside)),
+            drag_unpin,
             clock_hm: &hm,
             clock_dm: &dm,
         };
@@ -730,6 +1555,11 @@ impl Taskbar {
 impl Drop for Taskbar {
     fn drop(&mut self) {
         self.stop_all_timers();
+        if self.snap_hotkey_ok {
+            self.hotkeys.unregister(HOTKEY_SNAP);
+        }
+        self.close_preview();
+        self.preview = None;
         self.views.clear();
         self.watch = None;
         self.guard = None;
@@ -810,10 +1640,26 @@ pub fn build_items(
     out
 }
 
+fn apply_session_order(items: &mut [TaskItem], session_order: &[String]) {
+    if session_order.is_empty() {
+        return;
+    }
+    let first_unpinned = items
+        .iter()
+        .position(|it| !it.pinned)
+        .unwrap_or(items.len());
+    items[first_unpinned..].sort_by_key(|it| {
+        let key = item_order_key(it);
+        session_order
+            .iter()
+            .position(|k| *k == key)
+            .unwrap_or(usize::MAX)
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ng_platform::window::Hwnd;
 
     #[test]
     fn build_items_filters_by_monitor_and_merges_pinned() {
@@ -850,7 +1696,7 @@ mod tests {
             },
         ];
         let mut cfg = TaskbarConfig::default();
-        cfg.pinned.push(ng_core::config::PinnedApp {
+        cfg.pinned.push(PinnedApp {
             path: r"C:\Windows\notepad.exe".into(),
             label: "Notepad".into(),
         });
@@ -862,5 +1708,42 @@ mod tests {
         cfg.monitors = TaskbarMonitors::AllOnEvery;
         let all = build_items(&cfg, &mon, &wins);
         assert_eq!(all.len(), 2);
+    }
+
+    #[test]
+    fn session_order_keeps_pinned_first_and_sorts_unpinned() {
+        let mut items = vec![
+            TaskItem {
+                hwnd: None,
+                title: "Pin".into(),
+                exe_name: "pin.exe".into(),
+                exe_path: Some(r"C:\pin.exe".into()),
+                active: false,
+                minimized: false,
+                pinned: true,
+            },
+            TaskItem {
+                hwnd: Some(Hwnd::from_raw(1)),
+                title: "A".into(),
+                exe_name: "a.exe".into(),
+                exe_path: Some(r"C:\a.exe".into()),
+                active: false,
+                minimized: false,
+                pinned: false,
+            },
+            TaskItem {
+                hwnd: Some(Hwnd::from_raw(2)),
+                title: "B".into(),
+                exe_name: "b.exe".into(),
+                exe_path: Some(r"C:\b.exe".into()),
+                active: false,
+                minimized: false,
+                pinned: false,
+            },
+        ];
+        apply_session_order(&mut items, &[r"c:\b.exe".into(), r"c:\a.exe".into()]);
+        assert_eq!(items[0].exe_name, "pin.exe");
+        assert_eq!(items[1].exe_name, "b.exe");
+        assert_eq!(items[2].exe_name, "a.exe");
     }
 }

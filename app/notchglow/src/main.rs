@@ -582,7 +582,9 @@ fn main() {
         shown(&cfg, win),
         event_loop.timers(),
         event_loop.waker(),
+        event_loop.hotkeys(),
         bus.sender(),
+        ng_taskbar::PreviewTexts::from_i18n(&i18n),
     ));
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);
@@ -606,7 +608,13 @@ fn main() {
             Signal::Timer(id) => with_notch(&mut notch, |n| {
                 n.on_timer(id);
             }),
-            Signal::Hotkey(id) => with_notch(&mut notch, |n| n.on_hotkey(id)),
+            Signal::Hotkey(id) => {
+                if id == ng_taskbar::HOTKEY_SNAP {
+                    with_taskbar(&mut taskbar, ng_taskbar::Taskbar::on_snap_hotkey);
+                } else {
+                    with_notch(&mut notch, |n| n.on_hotkey(id));
+                }
+            }
             Signal::Accessibility => {
                 let _ = tx.send(Event::AccessibilityChanged);
             }
@@ -752,7 +760,10 @@ fn main() {
                         },
                     );
                 }
-                Event::HotkeyCapture(on) => with_notch(&mut notch, |n| n.hold_hotkeys(*on)),
+                Event::HotkeyCapture(on) => {
+                    with_notch(&mut notch, |n| n.hold_hotkeys(*on));
+                    with_taskbar(&mut taskbar, |tb| tb.hold_hotkeys(*on));
+                }
                 Event::ScreenshotCountdown(None) => {
                     with_notch(&mut notch, |n| n.close_for_capture());
                 }
@@ -820,6 +831,9 @@ fn main() {
             if old.general.language != cfg.general.language {
                 i18n = I18n::new(cfg.general.language);
                 system.set_texts(ng_mod_system::Texts::from_i18n(&i18n));
+                with_taskbar(&mut taskbar, |tb| {
+                    tb.set_texts(ng_taskbar::PreviewTexts::from_i18n(&i18n));
+                });
                 exit_label = i18n.t("tray-exit");
                 if notch.is_none() {
                     tray.set_fallback_exit(&exit_label);

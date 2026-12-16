@@ -49,8 +49,8 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-01 | Z | 5 | yapılıyor (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::BottomAppBar` + `ng_taskbar` monitör başına `NotchGlow.Taskbar` penceresi (`Visibility::Fixed`'da AppBar) |
 | T-02 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::{TaskbarWinWatch, enumerate_windows, window_icon}` (`SetWinEventHook` + 60 ms birleştirme, `DWMWA_CLOAKED` + tool/owned filtresi) |
 | T-03 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_platform::taskbar::activate_or_toggle` + `ng_taskbar::runtime::activate_hit` |
-| T-04 | O | 5 | kısmen (konfigürasyon + açma hazır; sürükle-bırak sabitleme Dilim 2+ / T-23) | `ng_core::config::PinnedApp` (`[taskbar].pinned`), `ng_taskbar::runtime::build_items` |
-| T-05 | Ol | 5 | planlandı |  |
+| T-04 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_core::config::PinnedApp` (`[taskbar].pinned`), `SettingChange::TaskbarPinned`, `ng_taskbar::preview` önizleme kartı Sabitle/Kaldır düğmesi, `ng_taskbar::runtime::build_items` |
+| T-05 | Ol | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_platform::taskbar::DwmThumbnail` (`DwmRegisterThumbnail`/`DwmUpdateThumbnailProperties`), `ng_taskbar::preview::PreviewMode::HoverWindow`, `fit_thumbnail_rect` canlı önizleme kartı |
 | T-06 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | spike 04; `ng_platform::taskbar::{WinTaskbarGuard, TaskbarWinWatch}` (`TaskbarCreated` + `EVENT_OBJECT_SHOW` koruması + `--restore-taskbar`) |
 | T-07 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_taskbar::dock::{target_scale, DockSprings}` (`300/26/1`, `tokens::dock` `MAX_SCALE=1.6`) |
 | R-01 | Z | 4 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0044; `ng_platform::window` (`DragAcceptFiles`, `WM_DROPFILES`), `ng_mod_shelf` (`shelf.toml` yalnızca yol saklar, kopyalamaz), `ng_notch::shelf` 4 sütunlu dosya rafı (Figma `246:2397`, `246:2835`, `246:3023`) |
@@ -108,12 +108,12 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-17 | O | 5 | planlandı |  |
 | N-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0042; `ng_platform::privacy::PrivacyWatch` (`ConsentStore\webcam` + `microphone`, `RegNotifyChangeKeyValue`), `paint_privacy_dots` + `runtime/privacy_rt.rs` hover kartı (ekran paylaşımı kapsam dışı) |
 | S-07 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0025; `ng-settings::wizard` (5 adım, 720×520), `SettingsWindow::open_wizard`, `[general] first_run_done`, `SettingChange::FirstRunDone`. Yazılmamış özellikler (taskbar, bildirim/konum/takvim/agent izinleri, maskot, olmayan kısayollar) gösterilmez |
-| T-18 | O | 5 | planlandı |  |
+| T-18 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `Win+Alt+Z` (`HotkeySlot::SnapLayout`, `HOTKEY_SNAP`), `ng_platform::taskbar::snap_window_to_rect`, `ng_taskbar::snap::SnapLayout` 6 düzen + `PreviewMode::{SnapStandalone, SnapAssist}` |
 | T-19 | O | 6 | planlandı |  |
 | T-20 | O | 5 | planlandı |  |
 | T-21 | D | 6 | planlandı |  |
 | T-22 | O | 5 | planlandı |  |
-| T-23 | O | 5 | planlandı |  |
+| T-23 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::runtime` sürükleyerek canlı sıraya dizme (`DragState`, `session_order` + `SettingChange::TaskbarPinned`) ve adadan dışarı bırakınca sabitlemeyi kaldırma (`taskbar-drag-unpin`) |
 | X-10 | O | 4 | yapıldı (kullanıcı denedi 2026-12-16) | ADR 0045; `Win+Alt+S` (`HotkeySlot::Screenshot`, S-08), `ng_platform::capture` (GDI `BitBlt` + `NotchGlow.RegionCapture` + WIC PNG + canlı `window_frame_state`), `ng_platform::record` (`Mp4Writer` / Windows Media Foundation H.264 MP4, `RecordTarget::Window` canlı taşıma/boyut/kapanış takibi), `ng_mod_shelf::ToolsModule` (2 adımlı `CaptureKind` seçimi + tür başına hatırlanan alan varsayılanları, `0/3/10 sn` gecikme, son 4 öğe), `ng_notch::tools` (`246:5954`, `"Yakala · <alan>"`/`"Kaydet · <alan>"` hover alan menüsü, kapalı hapta canlı `"Kayıt · MM:SS"`, `248:21412` 4 sn kart) |
 | E-13 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; varsayılan ses çıkışı değişimi (`AudioWatch` + `PKEY_Device_FriendlyName`), kamera açılışı (`PrivacyWatch` + 8 px nokta), uyku/kilit dönüşü (`PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC` / `WM_WTSSESSION_CHANGE`, 10 sn tekilleştirme). Gece ışığı (belgelenmemiş `CloudStore`) ve mobil etkin nokta (olaysız WinRT) kapsam dışı |
 | V-07 | D | 6 | yapıldı (erkenden, Faz 2) | ADR 0023; `[[themes]]`, `.notchtheme` (TOML) içe/dışa aktarma, `ng-platform::dialog` |
