@@ -39,6 +39,7 @@ pub enum Tab {
     Look,
     Custom,
     Notch,
+    Taskbar,
     Media,
     Focus,
     SystemEvents,
@@ -51,11 +52,12 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 13] = [
+    pub const ALL: [Tab; 14] = [
         Tab::General,
         Tab::Look,
         Tab::Custom,
         Tab::Notch,
+        Tab::Taskbar,
         Tab::Media,
         Tab::Focus,
         Tab::SystemEvents,
@@ -74,6 +76,7 @@ impl Tab {
             Tab::Look => ("settings-tab-look", Icon::Gorsel),
             Tab::Custom => ("settings-tab-custom", Icon::Palet),
             Tab::Notch => ("settings-tab-notch", Icon::NotchKutu),
+            Tab::Taskbar => ("settings-tab-taskbar", Icon::Ekran),
             Tab::Media => ("settings-tab-media", Icon::Muzik),
             Tab::Focus => ("settings-tab-focus", Icon::Zamanlayici),
             Tab::SystemEvents => ("settings-tab-system", Icon::Bilgi),
@@ -172,6 +175,12 @@ pub enum Slider {
     SystemDuration,
     /// Pano geçmişi üst sınırı (R-02; 10..=200).
     ShelfLimit,
+    /// Taskbar yüksekliği (`V-06`).
+    TaskbarHeight,
+    /// Dok ikon boyutu (`V-06`).
+    TaskbarIconSize,
+    /// Ada alt boşluğu (`V-06`).
+    TaskbarBottomGap,
 }
 
 /// Ok tuşunun adımı.
@@ -180,7 +189,7 @@ pub const SLIDER_STEP: i32 = 5;
 impl Slider {
     /// En küçük ve en büyük değer.
     pub fn range(self) -> (i32, i32) {
-        use ng_core::config::{Shelf, ranges as r};
+        use ng_core::config::{Shelf, Taskbar, ranges as r};
         let pair = |(lo, hi): (u8, u8)| (i32::from(lo), i32::from(hi));
         match self {
             Slider::Surface | Slider::Grain | Slider::Tint => (0, 100),
@@ -189,6 +198,18 @@ impl Slider {
             Slider::Speed => pair(r::SPEED),
             Slider::SystemDuration => (10, 50),
             Slider::ShelfLimit => (i32::from(Shelf::MIN_LIMIT), i32::from(Shelf::MAX_LIMIT)),
+            Slider::TaskbarHeight => (
+                i32::from(Taskbar::MIN_HEIGHT),
+                i32::from(Taskbar::MAX_HEIGHT),
+            ),
+            Slider::TaskbarIconSize => (
+                i32::from(Taskbar::MIN_ICON_SIZE),
+                i32::from(Taskbar::MAX_ICON_SIZE),
+            ),
+            Slider::TaskbarBottomGap => (
+                i32::from(Taskbar::MIN_BOTTOM_GAP),
+                i32::from(Taskbar::MAX_BOTTOM_GAP),
+            ),
         }
     }
 
@@ -204,6 +225,9 @@ impl Slider {
             Slider::Speed => SettingChange::Speed(v as u8),
             Slider::SystemDuration => SettingChange::SystemDuration(v as u16 * 100),
             Slider::ShelfLimit => SettingChange::ShelfLimit(v as u16),
+            Slider::TaskbarHeight => SettingChange::TaskbarHeight(v as u16),
+            Slider::TaskbarIconSize => SettingChange::TaskbarIconSize(v as u16),
+            Slider::TaskbarBottomGap => SettingChange::TaskbarBottomGap(v as u16),
         }
     }
 }

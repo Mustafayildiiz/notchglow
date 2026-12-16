@@ -340,6 +340,8 @@ pub struct Notch {
     float: Option<FloatView>,
     /// Odak modu ve karartma pencereleri (F-01..F-06).
     focus: FocusMode,
+    /// Alt görev çubuğu açık mı (`T-24` menü etiketi için).
+    taskbar_on: bool,
     /// Ekran görüntüsü kısayolu (`X-10`).
     screenshot_hotkey: String,
     screenshot_hotkey_ok: bool,
@@ -444,6 +446,7 @@ impl Notch {
             bar: None,
             float: None,
             focus: FocusMode::new(&config.focus, hotkeys),
+            taskbar_on: config.taskbar.enabled,
             screenshot_hotkey: config.screenshot.hotkey.clone(),
             screenshot_hotkey_ok,
             views: Vec::new(),
@@ -654,6 +657,11 @@ impl Notch {
         let _ = self.events.send(Event::LookChanged { theme, tone, shape });
     }
 
+    /// Tepsi menüsü etiketi için taskbar durumunu günceller (`T-24`).
+    pub fn set_taskbar_on(&mut self, on: bool) {
+        self.taskbar_on = on;
+    }
+
     /// Değişen ayar dosyasını yeniden başlatmadan uygular (V-04): tema ve şekil, görünürlük,
     /// monitör, tetikleyiciler, kısayol, öncelik, medya ve söz ayarları, arayüz metinleri.
     /// Açık menü kapanır; süzülen söz penceresi açık kalır.
@@ -666,6 +674,7 @@ impl Notch {
         texts: Texts,
     ) {
         self.custom = *custom;
+        let _ = self.taskbar_on;
         if self.cfg.hotkey != cfg.hotkey || self.cfg.triggers.hotkey != cfg.triggers.hotkey {
             self.hotkeys.unregister(HOTKEY_ID);
             register_hotkey(self.hotkeys, cfg);

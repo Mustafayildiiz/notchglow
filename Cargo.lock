@@ -317,6 +317,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ng-taskbar"
+version = "0.4.0-beta.1"
+dependencies = [
+ "ng-anim",
+ "ng-core",
+ "ng-notch",
+ "ng-platform",
+ "ng-render",
+ "ng-theme",
+]
+
+[[package]]
 name = "ng-theme"
 version = "0.4.0-beta.1"
 dependencies = [
@@ -350,6 +362,7 @@ dependencies = [
  "ng-platform",
  "ng-render",
  "ng-settings",
+ "ng-taskbar",
 ]
 
 [[package]]

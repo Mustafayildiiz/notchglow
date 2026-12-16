@@ -111,6 +111,8 @@ pub struct Texts {
     pub tray_exit: String,
     pub tray_appearance: String,
     pub tray_settings: String,
+    pub tray_taskbar_on: String,
+    pub tray_taskbar_off: String,
     /// Güncelleme metinleri (S-09).
     pub update: UpdateTexts,
     /// Pomodoro metinleri (P-01..P-04).
@@ -185,6 +187,8 @@ impl Texts {
             tray_exit: i.t("tray-exit"),
             tray_appearance: i.t("tray-appearance"),
             tray_settings: i.t("tray-settings"),
+            tray_taskbar_on: i.t("tray-taskbar-on"),
+            tray_taskbar_off: i.t("tray-taskbar-off"),
             update: UpdateTexts {
                 check: i.t("update-check"),
                 checking: i.t("update-checking"),

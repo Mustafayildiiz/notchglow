@@ -23,6 +23,7 @@ ng-notch.workspace = true
 ng-platform.workspace = true
 ng-render.workspace = true
 ng-settings.workspace = true
+ng-taskbar.workspace = true
 
 # Geliştirici seçenekleri (ölçüm ve görsel karşılaştırma): --config, --debug-toggles,
 # --simulate-device-lost, --no-glass, --state, --update-*. Üründe kapalıdır; SRS'te karşılıkları yok.
