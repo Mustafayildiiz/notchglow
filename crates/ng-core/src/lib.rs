@@ -26,7 +26,7 @@ pub mod state;
 pub mod time;
 pub mod timer;
 
-pub use config::{CaptureKind, CaptureMode};
+pub use config::{CaptureKind, CaptureMode, TaskbarMonitors, TaskbarStyle};
 pub use event::{Event, EventBus, EventSender, Waker};
 pub use module::{Ctx, Module, ModuleError, ModuleHost, ModuleId, ModuleState};
 pub use present::{

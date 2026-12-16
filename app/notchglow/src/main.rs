@@ -236,6 +236,11 @@ fn parse_hook_source() -> ng_mod_agent::HookSource {
 }
 
 fn main() {
+    // Acil görev çubuğu kurtarma komutu (Spike 04, T-14): kilit beklemeden Windows çubuklarını gösterir.
+    if std::env::args().nth(1).as_deref() == Some("--restore-taskbar") {
+        let _ = ng_platform::taskbar::restore_taskbar_cli();
+        return;
+    }
     // Agent hook'u (ADR 0033, 0039, 0043): girdiyi kanala iletip çıkar; pencere, kilit ve günlük yok.
     // `--agent-hook-dev` geliştirme örneğinin kanalına yazar; `--source` kaynağı açıkça belirtir.
     if let Some(arg) = std::env::args().nth(1)
@@ -568,6 +573,7 @@ fn main() {
             // Oturum kapanırken süreç bu iletiden hemen sonra bitirilebilir: modüller
             // (süren seansın kaydı) burada kapatılır.
             Signal::EndSession => {
+                ng_platform::taskbar::restore_if_hidden();
                 loop_host.borrow_mut().shutdown_all();
                 return Control::Quit;
             }
@@ -660,6 +666,8 @@ fn main() {
             Signal::ClipboardUpdate => {
                 let _ = tx.send(Event::ClipboardUpdate);
             }
+            // Faz 5 Dilim 2 (`ng-taskbar`) bağlandığında işlenecek platform sinyalleri.
+            Signal::TaskbarCreated | Signal::TaskbarWindows | Signal::TaskbarTrayShown => {}
         }
         if notch.is_none() {
             tray.set_fallback_exit(&exit_label);
@@ -907,6 +915,7 @@ fn main() {
     });
 
     host.borrow_mut().shutdown_all();
+    ng_platform::taskbar::restore_if_hidden();
     logging::info("app", "stopped");
     if restart.get()
         && let Some(s) = &updater
@@ -922,6 +931,7 @@ fn main() {
 /// Panik mesajı ve konumu kişisel veri içerebileceği için yalnızca sabit bir tür yazılır.
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|_info| {
+        ng_platform::taskbar::restore_if_hidden();
         logging::error("app", "panic");
     }));
 }
