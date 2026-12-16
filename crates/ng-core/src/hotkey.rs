@@ -13,24 +13,45 @@ pub enum HotkeySlot {
     Focus,
     /// Ekran görüntüsü al (X-10).
     Screenshot,
+    /// Pencere yerleşimi menüsünü aç (T-18).
+    SnapLayout,
 }
 
 impl HotkeySlot {
-    pub const ALL: [HotkeySlot; 3] = [HotkeySlot::Notch, HotkeySlot::Focus, HotkeySlot::Screenshot];
+    pub const ALL: [HotkeySlot; 4] = [
+        HotkeySlot::Notch,
+        HotkeySlot::Focus,
+        HotkeySlot::Screenshot,
+        HotkeySlot::SnapLayout,
+    ];
 
     const fn bit(self) -> u8 {
         match self {
             HotkeySlot::Notch => 1,
             HotkeySlot::Focus => 2,
             HotkeySlot::Screenshot => 4,
+            HotkeySlot::SnapLayout => 8,
         }
     }
 
-    pub const fn others(self) -> [HotkeySlot; 2] {
+    pub const fn others(self) -> [HotkeySlot; 3] {
         match self {
-            HotkeySlot::Notch => [HotkeySlot::Focus, HotkeySlot::Screenshot],
-            HotkeySlot::Focus => [HotkeySlot::Notch, HotkeySlot::Screenshot],
-            HotkeySlot::Screenshot => [HotkeySlot::Notch, HotkeySlot::Focus],
+            HotkeySlot::Notch => [
+                HotkeySlot::Focus,
+                HotkeySlot::Screenshot,
+                HotkeySlot::SnapLayout,
+            ],
+            HotkeySlot::Focus => [
+                HotkeySlot::Notch,
+                HotkeySlot::Screenshot,
+                HotkeySlot::SnapLayout,
+            ],
+            HotkeySlot::Screenshot => {
+                [HotkeySlot::Notch, HotkeySlot::Focus, HotkeySlot::SnapLayout]
+            }
+            HotkeySlot::SnapLayout => {
+                [HotkeySlot::Notch, HotkeySlot::Focus, HotkeySlot::Screenshot]
+            }
         }
     }
 }
@@ -89,7 +110,15 @@ mod tests {
         assert!(!blocked(HotkeySlot::Notch));
         assert_eq!(
             HotkeySlot::Notch.others(),
-            [HotkeySlot::Focus, HotkeySlot::Screenshot]
+            [
+                HotkeySlot::Focus,
+                HotkeySlot::Screenshot,
+                HotkeySlot::SnapLayout
+            ]
         );
+        set_blocked(HotkeySlot::SnapLayout, true);
+        assert!(blocked(HotkeySlot::SnapLayout));
+        set_blocked(HotkeySlot::SnapLayout, false);
+        assert!(!blocked(HotkeySlot::SnapLayout));
     }
 }

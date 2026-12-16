@@ -3,8 +3,9 @@
 
 use ng_core::config::{
     Config, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY, DEFAULT_OPEN_MODULE, DEFAULT_SCREENSHOT_HOTKEY,
-    FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, ProgressStyle,
-    ShapeChoice, TaskbarMonitors, TaskbarStyle, ThemeChoice, ToneChoice, Visibility,
+    DEFAULT_SNAP_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode,
+    OpenScreen, ProgressStyle, ShapeChoice, TaskbarMonitors, TaskbarStyle, ThemeChoice, ToneChoice,
+    Visibility,
 };
 use ng_core::hotkey::HotkeySlot;
 use ng_core::i18n::{FluentArgs, I18n, Language};
@@ -193,6 +194,7 @@ pub struct State {
     pub notch_blocked: bool,
     pub focus_blocked: bool,
     pub screenshot_blocked: bool,
+    pub snap_blocked: bool,
     /// Takvim bağlantılarının durumu (ayar sırasıyla; boşsa henüz bilinmiyor).
     pub calendar: Vec<ng_core::CalendarSourceStatus>,
     /// Panodaki metin (takvim adresi eklerken okunur).
@@ -1404,6 +1406,11 @@ impl Builder<'_> {
                     c.screenshot.hotkey.as_str(),
                     self.state.screenshot_blocked,
                 ),
+                HotkeySlot::SnapLayout => (
+                    "settings-keys-snap",
+                    c.taskbar.snap_hotkey.as_str(),
+                    self.state.snap_blocked,
+                ),
             };
             let capturing = self.ui.capture == Some(slot);
             let mut title = self.t(name);
@@ -1456,10 +1463,11 @@ impl Builder<'_> {
         self.heading("settings-keys-rules");
         self.info_row(Icon::Bilgi, "settings-keys-rules-info");
         let defaults = format!(
-            "{}, {}, {}",
+            "{}, {}, {}, {}",
             hotkey_text(DEFAULT_HOTKEY, ""),
             hotkey_text(DEFAULT_FOCUS_HOTKEY, ""),
-            hotkey_text(DEFAULT_SCREENSHOT_HOTKEY, "")
+            hotkey_text(DEFAULT_SCREENSHOT_HOTKEY, ""),
+            hotkey_text(DEFAULT_SNAP_HOTKEY, "")
         );
         let title = self.t("settings-keys-reset");
         self.button_row(

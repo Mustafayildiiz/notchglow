@@ -8,7 +8,10 @@
 pub mod dock;
 pub mod layout;
 pub mod paint;
+pub mod preview;
 pub mod runtime;
+pub mod snap;
 pub mod visibility;
 
-pub use runtime::{TIMER_BASE, Taskbar};
+pub use preview::PreviewTexts;
+pub use runtime::{HOTKEY_SNAP, TIMER_BASE, Taskbar};

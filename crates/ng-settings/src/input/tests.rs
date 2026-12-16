@@ -33,6 +33,7 @@ fn state() -> State {
         clip: None,
         focus_blocked: false,
         screenshot_blocked: false,
+        snap_blocked: false,
         notify_access: NotifyAccess::NoIdentity,
         notify_apps: Vec::new(),
         notify_identity_msix_ready: false,
