@@ -414,6 +414,7 @@ fn main() {
         .register(Box::new(ng_mod_shelf::ToolsModule::new(
             ng_mod_shelf::ToolsSettings {
                 save_dir: ng_platform::capture::screenshots_dir(),
+                video_dir: ng_platform::capture::videos_dir(),
                 config: cfg.screenshot.clone(),
             },
         )));

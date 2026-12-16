@@ -165,7 +165,7 @@ impl ViewState {
             || self.calendar().is_some_and(|c| !c.pill)
             || self.agent().is_some_and(|a| !a.lit)
             || self.shelf().is_some()
-            || self.tools().is_some()
+            || self.tools().is_some_and(|t| t.recording_secs.is_none())
             || self.notify().is_some()
     }
 
@@ -843,13 +843,14 @@ pub enum NotifyCommand {
     UnregisterIdentity,
 }
 
-/// Son alınan ekran görüntüsü önizlemesi (`X-10`).
+/// Son alınan ekran görüntüsü veya video kaydı önizlemesi (`X-10`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenshotItem {
     pub path: String,
     pub thumb: Option<ImageHandle>,
     pub width: u32,
     pub height: u32,
+    pub is_video: bool,
 }
 
 /// Açık Araçlar / Ekran görüntüsü paneli verisi (`X-10`, Figma `246:5954`).
@@ -859,24 +860,27 @@ pub struct ScreenshotDetail {
     pub delay_secs: u8,
     pub include_cursor: bool,
     pub countdown: Option<u8>,
+    pub recording_secs: Option<u32>,
     pub save_label: String,
     pub recent: Vec<ScreenshotItem>,
 }
 
-/// Ekran görüntüsü alındı bildirim durumu (`X-10`).
+/// Ekran görüntüsü / kayıt alındı bildirim durumu (`X-10`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CaptureToastStatus {
     #[default]
     Copied,
+    Saved,
     AddedToShelf,
     Shared,
 }
 
-/// Kısa genişleme ekran görüntüsü bildirimi (`X-10`, Figma `248:21412`).
+/// Kısa genişleme ekran görüntüsü / kayıt bildirimi (`X-10`, Figma `248:21412`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaptureToast {
     pub path: String,
     pub thumb: Option<ImageHandle>,
+    pub is_video: bool,
     pub status: CaptureToastStatus,
 }
 
@@ -887,6 +891,7 @@ pub enum ToolsCommand {
     SetDelay(u8),
     ToggleCursor,
     Capture,
+    StopRecording,
     CancelCountdown,
     OpenRecent(usize),
     OpenFolder,

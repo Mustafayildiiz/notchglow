@@ -573,6 +573,7 @@ pub enum CaptureMode {
     Region,
     Window,
     FullScreen,
+    Record,
 }
 
 /// Ekran görüntüsü aracı ayarları (`X-10`).
@@ -1644,6 +1645,9 @@ font = 110
         assert_eq!(parsed.screenshot.mode, CaptureMode::Window);
         assert_eq!(parsed.screenshot.delay_secs, 3);
         assert!(parsed.screenshot.include_cursor);
+
+        let rec: Config = toml::from_str("[screenshot]\nmode = \"record\"\n").unwrap();
+        assert_eq!(rec.screenshot.mode, CaptureMode::Record);
     }
 
     #[test]

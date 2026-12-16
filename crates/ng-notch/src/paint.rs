@@ -448,8 +448,10 @@ pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>) {
     if let Some(d) = c.content.and_then(|v| v.tools()) {
         if c.phase == Phase::Open {
             tabs(p, c);
+            tools::content(p, c, d);
+        } else if matches!(c.phase, Phase::Closed | Phase::Hover) {
+            tools::paint_pill(p, c, d);
         }
-        tools::content(p, c, d);
         paint_privacy_dots(p, c);
         focus_ring(p, c);
         return;

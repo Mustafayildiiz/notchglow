@@ -294,8 +294,8 @@ Yeni bir belirsizlik çıkarsa buraya "Açık soru" olarak ekle ve kullanıcıya
 
 ### Araçlar › Ekran Görüntüsü (`X-10`; ADR 0045; Figma `246:5954`, `248:21412`)
 
-- Açık panel (`TAB_TOOLS = 6`, `Icon::Araclar`, `400×242` DIP): üstte `Bölge / Pencere / Tam ekran` mod seçimi (`Icon::Gorsel`, `Pencere`, `Ekran`), altında `Gecikme` rozetleri (`Yok`, `3 sn`, `10 sn`) ve `İmleç` anahtarı (`40×20`), ortada son 4 yakalama küçük resmi (`84×52`), altta tıklanabilir kayıt klasörü ve `"Yakala"` düğmesi (gecikmede `"İptal (N)"`).
-- Yakalama: `Win+Alt+S` (`Ayarlar › Kısayollar` üzerinden düzenlenebilir) veya `"Yakala"` düğmesiyle başlar. Yakalama öncesi açık panel gizlenir; yakalanan PNG `FOLDERID_Screenshots` içine kaydedilir ve `SELF_SEQ` yankı korumasıyla panoya kopyalanır, ardından `400×60` `"Ekran görüntüsü alındı"` kartı 4 sn gösterilir. (`Kayıt` video özelliği sonraki takip dilimine ayrılmıştır.)
+- Açık panel (`TAB_TOOLS = 6`, `Icon::Araclar`, `400×242` DIP): üstte `Bölge / Pencere / Tam ekran / Kayıt` mod seçimi (`Icon::Gorsel`, `Pencere`, `Ekran`, `Kamera`), altında `Gecikme` rozetleri (`Yok`, `3 sn`, `10 sn`) ve `İmleç` anahtarı (`40×20`), ortada son 4 yakalama küçük resmi (`84×52`; video öğelerinde kamera rozeti), altta tıklanabilir kayıt klasörü ve `"Yakala"` / `"Kaydet"` düğmesi (gecikmede `"İptal (N)"`, kayıt sürerken kırmızı `"Durdur (MM:SS)"`).
+- Yakalama ve Kayıt: `Win+Alt+S` (`Ayarlar › Kısayollar` üzerinden düzenlenebilir) veya panel düğmesiyle başlar. Yakalama öncesi açık panel gizlenir; ekran görüntüleri `FOLDERID_Screenshots` içine PNG + panoya PNG olarak, video kayıtları ise bölge (`>= 16×16`) veya `Enter` ile etkin monitör seçildikten sonra `FOLDERID_Videos\Captures` altına H.264 `.mp4` (`30 fps`, Windows Media Foundation `IMFSinkWriter`) olarak kaydedilir. Kayıt sürerken kapalı/hover hapta kırmızı kayıt noktası + `"Kayıt · MM:SS"` görünür; bitişte `400×60` bildirim kartı 4 sn gösterilir (**Rafa ekle / Kopyala / Paylaş**).
 
 ### Uygulama Bildirimleri (`U-01..U-04`; ADR 0007; Figma `248:21238`, `246:5374`, `246:5567`, `250:135169`, `250:135387`)
 

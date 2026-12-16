@@ -17,9 +17,11 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE,
+    ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN,
 };
-use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{
+    FOLDERID_Screenshots, FOLDERID_Videos, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DI_NORMAL, DefWindowProcW,
     DestroyWindow, DispatchMessageW, DrawIconEx, GWLP_USERDATA, GetCursorInfo, GetCursorPos,
@@ -38,9 +40,11 @@ use crate::guard::guarded;
 use crate::wide::wide;
 
 /// Ekran görüntüsü PNG üst sınırı (64 MB; büyük yüksek DPI ekranlar için).
-const MAX_CAPTURE_PNG_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_CAPTURE_PNG_BYTES: usize = 64 * 1024 * 1024;
 /// Bölge seçim penceresi en küçük onay boyutu (piksel).
 const MIN_REGION_PX: i32 = 4;
+/// Video kaydı için en küçük bölge boyutu (piksel).
+const MIN_RECORD_REGION_PX: i32 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedImage {
@@ -65,6 +69,25 @@ pub fn screenshots_dir() -> Option<PathBuf> {
     known.or_else(|| {
         std::env::var_os("USERPROFILE")
             .map(|home| PathBuf::from(home).join("Pictures").join("Screenshots"))
+    })
+}
+
+/// Video kayıtlarının kaydedileceği klasörü döner (`Videos\Captures`).
+pub fn videos_dir() -> Option<PathBuf> {
+    // SAFETY: Bilinen klasör GUID'i ve yerel çıkış göstericisi; başarılıysa `CoTaskMemFree` ile bırakılır.
+    let known = unsafe {
+        SHGetKnownFolderPath(&FOLDERID_Videos, KNOWN_FOLDER_FLAG(0), None)
+            .ok()
+            .and_then(|pwstr| {
+                let s = pwstr.to_string().ok();
+                CoTaskMemFree(Some(pwstr.0.cast()));
+                s.filter(|p| !p.is_empty())
+                    .map(|p| PathBuf::from(p).join("Captures"))
+            })
+    };
+    known.or_else(|| {
+        std::env::var_os("USERPROFILE")
+            .map(|home| PathBuf::from(home).join("Videos").join("Captures"))
     })
 }
 
@@ -131,8 +154,8 @@ pub fn capture_rect(rect: RectPx, include_cursor: bool) -> Option<CapturedImage>
     }
 }
 
-/// İmlecin bulunduğu monitörün tamamını yakalar (`X-10`).
-pub fn capture_screen_at_cursor(include_cursor: bool) -> Option<CapturedImage> {
+/// İmlecin bulunduğu monitörün piksel dikdörtgenini döner.
+pub fn cursor_monitor_rect() -> Option<RectPx> {
     let mut pt = POINT::default();
     // SAFETY: `pt` yereldir ve yalnızca okunur.
     let has_pt = unsafe { GetCursorPos(&mut pt) }.is_ok();
@@ -149,7 +172,13 @@ pub fn capture_screen_at_cursor(include_cursor: bool) -> Option<CapturedImage> {
     } else {
         crate::monitor::primary()
     }?;
-    capture_rect(mon.rect, include_cursor)
+    Some(mon.rect)
+}
+
+/// İmlecin bulunduğu monitörün tamamını yakalar (`X-10`).
+pub fn capture_screen_at_cursor(include_cursor: bool) -> Option<CapturedImage> {
+    let rect = cursor_monitor_rect()?;
+    capture_rect(rect, include_cursor)
 }
 
 /// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) yakalar; yoksa etkin ekranı yakalar.
@@ -176,9 +205,40 @@ pub fn select_region_and_capture(include_cursor: bool) -> Option<CapturedImage> 
     let shot = capture_rect(vrect, include_cursor)?;
     let dim_bgra = dim_pixels(&shot.bgra);
 
-    let mut state = RegionState::new(&shot, &dim_bgra)?;
+    let mut state = RegionState::new(&shot, &dim_bgra, false)?;
     run_region_overlay(vrect, &mut state);
     state.finish_crop(&shot)
+}
+
+/// Video kaydı için kullanıcıdan bölge (veya `Enter` ile etkin monitör) dikdörtgenini alır.
+/// `Esc` veya sağ tık ile iptalde `None`.
+pub fn select_region_rect() -> Option<RectPx> {
+    // SAFETY: Salt okunur sistem metrikleri.
+    let vrect = unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        RectPx::new(left, top, left + vw, top + vh)
+    };
+    let shot = capture_rect(vrect, false)?;
+    let dim_bgra = dim_pixels(&shot.bgra);
+
+    let mut state = RegionState::new(&shot, &dim_bgra, true)?;
+    run_region_overlay(vrect, &mut state);
+    if state.accepted_screen {
+        return cursor_monitor_rect();
+    }
+    let (x, y, w, h) = state.accepted?;
+    if w < MIN_RECORD_REGION_PX || h < MIN_RECORD_REGION_PX {
+        return None;
+    }
+    Some(RectPx::new(
+        vrect.left + x,
+        vrect.top + y,
+        vrect.left + x + w,
+        vrect.top + y + h,
+    ))
 }
 
 /// `32bpp BGRA` piksel tamponunu PNG'ye kodlar.
@@ -230,7 +290,7 @@ fn dim_pixels(bgra: &[u8]) -> Vec<u8> {
 
 /// # Safety
 /// `mem_dc` geçerli bir bellek bağlamı olmalıdır.
-unsafe fn draw_cursor_onto(mem_dc: HDC, rect: RectPx) {
+pub(crate) unsafe fn draw_cursor_onto(mem_dc: HDC, rect: RectPx) {
     let mut ci = CURSORINFO {
         cbSize: size_of::<CURSORINFO>() as u32,
         ..Default::default()
@@ -259,7 +319,7 @@ unsafe fn draw_cursor_onto(mem_dc: HDC, rect: RectPx) {
     }
 }
 
-fn top_down_bmi(w: i32, h: i32) -> BITMAPINFO {
+pub(crate) fn top_down_bmi(w: i32, h: i32) -> BITMAPINFO {
     BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -377,6 +437,8 @@ struct RegionState {
     start: (i32, i32),
     curr: (i32, i32),
     accepted: Option<(i32, i32, i32, i32)>,
+    allow_enter: bool,
+    accepted_screen: bool,
 }
 
 impl Drop for RegionState {
@@ -398,7 +460,7 @@ impl Drop for RegionState {
 }
 
 impl RegionState {
-    fn new(shot: &CapturedImage, dim_bgra: &[u8]) -> Option<Self> {
+    fn new(shot: &CapturedImage, dim_bgra: &[u8], allow_enter: bool) -> Option<Self> {
         let w = i32::try_from(shot.width).ok()?;
         let h = i32::try_from(shot.height).ok()?;
         let font_name = wide("Segoe UI");
@@ -445,6 +507,8 @@ impl RegionState {
                 start: (0, 0),
                 curr: (0, 0),
                 accepted: None,
+                allow_enter,
+                accepted_screen: false,
             })
         }
     }
@@ -740,6 +804,14 @@ unsafe extern "system" fn region_wndproc(
                     }
                     PostQuitMessage(0);
                 }
+                LRESULT(0)
+            }
+            WM_KEYDOWN
+                if wparam.0 == usize::from(VK_RETURN.0) && state.allow_enter && !state.dragging =>
+            {
+                state.accepted_screen = true;
+                // SAFETY: Enter ile tam ekran seçimi; mesaj döngüsü kapatılır.
+                unsafe { PostQuitMessage(0) };
                 LRESULT(0)
             }
             WM_KEYDOWN if wparam.0 == usize::from(VK_ESCAPE.0) => {
