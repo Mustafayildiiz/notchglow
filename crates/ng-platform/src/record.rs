@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    GetDC, GetDIBits, HBITMAP, HDC, ReleaseDC, SRCCOPY, SelectObject,
+    BLACKNESS, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GetDC, GetDIBits, HALFTONE, HBITMAP, HDC, PatBlt, ReleaseDC, SRCCOPY,
+    SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMFByteStream, IMFMediaBuffer, IMFMediaType, IMFSinkWriter, MF_MT_AVG_BITRATE,
@@ -25,11 +26,50 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::core::PCWSTR;
 
-use crate::capture::{MAX_CAPTURE_PNG_BYTES, draw_cursor_onto, top_down_bmi};
+use crate::capture::{
+    MAX_CAPTURE_PNG_BYTES, WindowState, draw_cursor_mapped, draw_cursor_onto, top_down_bmi,
+    window_frame_state,
+};
 use crate::clipboard::encode_bgra_to_png_with_limit;
 use crate::com::MtaGuard;
 use crate::geom::RectPx;
 use crate::wide::wide;
+use crate::window::Hwnd;
+
+/// Ekran kaydının izleyeceği hedef.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordTarget {
+    /// Sabit ekran dikdörtgeni (Bölge veya Tam ekran).
+    Rect(RectPx),
+    /// Canlı pencereyi her karede güncel konumuyla takip eder.
+    Window { hwnd: Hwnd, initial: RectPx },
+}
+
+impl RecordTarget {
+    pub const fn initial_rect(self) -> RectPx {
+        match self {
+            Self::Rect(r) | Self::Window { initial: r, .. } => r,
+        }
+    }
+}
+
+fn fit_into_frame(src_w: i32, src_h: i32, dst_w: i32, dst_h: i32) -> RectPx {
+    if src_w == dst_w && src_h == dst_h {
+        return RectPx::new(0, 0, dst_w, dst_h);
+    }
+    let sw = i64::from(src_w.max(1));
+    let sh = i64::from(src_h.max(1));
+    let dw = i64::from(dst_w.max(1));
+    let dh = i64::from(dst_h.max(1));
+    let (fw, fh) = if sw * dh >= sh * dw {
+        (dw, (sh * dw / sw).max(1))
+    } else {
+        ((sw * dh / sh).max(1), dh)
+    };
+    let x = ((dw - fw) / 2) as i32;
+    let y = ((dh - fh) / 2) as i32;
+    RectPx::new(x, y, x + fw as i32, y + fh as i32)
+}
 
 /// Tamamlanan ekran kaydı özeti.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,7 +288,7 @@ impl Mp4Writer {
     }
 }
 
-/// Verilen ekran dikdörtgenini `stop` bayrağı kalkana kadar `fps` hızında MP4 olarak kaydeder.
+/// Verilen sabit ekran dikdörtgenini `stop` bayrağı kalkana kadar `fps` hızında MP4 olarak kaydeder.
 /// Durdurulunca MP4 mühürlenir; sıfır kare veya hata durumunda yarım dosya silinip `None` döner.
 pub fn record_rect_to_mp4(
     rect: RectPx,
@@ -256,20 +296,35 @@ pub fn record_rect_to_mp4(
     include_cursor: bool,
     fps: u32,
     stop: &AtomicBool,
+    on_tick: impl FnMut(u32),
+) -> Option<RecordedVideo> {
+    record_target_to_mp4(
+        RecordTarget::Rect(rect),
+        path,
+        include_cursor,
+        fps,
+        stop,
+        on_tick,
+    )
+}
+
+/// Verilen hedefi (`Rect` veya canlı `Window`) `stop` bayrağı kalkana kadar `fps` hızında MP4 olarak kaydeder.
+/// Pencere modunda hedef pencere taşındıkça güncel konumundan yakalanır; boyut değişirse oran korunarak sığdırılır.
+pub fn record_target_to_mp4(
+    target: RecordTarget,
+    path: &Path,
+    include_cursor: bool,
+    fps: u32,
+    stop: &AtomicBool,
     mut on_tick: impl FnMut(u32),
 ) -> Option<RecordedVideo> {
+    let initial = target.initial_rect();
     // H.264 4:2:0 kodlayıcıları çift genişlik ve yükseklik ister.
-    let w = (rect.width() & !1).max(0) as u32;
-    let h = (rect.height() & !1).max(0) as u32;
+    let w = (initial.width() & !1).max(0) as u32;
+    let h = (initial.height() & !1).max(0) as u32;
     if w < 16 || h < 16 {
         return None;
     }
-    let aligned = RectPx::new(
-        rect.left,
-        rect.top,
-        rect.left + w as i32,
-        rect.top + h as i32,
-    );
 
     let mut writer = match Mp4Writer::create(path, w, h, fps) {
         Ok(w) => w,
@@ -310,6 +365,8 @@ pub fn record_rect_to_mp4(
             return None;
         }
         let old = SelectObject(mem_dc, bmp.into());
+        let _ = SetStretchBltMode(mem_dc, HALFTONE);
+        let _ = SetBrushOrgEx(mem_dc, 0, 0, None);
         (screen_dc, mem_dc, bmp, old)
     };
 
@@ -320,53 +377,113 @@ pub fn record_rect_to_mp4(
     let mut last_sec = 0u32;
     let mut first_frame_png = None;
     let mut wrote_ok = true;
+    let mut has_frame = false;
 
     while !stop.load(Ordering::Acquire) {
-        // SAFETY: `mem_dc` ve `bmp`, döngü boyunca `w × h` boyutunda geçerlidir.
-        let got = unsafe {
-            let ok = BitBlt(
-                mem_dc,
-                0,
-                0,
-                w as i32,
-                h as i32,
-                Some(screen_dc),
-                aligned.left,
-                aligned.top,
-                SRCCOPY,
-            )
-            .is_ok();
-            if ok && include_cursor {
-                draw_cursor_onto(mem_dc, aligned);
-            }
-            if ok {
-                let _ = SelectObject(mem_dc, old);
-                let scan = GetDIBits(
-                    mem_dc,
-                    bmp,
-                    0,
-                    h,
-                    Some(bgra.as_mut_ptr().cast()),
-                    &mut bmi,
-                    DIB_RGB_COLORS,
-                );
-                let _ = SelectObject(mem_dc, bmp.into());
-                scan != 0
-            } else {
-                false
-            }
+        enum FrameAction {
+            Capture(RectPx),
+            HoldLast,
+            Stop,
+        }
+
+        let action = match target {
+            RecordTarget::Rect(r) => FrameAction::Capture(RectPx::new(
+                r.left,
+                r.top,
+                r.left + w as i32,
+                r.top + h as i32,
+            )),
+            RecordTarget::Window { hwnd, .. } => match window_frame_state(hwnd) {
+                WindowState::Visible(cur) => FrameAction::Capture(cur),
+                WindowState::Hidden => FrameAction::HoldLast,
+                WindowState::Closed => FrameAction::Stop,
+            },
         };
 
-        if got {
-            for px in bgra.chunks_exact_mut(4) {
-                px[3] = 0xFF;
+        match action {
+            FrameAction::Stop => break,
+            FrameAction::HoldLast => {
+                if has_frame && writer.write_bgra_frame(&bgra).is_err() {
+                    wrote_ok = false;
+                    break;
+                }
             }
-            if first_frame_png.is_none() {
-                first_frame_png = encode_bgra_to_png_with_limit(w, h, &bgra, MAX_CAPTURE_PNG_BYTES);
-            }
-            if writer.write_bgra_frame(&bgra).is_err() {
-                wrote_ok = false;
-                break;
+            FrameAction::Capture(cur) => {
+                // SAFETY: `mem_dc` ve `bmp`, döngü boyunca `w × h` boyutunda geçerlidir.
+                let got = unsafe {
+                    let ok = if (cur.width() & !1) == w as i32 && (cur.height() & !1) == h as i32 {
+                        let aligned =
+                            RectPx::new(cur.left, cur.top, cur.left + w as i32, cur.top + h as i32);
+                        let res = BitBlt(
+                            mem_dc,
+                            0,
+                            0,
+                            w as i32,
+                            h as i32,
+                            Some(screen_dc),
+                            aligned.left,
+                            aligned.top,
+                            SRCCOPY,
+                        )
+                        .is_ok();
+                        if res && include_cursor {
+                            draw_cursor_onto(mem_dc, aligned);
+                        }
+                        res
+                    } else {
+                        let _ = PatBlt(mem_dc, 0, 0, w as i32, h as i32, BLACKNESS);
+                        let dst = fit_into_frame(cur.width(), cur.height(), w as i32, h as i32);
+                        let res = StretchBlt(
+                            mem_dc,
+                            dst.left,
+                            dst.top,
+                            dst.width(),
+                            dst.height(),
+                            Some(screen_dc),
+                            cur.left,
+                            cur.top,
+                            cur.width(),
+                            cur.height(),
+                            SRCCOPY,
+                        )
+                        .as_bool();
+                        if res && include_cursor {
+                            draw_cursor_mapped(mem_dc, cur, dst);
+                        }
+                        res
+                    };
+                    if ok {
+                        let _ = SelectObject(mem_dc, old);
+                        let scan = GetDIBits(
+                            mem_dc,
+                            bmp,
+                            0,
+                            h,
+                            Some(bgra.as_mut_ptr().cast()),
+                            &mut bmi,
+                            DIB_RGB_COLORS,
+                        );
+                        let _ = SelectObject(mem_dc, bmp.into());
+                        scan != 0
+                    } else {
+                        false
+                    }
+                };
+
+                if got {
+                    for px in bgra.chunks_exact_mut(4) {
+                        px[3] = 0xFF;
+                    }
+                    has_frame = true;
+                    if first_frame_png.is_none() {
+                        first_frame_png =
+                            encode_bgra_to_png_with_limit(w, h, &bgra, MAX_CAPTURE_PNG_BYTES);
+                    }
+                    if writer.write_bgra_frame(&bgra).is_err() {
+                        wrote_ok = false;
+                        break;
+                    }
+                }
             }
         }
 
@@ -410,6 +527,22 @@ pub fn record_rect_to_mp4(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_into_frame_preserves_aspect_and_centers() {
+        assert_eq!(
+            fit_into_frame(1000, 700, 1000, 700),
+            RectPx::new(0, 0, 1000, 700)
+        );
+        assert_eq!(
+            fit_into_frame(1000, 500, 500, 500),
+            RectPx::new(0, 125, 500, 375)
+        );
+        assert_eq!(
+            fit_into_frame(500, 1000, 500, 500),
+            RectPx::new(125, 0, 375, 500)
+        );
+    }
 
     #[test]
     fn writes_valid_mp4_from_synthetic_frames() {

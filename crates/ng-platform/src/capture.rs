@@ -5,6 +5,9 @@ use std::mem::size_of;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACKNESS, BeginPaint, BitBlt, CLEARTYPE_QUALITY,
     CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
@@ -25,12 +28,13 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DI_NORMAL, DefWindowProcW,
     DestroyWindow, DispatchMessageW, DrawIconEx, GWLP_USERDATA, GetCursorInfo, GetCursorPos,
-    GetIconInfo, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HCURSOR, ICONINFO, IDC_CROSS,
-    LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, TranslateMessage, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_PAINT,
-    WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetIconInfo, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HCURSOR,
+    ICONINFO, IDC_CROSS, IsIconic, IsWindow, IsWindowVisible, LoadCursorW, MSG, PostQuitMessage,
+    RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SW_SHOW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+    WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -38,6 +42,7 @@ use crate::clipboard::encode_bgra_to_png_with_limit;
 use crate::geom::RectPx;
 use crate::guard::guarded;
 use crate::wide::wide;
+use crate::window::Hwnd;
 
 /// Ekran görüntüsü PNG üst sınırı (64 MB; büyük yüksek DPI ekranlar için).
 pub(crate) const MAX_CAPTURE_PNG_BYTES: usize = 64 * 1024 * 1024;
@@ -181,16 +186,74 @@ pub fn capture_screen_at_cursor(include_cursor: bool) -> Option<CapturedImage> {
     capture_rect(rect, include_cursor)
 }
 
-/// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) dikdörtgen olarak döner; yoksa etkin monitörü döner.
-pub fn foreground_window_rect() -> Option<RectPx> {
+/// Ön plandaki pencereyi (tanıtıcısı ve DWM genişletilmiş çerçevesiyle) döner;
+/// yalnızca video kaydına uygun görünür/yeterli boyuttaki pencereler kabul edilir.
+pub fn foreground_window_target() -> Option<(Hwnd, RectPx)> {
     crate::shell::foreground()
         .filter(|f| {
             !f.ignorable
                 && f.rect.width() >= MIN_RECORD_REGION_PX
                 && f.rect.height() >= MIN_RECORD_REGION_PX
         })
-        .map(|f| f.rect)
+        .map(|f| (f.hwnd, f.rect))
+}
+
+/// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) dikdörtgen olarak döner; yoksa etkin monitörü döner.
+pub fn foreground_window_rect() -> Option<RectPx> {
+    foreground_window_target()
+        .map(|(_, r)| r)
         .or_else(cursor_monitor_rect)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowState {
+    Visible(RectPx),
+    Hidden,
+    Closed,
+}
+
+/// Canlı video kaydı sırasında takip edilen pencerenin anlık görünürlük ve çerçeve durumunu sorgular.
+pub(crate) fn window_frame_state(hwnd: Hwnd) -> WindowState {
+    let raw = HWND(hwnd.raw() as *mut _);
+    // SAFETY: `raw` geçersizse erken dönülür; tüm çıkış yapıları yereldir.
+    unsafe {
+        if raw.is_invalid() || !IsWindow(Some(raw)).as_bool() {
+            return WindowState::Closed;
+        }
+        if IsIconic(raw).as_bool() || !IsWindowVisible(raw).as_bool() {
+            return WindowState::Hidden;
+        }
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(
+            raw,
+            DWMWA_CLOAKED,
+            std::ptr::from_mut(&mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return WindowState::Hidden;
+        }
+        let mut r = RECT::default();
+        let has_rect = DwmGetWindowAttribute(
+            raw,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            std::ptr::from_mut(&mut r).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .is_ok()
+            || GetWindowRect(raw, &mut r).is_ok();
+        if !has_rect {
+            return WindowState::Hidden;
+        }
+        let rect = RectPx::new(r.left, r.top, r.right, r.bottom);
+        if rect.width() < MIN_RECORD_REGION_PX || rect.height() < MIN_RECORD_REGION_PX {
+            WindowState::Hidden
+        } else {
+            WindowState::Visible(rect)
+        }
+    }
 }
 
 /// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) yakalar; yoksa etkin ekranı yakalar.
@@ -320,6 +383,55 @@ pub(crate) unsafe fn draw_cursor_onto(mem_dc: HDC, rect: RectPx) {
         if GetIconInfo(ci.hCursor.into(), &mut ii).is_ok() {
             let x = ci.ptScreenPos.x - rect.left - ii.xHotspot as i32;
             let y = ci.ptScreenPos.y - rect.top - ii.yHotspot as i32;
+            let _ = DrawIconEx(mem_dc, x, y, ci.hCursor.into(), 0, 0, 0, None, DI_NORMAL);
+            if !ii.hbmMask.is_invalid() {
+                let _ = DeleteObject(ii.hbmMask.into());
+            }
+            if !ii.hbmColor.is_invalid() {
+                let _ = DeleteObject(ii.hbmColor.into());
+            }
+        }
+    }
+}
+
+/// Ölçeklenmiş pencere kaydında imleci kaynak `src` içindeyse hedef `dst` dikdörtgenine orantılı çizer.
+///
+/// # Safety
+/// `mem_dc` geçerli bir bellek bağlamı olmalıdır.
+pub(crate) unsafe fn draw_cursor_mapped(mem_dc: HDC, src: RectPx, dst: RectPx) {
+    let sw = src.width();
+    let sh = src.height();
+    let dw = dst.width();
+    let dh = dst.height();
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+        return;
+    }
+    let mut ci = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `ci` yerel ve `cbSize` doğru başlatılmıştır.
+    if unsafe { GetCursorInfo(&mut ci) }.is_err()
+        || (ci.flags.0 & CURSOR_SHOWING.0) == 0
+        || ci.hCursor.is_invalid()
+    {
+        return;
+    }
+    if ci.ptScreenPos.x < src.left
+        || ci.ptScreenPos.x >= src.right
+        || ci.ptScreenPos.y < src.top
+        || ci.ptScreenPos.y >= src.bottom
+    {
+        return;
+    }
+    let mut ii = ICONINFO::default();
+    // SAFETY: `GetIconInfo` başarılı olursa oluşturduğu maske/renk bitmap'leri aşağıda silinir.
+    unsafe {
+        if GetIconInfo(ci.hCursor.into(), &mut ii).is_ok() {
+            let rx = i64::from(ci.ptScreenPos.x - src.left) * i64::from(dw) / i64::from(sw);
+            let ry = i64::from(ci.ptScreenPos.y - src.top) * i64::from(dh) / i64::from(sh);
+            let x = dst.left + rx as i32 - ii.xHotspot as i32;
+            let y = dst.top + ry as i32 - ii.yHotspot as i32;
             let _ = DrawIconEx(mem_dc, x, y, ci.hCursor.into(), 0, 0, 0, None, DI_NORMAL);
             if !ii.hbmMask.is_invalid() {
                 let _ = DeleteObject(ii.hbmMask.into());
@@ -893,5 +1005,10 @@ mod tests {
         // Üst kenara çok yakınken seçimin içine iner ve ekran sınırlarında kalır.
         assert_eq!(badge_rect(2, 10, 84, 24, 1920, 1080), (4, 18));
         assert_eq!(badge_rect(1890, 1070, 84, 24, 1920, 1080), (1832, 1038));
+    }
+
+    #[test]
+    fn window_frame_state_marks_invalid_handle_closed() {
+        assert_eq!(window_frame_state(Hwnd::from_raw(0)), WindowState::Closed);
     }
 }
