@@ -256,6 +256,8 @@ pub(crate) struct Ui {
     pub shelf: crate::shelf::Nav,
     /// Bildirim sekmesindeki kaydırma konumu (`U-01`).
     pub notify_scroll: usize,
+    /// Araçlar › Yakala düğmesi üstünde açık bölge seçici menüsü (`X-10`).
+    pub tools_menu: bool,
     /// Agent yanıtı için klavye bu pencerede (ADR 0037).
     pub typing: bool,
     /// Kısa genişleme HUD kaydırıcısı sürükleniyor (Ses / Parlaklık; E-03, E-09, X-04).
@@ -569,7 +571,7 @@ fn focus_ring(p: &mut Painter<'_>, c: &Ctx<'_>) {
             let Some(d) = c.content.and_then(ViewState::tools) else {
                 return;
             };
-            let Some(got) = tools::focus_rect(b, d) else {
+            let Some(got) = tools::focus_rect(b, d, c.ui.tools_menu) else {
                 return;
             };
             got

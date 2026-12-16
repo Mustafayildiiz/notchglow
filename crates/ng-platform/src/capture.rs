@@ -181,6 +181,18 @@ pub fn capture_screen_at_cursor(include_cursor: bool) -> Option<CapturedImage> {
     capture_rect(rect, include_cursor)
 }
 
+/// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) dikdörtgen olarak döner; yoksa etkin monitörü döner.
+pub fn foreground_window_rect() -> Option<RectPx> {
+    crate::shell::foreground()
+        .filter(|f| {
+            !f.ignorable
+                && f.rect.width() >= MIN_RECORD_REGION_PX
+                && f.rect.height() >= MIN_RECORD_REGION_PX
+        })
+        .map(|f| f.rect)
+        .or_else(cursor_monitor_rect)
+}
+
 /// Ön plandaki pencereyi (DWM genişletilmiş çerçevesiyle) yakalar; yoksa etkin ekranı yakalar.
 pub fn capture_foreground_window(include_cursor: bool) -> Option<CapturedImage> {
     let Some(fg) = crate::shell::foreground()

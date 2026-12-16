@@ -565,7 +565,16 @@ impl<'de> Deserialize<'de> for Shelf {
 
 pub const DEFAULT_SCREENSHOT_HOTKEY: &str = "Win+Alt+S";
 
-/// Ekran görüntüsü yakalama kipi (`X-10`).
+/// Araçlar sekmesi işlem türü: ekran görüntüsü mü yoksa ekran kaydı mı (`X-10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureKind {
+    #[default]
+    Screenshot,
+    Record,
+}
+
+/// Yakalanacak veya kaydedilecek ekran alanı (`X-10`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CaptureMode {
@@ -573,14 +582,15 @@ pub enum CaptureMode {
     Region,
     Window,
     FullScreen,
-    Record,
 }
 
-/// Ekran görüntüsü aracı ayarları (`X-10`).
+/// Ekran görüntüsü / ekran kaydı aracı ayarları (`X-10`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Screenshot {
     pub hotkey: String,
-    pub mode: CaptureMode,
+    pub kind: CaptureKind,
+    pub screenshot_mode: CaptureMode,
+    pub record_mode: CaptureMode,
     pub delay_secs: u8,
     pub include_cursor: bool,
 }
@@ -593,13 +603,31 @@ impl Screenshot {
             _ => 10,
         }
     }
+
+    /// Etkin işlem türü için son kullanılan yakalama/kayıt alanını döner.
+    pub fn active_mode(&self) -> CaptureMode {
+        match self.kind {
+            CaptureKind::Screenshot => self.screenshot_mode,
+            CaptureKind::Record => self.record_mode,
+        }
+    }
+
+    /// Etkin işlem türü için son kullanılan yakalama/kayıt alanını günceller.
+    pub fn set_active_mode(&mut self, mode: CaptureMode) {
+        match self.kind {
+            CaptureKind::Screenshot => self.screenshot_mode = mode,
+            CaptureKind::Record => self.record_mode = mode,
+        }
+    }
 }
 
 impl Default for Screenshot {
     fn default() -> Self {
         Self {
             hotkey: DEFAULT_SCREENSHOT_HOTKEY.to_owned(),
-            mode: CaptureMode::default(),
+            kind: CaptureKind::Screenshot,
+            screenshot_mode: CaptureMode::Region,
+            record_mode: CaptureMode::FullScreen,
             delay_secs: 0,
             include_cursor: false,
         }
@@ -615,11 +643,33 @@ impl<'de> Deserialize<'de> for Screenshot {
             .and_then(toml::Value::as_str)
             .map(str::trim)
             .map_or(def.hotkey, str::to_owned);
-        let mode = v
-            .get("mode")
+        let legacy_mode = v.get("mode").and_then(toml::Value::as_str);
+        let kind = v
+            .get("kind")
+            .cloned()
+            .and_then(|k| CaptureKind::deserialize(k).ok())
+            .unwrap_or_else(|| {
+                if legacy_mode == Some("record") {
+                    CaptureKind::Record
+                } else {
+                    def.kind
+                }
+            });
+        let screenshot_mode = v
+            .get("screenshot_mode")
             .cloned()
             .and_then(|m| CaptureMode::deserialize(m).ok())
-            .unwrap_or(def.mode);
+            .or_else(|| {
+                v.get("mode")
+                    .cloned()
+                    .and_then(|m| CaptureMode::deserialize(m).ok())
+            })
+            .unwrap_or(def.screenshot_mode);
+        let record_mode = v
+            .get("record_mode")
+            .cloned()
+            .and_then(|m| CaptureMode::deserialize(m).ok())
+            .unwrap_or(def.record_mode);
         let delay_secs = v
             .get("delay_secs")
             .and_then(toml::Value::as_integer)
@@ -631,7 +681,9 @@ impl<'de> Deserialize<'de> for Screenshot {
             .unwrap_or(def.include_cursor);
         Ok(Self {
             hotkey,
-            mode,
+            kind,
+            screenshot_mode,
+            record_mode,
             delay_secs,
             include_cursor,
         })
@@ -1633,7 +1685,10 @@ font = 110
     fn screenshot_defaults_and_clamps_delay() {
         let cfg = Config::default();
         assert_eq!(cfg.screenshot.hotkey, "Win+Alt+S");
-        assert_eq!(cfg.screenshot.mode, CaptureMode::Region);
+        assert_eq!(cfg.screenshot.kind, CaptureKind::Screenshot);
+        assert_eq!(cfg.screenshot.screenshot_mode, CaptureMode::Region);
+        assert_eq!(cfg.screenshot.record_mode, CaptureMode::FullScreen);
+        assert_eq!(cfg.screenshot.active_mode(), CaptureMode::Region);
         assert_eq!(cfg.screenshot.delay_secs, 0);
         assert!(!cfg.screenshot.include_cursor);
 
@@ -1642,12 +1697,24 @@ font = 110
         )
         .unwrap();
         assert_eq!(parsed.screenshot.hotkey, "Ctrl+Alt+S");
-        assert_eq!(parsed.screenshot.mode, CaptureMode::Window);
+        assert_eq!(parsed.screenshot.kind, CaptureKind::Screenshot);
+        assert_eq!(parsed.screenshot.screenshot_mode, CaptureMode::Window);
+        assert_eq!(parsed.screenshot.record_mode, CaptureMode::FullScreen);
         assert_eq!(parsed.screenshot.delay_secs, 3);
         assert!(parsed.screenshot.include_cursor);
 
-        let rec: Config = toml::from_str("[screenshot]\nmode = \"record\"\n").unwrap();
-        assert_eq!(rec.screenshot.mode, CaptureMode::Record);
+        let legacy_rec: Config = toml::from_str("[screenshot]\nmode = \"record\"\n").unwrap();
+        assert_eq!(legacy_rec.screenshot.kind, CaptureKind::Record);
+        assert_eq!(legacy_rec.screenshot.active_mode(), CaptureMode::FullScreen);
+
+        let full: Config = toml::from_str(
+            "[screenshot]\nkind = \"record\"\nscreenshot_mode = \"window\"\nrecord_mode = \"region\"\n",
+        )
+        .unwrap();
+        assert_eq!(full.screenshot.kind, CaptureKind::Record);
+        assert_eq!(full.screenshot.screenshot_mode, CaptureMode::Window);
+        assert_eq!(full.screenshot.record_mode, CaptureMode::Region);
+        assert_eq!(full.screenshot.active_mode(), CaptureMode::Region);
     }
 
     #[test]

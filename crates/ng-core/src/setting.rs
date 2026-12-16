@@ -6,10 +6,10 @@
 //! düzenlemeler korunur.
 
 use crate::config::{
-    Calendar, CalendarSource, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY, DEFAULT_HOTKEY,
-    DEFAULT_SCREENSHOT_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace, MonitorMode,
-    OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents, ThemeChoice,
-    ToneChoice, Visibility, ranges,
+    Calendar, CalendarSource, CaptureKind, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY,
+    DEFAULT_HOTKEY, DEFAULT_SCREENSHOT_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace,
+    MonitorMode, OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents,
+    ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -138,7 +138,9 @@ pub enum SettingChange {
     ScreenshotHotkey(String),
     /// Tüm kısayolları varsayılana döndürür.
     ResetHotkeys,
-    /// Ekran görüntüsü modu (`X-10`).
+    /// Ekran görüntüsü / ekran kaydı işlem türü (`X-10`).
+    ScreenshotKind(CaptureKind),
+    /// Etkin işlem türü için yakalama/kayıt alanı (`X-10`).
     ScreenshotMode(CaptureMode),
     /// Ekran görüntüsü gecikmesi (saniye: 0, 3, 10; `X-10`).
     ScreenshotDelay(u8),
@@ -332,7 +334,8 @@ impl SettingChange {
                 c.focus.hotkey = DEFAULT_FOCUS_HOTKEY.to_owned();
                 c.screenshot.hotkey = DEFAULT_SCREENSHOT_HOTKEY.to_owned();
             }
-            Self::ScreenshotMode(v) => c.screenshot.mode = *v,
+            Self::ScreenshotKind(v) => c.screenshot.kind = *v,
+            Self::ScreenshotMode(v) => c.screenshot.set_active_mode(*v),
             Self::ScreenshotDelay(v) => c.screenshot.delay_secs = Screenshot::clamp_delay(*v),
             Self::ScreenshotCursor(v) => c.screenshot.include_cursor = *v,
             Self::NotifyApp { app_id, enabled } => c.notifications.set_enabled(app_id, *enabled),

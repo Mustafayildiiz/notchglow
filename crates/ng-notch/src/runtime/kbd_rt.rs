@@ -96,7 +96,7 @@ impl Notch {
             return order(&tab, &body);
         }
         if let Some(d) = content.as_ref().and_then(|c| c.tools()) {
-            let body = crate::tools::kbd_buttons(d);
+            let body = crate::tools::kbd_buttons(d, self.views[i].ui.tools_menu);
             return order(&tab, &body);
         }
         if let Some(d) = content.as_ref().and_then(|c| c.notify()) {

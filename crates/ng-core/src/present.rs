@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::CaptureMode;
+use crate::config::{CaptureKind, CaptureMode};
 
 /// Modülün bildirdiği öncelik sınıfı (8.1 #11). En üstteki "kullanıcının o an etkileşimde
 /// olduğu öğe" bir sınıf değildir: onu yalnızca notch bilir ve seçici sınıf sırasının
@@ -856,6 +856,7 @@ pub struct ScreenshotItem {
 /// Açık Araçlar / Ekran görüntüsü paneli verisi (`X-10`, Figma `246:5954`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScreenshotDetail {
+    pub kind: CaptureKind,
     pub mode: CaptureMode,
     pub delay_secs: u8,
     pub include_cursor: bool,
@@ -887,7 +888,9 @@ pub struct CaptureToast {
 /// Notch'tan ekran görüntüsü aracına komutlar (`X-10`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolsCommand {
+    SetKind(CaptureKind),
     SetMode(CaptureMode),
+    CaptureWith(CaptureMode),
     SetDelay(u8),
     ToggleCursor,
     Capture,
