@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use crate::config::{CaptureMode, ShapeChoice, ThemeChoice, ToneChoice};
+use crate::config::{CaptureKind, CaptureMode, ShapeChoice, ThemeChoice, ToneChoice};
 use crate::module::ModuleId;
 use crate::present::{
     CalendarSetup, CalendarSourceStatus, Command, ImageHandle, LyricsState, NotifyAccess,
@@ -138,7 +138,9 @@ pub enum Event {
     },
     /// Ekran görüntüsü ayarları güncellendi (`X-10`).
     ScreenshotSetup {
-        mode: CaptureMode,
+        kind: CaptureKind,
+        screenshot_mode: CaptureMode,
+        record_mode: CaptureMode,
         delay_secs: u8,
         include_cursor: bool,
     },

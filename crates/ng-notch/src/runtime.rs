@@ -1391,6 +1391,7 @@ impl Notch {
         self.lyrics_view = on;
         self.lyrics_scroll = Scroll::default();
         self.views[i].ui.selector = false;
+        self.views[i].ui.tools_menu = false;
         self.views[i].ui.hover = Hit::None;
         self.relayout_open(i);
         self.update_clock(i);
@@ -1670,7 +1671,7 @@ impl Notch {
             if matches!(h, Hit::Tab(_)) {
                 return Some(h);
             }
-            return Some(tools::hit(d, dx, dy).map_or(Hit::None, Hit::Tools));
+            return Some(tools::hit(d, v.ui.tools_menu, dx, dy).map_or(Hit::None, Hit::Tools));
         }
         if let Some(d) = c.as_ref().and_then(|c| c.notify()) {
             let h = panel::hit_test(dx, dy, false, None);
@@ -1861,6 +1862,7 @@ impl Notch {
         self.last_opened = Some(target);
         self.selector.set_interaction(Some(target));
         self.views[i].ui.selector = false;
+        self.views[i].ui.tools_menu = false;
         self.views[i].ui.hover = Hit::None;
         self.fit_open(i);
         self.animate(i, Phase::Open, SpringKind::Open);
@@ -1913,7 +1915,22 @@ impl Notch {
             self.redraw(i);
             return;
         }
+        let mut menu_changed = false;
+        if self.views[i].machine.phase() == Phase::Open && !self.views[i].animating {
+            let (dx, dy) = self.panel_point(i, x, y);
+            let want_menu = self
+                .content_for(i)
+                .and_then(|c| c.tools().cloned())
+                .is_some_and(|d| tools::wants_menu(&d, self.views[i].ui.tools_menu, dx, dy));
+            if self.views[i].ui.tools_menu != want_menu {
+                self.views[i].ui.tools_menu = want_menu;
+                menu_changed = true;
+            }
+        }
         let Some(h) = self.panel_hit(i, x, y) else {
+            if menu_changed {
+                self.redraw(i);
+            }
             return;
         };
         let old = self.views[i].ui.hover;
@@ -1937,6 +1954,8 @@ impl Notch {
                 }
                 self.sync_privacy_tip(i);
             }
+            self.redraw(i);
+        } else if menu_changed {
             self.redraw(i);
         }
         if grows {
@@ -2084,9 +2103,14 @@ impl Notch {
             };
             self.tab = Some(TOOLS);
             self.last_opened = Some(TOOLS);
+            if matches!(b, tools::Button::Capture | tools::Button::AreaOption(_)) {
+                self.views[i].ui.tools_menu = false;
+            }
             for cmd in tools::press(b, d) {
-                if matches!(cmd, ng_core::ToolsCommand::Capture)
-                    && d.delay_secs == 0
+                if matches!(
+                    cmd,
+                    ng_core::ToolsCommand::Capture | ng_core::ToolsCommand::CaptureWith(_)
+                ) && d.delay_secs == 0
                     && d.recording_secs.is_none()
                 {
                     self.close_for_capture();
@@ -2438,6 +2462,7 @@ impl Notch {
                         self.redraw(i);
                         self.update_clock(i);
                     }
+                    let menu_was = std::mem::take(&mut self.views[i].ui.tools_menu);
                     match std::mem::take(&mut self.views[i].ui.hover) {
                         Hit::Volume => {
                             self.volume_handle(owner, false);
@@ -2445,6 +2470,7 @@ impl Notch {
                         }
                         Hit::PrivacyDot => self.sync_privacy_tip(i),
                         Hit::Notice | Hit::System(_) => self.redraw(i),
+                        _ if menu_was => self.redraw(i),
                         _ => {}
                     }
                     // Fare ses çubuğuna geçtiyse panel açık kalır.
