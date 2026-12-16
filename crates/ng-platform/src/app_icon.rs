@@ -50,6 +50,14 @@ pub fn for_aumid(aumid: &str, size: u32) -> Option<IconPixels> {
     None
 }
 
+/// Dosya, klasör veya Shell yolu için `size × size` piksel ikon döner (`T-02`, `T-04`).
+pub fn for_path(path: &str, size: u32) -> Option<IconPixels> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    for_parsing_name(path, size)
+}
+
 pub(crate) fn process_image_path(pid: u32) -> Option<String> {
     // SAFETY: Tanıtıcı yalnızca sorgu hakkıyla açılır ve bu blokta kapatılır; tampon ve
     // uzunluğu yerel.
@@ -140,7 +148,7 @@ unsafe fn pixels(bmp: HBITMAP) -> Option<IconPixels> {
 
 /// Shell ikonları alfayı genelde çarpılmamış verir. Renk kanalı alfadan büyükse çarpılmamış
 /// sayılır ve çarpılır; tamamen opak ya da zaten çarpılmışsa değişmez.
-fn premultiply(buf: &mut [u8]) {
+pub(crate) fn premultiply(buf: &mut [u8]) {
     let straight = buf
         .chunks_exact(4)
         .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);

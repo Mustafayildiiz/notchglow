@@ -35,6 +35,8 @@ pub struct Config {
     pub screenshot: Screenshot,
     /// Uygulama bildirimleri (`U-03`, yalnızca kapalı uygulamalar; içerik saklanmaz `U-04`).
     pub notifications: Notifications,
+    /// Alt görev çubuğu (`T-01..T-24`, `V-06`). Varsayılan kapalı (`enabled = false`).
+    pub taskbar: Taskbar,
     pub custom: Custom,
     /// Sistem olayları (E-01, E-10; ADR 0041).
     pub system_events: SystemEvents,
@@ -1017,6 +1019,7 @@ impl Default for Config {
             shelf: Shelf::default(),
             screenshot: Screenshot::default(),
             notifications: Notifications::default(),
+            taskbar: Taskbar::default(),
             system_events: SystemEvents::default(),
             custom: Custom::default(),
             themes: Vec::new(),
@@ -1739,6 +1742,187 @@ font = 110
             toml::from_str("[notifications]\ndisabled_apps = [\"A\", \"a\", \"\", 42, \"B\"]\n")
                 .unwrap();
         assert_eq!(parsed.notifications.disabled_apps, vec!["A", "B"]);
+    }
+
+    #[test]
+    fn taskbar_defaults_clamp_and_roundtrip() {
+        let cfg = Config::default();
+        assert!(!cfg.taskbar.enabled);
+        assert_eq!(cfg.taskbar.style, TaskbarStyle::Island);
+        assert_eq!(cfg.taskbar.visibility, Visibility::Smart);
+        assert_eq!(cfg.taskbar.monitors, TaskbarMonitors::PerMonitor);
+        assert_eq!(cfg.taskbar.height, 52);
+        assert_eq!(cfg.taskbar.icon_size, 36);
+        assert_eq!(cfg.taskbar.bottom_gap, 10);
+        assert!(cfg.taskbar.pinned.is_empty());
+
+        let parsed: Config = toml::from_str(
+            r#"
+[taskbar]
+enabled = true
+style = "full-width"
+visibility = "fixed"
+monitors = "all-on-every"
+height = 120
+icon_size = 12
+bottom_gap = 99
+pinned = [{ path = "notepad.exe", label = "Not Defteri" }, { path = "  ", label = "x" }, { path = "notepad.exe", label = "y" }]
+"#,
+        )
+        .unwrap();
+        assert!(parsed.taskbar.enabled);
+        assert_eq!(parsed.taskbar.style, TaskbarStyle::FullWidth);
+        assert_eq!(parsed.taskbar.visibility, Visibility::Fixed);
+        assert_eq!(parsed.taskbar.monitors, TaskbarMonitors::AllOnEvery);
+        assert_eq!(parsed.taskbar.height, Taskbar::MAX_HEIGHT);
+        assert_eq!(parsed.taskbar.icon_size, Taskbar::MIN_ICON_SIZE);
+        assert_eq!(parsed.taskbar.bottom_gap, Taskbar::MAX_BOTTOM_GAP);
+        assert_eq!(parsed.taskbar.pinned.len(), 1);
+        assert_eq!(parsed.taskbar.pinned[0].path, "notepad.exe");
+    }
+}
+
+/// Görev çubuğu biçimi (`T-08`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TaskbarStyle {
+    /// Ortalanmış ada (alttan `bottom_gap` px boşluklu).
+    #[default]
+    Island,
+    /// Monitör alt kenarı boyunca tam genişlik.
+    FullWidth,
+}
+
+/// Çoklu monitör görev çubuğu modu (`T-09`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TaskbarMonitors {
+    /// Her monitörde yalnızca kendi açık pencereleri gösterilir.
+    #[default]
+    PerMonitor,
+    /// Tüm monitörlerde bütün pencereler gösterilir.
+    AllOnEvery,
+}
+
+/// Taskbar'a sabitlenmiş uygulama (`T-04`, `T-16`, `T-23`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedApp {
+    pub path: String,
+    pub label: String,
+}
+
+/// Alt görev çubuğu ayarları (`T-01..T-24`, `V-06`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Taskbar {
+    pub enabled: bool,
+    pub style: TaskbarStyle,
+    pub visibility: Visibility,
+    pub monitors: TaskbarMonitors,
+    pub height: u16,
+    pub icon_size: u16,
+    pub bottom_gap: u16,
+    pub pinned: Vec<PinnedApp>,
+}
+
+impl Taskbar {
+    pub const MIN_HEIGHT: u16 = 40;
+    pub const MAX_HEIGHT: u16 = 72;
+    pub const MIN_ICON_SIZE: u16 = 28;
+    pub const MAX_ICON_SIZE: u16 = 48;
+    pub const MIN_BOTTOM_GAP: u16 = 0;
+    pub const MAX_BOTTOM_GAP: u16 = 24;
+    pub const MAX_PINNED: usize = 40;
+
+    pub fn clamp_height(v: u16) -> u16 {
+        v.clamp(Self::MIN_HEIGHT, Self::MAX_HEIGHT)
+    }
+
+    pub fn clamp_icon_size(v: u16) -> u16 {
+        v.clamp(Self::MIN_ICON_SIZE, Self::MAX_ICON_SIZE)
+    }
+
+    pub fn clamp_bottom_gap(v: u16) -> u16 {
+        v.clamp(Self::MIN_BOTTOM_GAP, Self::MAX_BOTTOM_GAP)
+    }
+}
+
+impl Default for Taskbar {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            style: TaskbarStyle::default(),
+            visibility: Visibility::Smart,
+            monitors: TaskbarMonitors::default(),
+            height: 52,
+            icon_size: 36,
+            bottom_gap: 10,
+            pinned: Vec::new(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Taskbar {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = toml::Value::deserialize(d)?;
+        let def = Self::default();
+        let mut pinned = Vec::new();
+        if let Some(arr) = v.get("pinned").and_then(toml::Value::as_array) {
+            for item in arr {
+                let Ok(mut app) = PinnedApp::deserialize(item.clone()) else {
+                    continue;
+                };
+                app.path = app.path.trim().to_owned();
+                app.label = app.label.trim().to_owned();
+                if app.path.is_empty()
+                    || pinned
+                        .iter()
+                        .any(|p: &PinnedApp| p.path.eq_ignore_ascii_case(&app.path))
+                {
+                    continue;
+                }
+                pinned.push(app);
+                if pinned.len() >= Self::MAX_PINNED {
+                    break;
+                }
+            }
+        }
+        Ok(Self {
+            enabled: v
+                .get("enabled")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(def.enabled),
+            style: v
+                .get("style")
+                .cloned()
+                .and_then(|x| TaskbarStyle::deserialize(x).ok())
+                .unwrap_or(def.style),
+            visibility: v
+                .get("visibility")
+                .cloned()
+                .and_then(|x| Visibility::deserialize(x).ok())
+                .unwrap_or(def.visibility),
+            monitors: v
+                .get("monitors")
+                .cloned()
+                .and_then(|x| TaskbarMonitors::deserialize(x).ok())
+                .unwrap_or(def.monitors),
+            height: v
+                .get("height")
+                .and_then(toml::Value::as_integer)
+                .and_then(|n| u16::try_from(n).ok())
+                .map_or(def.height, Self::clamp_height),
+            icon_size: v
+                .get("icon_size")
+                .and_then(toml::Value::as_integer)
+                .and_then(|n| u16::try_from(n).ok())
+                .map_or(def.icon_size, Self::clamp_icon_size),
+            bottom_gap: v
+                .get("bottom_gap")
+                .and_then(toml::Value::as_integer)
+                .and_then(|n| u16::try_from(n).ok())
+                .map_or(def.bottom_gap, Self::clamp_bottom_gap),
+            pinned,
+        })
     }
 }
 

@@ -8,8 +8,8 @@
 use crate::config::{
     Calendar, CalendarSource, CaptureKind, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY,
     DEFAULT_HOTKEY, DEFAULT_SCREENSHOT_HOTKEY, FocusScope, IdleContent, LyricsAlign, LyricsPlace,
-    MonitorMode, OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents,
-    ThemeChoice, ToneChoice, Visibility, ranges,
+    MonitorMode, OpenScreen, ProgressStyle, Screenshot, ShapeChoice, Shelf, SystemEvents, Taskbar,
+    TaskbarMonitors, TaskbarStyle, ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -151,6 +151,20 @@ pub enum SettingChange {
         app_id: String,
         enabled: bool,
     },
+    /// Alt görev çubuğunu aç/kapat (`T-14`).
+    TaskbarEnabled(bool),
+    /// Alt görev çubuğu biçimi (`T-08`).
+    TaskbarStyle(TaskbarStyle),
+    /// Alt görev çubuğu görünürlük modu (`T-10`).
+    TaskbarVisibility(Visibility),
+    /// Çoklu monitör pencere gösterim modu (`T-09`).
+    TaskbarMonitors(TaskbarMonitors),
+    /// Alt görev çubuğu yüksekliği px (`V-06`).
+    TaskbarHeight(u16),
+    /// Alt görev çubuğu ikon boyutu px (`V-06`).
+    TaskbarIconSize(u16),
+    /// Ada biçiminde alt boşluk px (`V-06`).
+    TaskbarBottomGap(u16),
     /// İlk açılış karşılaması bitti ya da atlandı (S-07).
     FirstRunDone,
 }
@@ -339,6 +353,13 @@ impl SettingChange {
             Self::ScreenshotDelay(v) => c.screenshot.delay_secs = Screenshot::clamp_delay(*v),
             Self::ScreenshotCursor(v) => c.screenshot.include_cursor = *v,
             Self::NotifyApp { app_id, enabled } => c.notifications.set_enabled(app_id, *enabled),
+            Self::TaskbarEnabled(v) => c.taskbar.enabled = *v,
+            Self::TaskbarStyle(v) => c.taskbar.style = *v,
+            Self::TaskbarVisibility(v) => c.taskbar.visibility = *v,
+            Self::TaskbarMonitors(v) => c.taskbar.monitors = *v,
+            Self::TaskbarHeight(v) => c.taskbar.height = Taskbar::clamp_height(*v),
+            Self::TaskbarIconSize(v) => c.taskbar.icon_size = Taskbar::clamp_icon_size(*v),
+            Self::TaskbarBottomGap(v) => c.taskbar.bottom_gap = Taskbar::clamp_bottom_gap(*v),
         }
     }
 }
@@ -660,5 +681,25 @@ language = \"en\"
         assert!(!c.shelf.save_images);
         S::ShelfClearClipboard.apply(&mut c);
         assert_eq!(c.shelf.limit, Shelf::MAX_LIMIT);
+    }
+
+    #[test]
+    fn taskbar_settings_clamp_and_apply() {
+        use SettingChange as S;
+        let mut c = Config::default();
+        S::TaskbarEnabled(true).apply(&mut c);
+        S::TaskbarStyle(TaskbarStyle::FullWidth).apply(&mut c);
+        S::TaskbarVisibility(Visibility::Peek).apply(&mut c);
+        S::TaskbarMonitors(TaskbarMonitors::AllOnEvery).apply(&mut c);
+        S::TaskbarHeight(10).apply(&mut c);
+        S::TaskbarIconSize(99).apply(&mut c);
+        S::TaskbarBottomGap(99).apply(&mut c);
+        assert!(c.taskbar.enabled);
+        assert_eq!(c.taskbar.style, TaskbarStyle::FullWidth);
+        assert_eq!(c.taskbar.visibility, Visibility::Peek);
+        assert_eq!(c.taskbar.monitors, TaskbarMonitors::AllOnEvery);
+        assert_eq!(c.taskbar.height, Taskbar::MIN_HEIGHT);
+        assert_eq!(c.taskbar.icon_size, Taskbar::MAX_ICON_SIZE);
+        assert_eq!(c.taskbar.bottom_gap, Taskbar::MAX_BOTTOM_GAP);
     }
 }

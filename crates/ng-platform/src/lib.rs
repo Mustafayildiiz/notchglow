@@ -38,6 +38,7 @@
 //! - [`window`]: topmost, etkinleşmeyen yüzen pencere (N-01, N-08)
 //! - [`hotkey`]: global kısayol (N-04)
 //! - [`tray`]: Windows bildirim alanı simgesi (T-24, ADR 0015)
+//! - [`taskbar`]: alt görev çubuğu platform desteği ve geri yükleme bekçisi (Faz 5, ADR 0046)
 //! - [`watch`]: klasör değişim bildirimi (V-04)
 //! - [`shell`]: kabuk olayları; ön plan, taşıma, konum (birleştirilmiş), tam ekran (N-05, N-07, N-10)
 
@@ -78,6 +79,7 @@ pub mod record;
 pub mod shell;
 pub mod single_instance;
 pub mod sound;
+pub mod taskbar;
 pub mod tray;
 pub mod uia;
 pub mod watch;

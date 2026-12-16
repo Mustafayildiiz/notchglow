@@ -46,14 +46,16 @@ pub(crate) const WM_APP_APPBAR: u32 = WM_APP + 3;
 pub(crate) const WM_APP_TRAY: u32 = WM_APP + 4;
 /// Kilit tuşu basıldı (`locks`; wparam: [`LockKey`] sıra sayısı).
 pub(crate) const WM_APP_LOCK: u32 = WM_APP + 5;
+/// Gizlenen Windows görev çubuklarından biri yeniden göründü (`taskbar`; T-06).
+pub(crate) const WM_APP_TASKBAR: u32 = WM_APP + 6;
 
 /// Zamanlayıcı kimlik aralıkları (tek yer; ADR 0008):
 /// - `1..`: `ng_core::timer::TimerRegistry` (modül zamanlayıcıları, `Event::TimerFired`)
 /// - [`APP_TIMER_BASE`]`..`: uygulama ve notch zamanlayıcıları (`Signal::Timer`)
-/// - [`SHELL_COALESCE_TIMER`]: platformun iç zamanlayıcısı; işleyiciye `Signal::Timer`
-///   olarak gelmez
+/// - [`SHELL_COALESCE_TIMER`] / [`TASKBAR_COALESCE_TIMER`]: platformun iç zamanlayıcıları
 pub const APP_TIMER_BASE: u32 = 0x4000_0000;
 pub(crate) const SHELL_COALESCE_TIMER: u32 = 0x4000_F000;
+pub(crate) const TASKBAR_COALESCE_TIMER: u32 = 0x4000_F001;
 
 const CLASS_NAME: &str = "NotchGlow.EventLoop";
 
@@ -96,6 +98,12 @@ pub enum Signal {
     DisplayChanged,
     /// Sistem panosu güncellendi (`WM_CLIPBOARDUPDATE`; R-02).
     ClipboardUpdate,
+    /// Windows Explorer yeniden başlatıldı (`TaskbarCreated`; T-06).
+    TaskbarCreated,
+    /// Açık pencereler listesinde değişiklik (birleştirilmiş `SetWinEventHook`; T-02).
+    TaskbarWindows,
+    /// Gizli tutulması gereken Windows görev çubuğu yeniden göründü (`EVENT_OBJECT_SHOW`; T-06).
+    TaskbarTrayShown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,6 +222,7 @@ impl EventLoop {
                 None,
             )?;
             shell::LOOP_HWND.with(|h| h.set(hwnd.0 as isize));
+            crate::taskbar::set_loop_hwnd(hwnd.0 as isize);
             let session_notified =
                 WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
             let clipboard_listened = AddClipboardFormatListener(hwnd).is_ok();
@@ -276,6 +285,7 @@ impl EventLoop {
         };
         HANDLER.with(|h| *h.borrow_mut() = None);
         shell::LOOP_HWND.with(|h| h.set(0));
+        crate::taskbar::set_loop_hwnd(0);
         if self.clipboard_listened {
             // SAFETY: Pencere bu iş parçacığında `AddClipboardFormatListener` ile kaydedildi.
             let _ = unsafe { RemoveClipboardFormatListener(self.hwnd) };
@@ -403,6 +413,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             deliver_shell(shell::take_coalesced(hwnd.0 as isize));
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 as u32 == TASKBAR_COALESCE_TIMER => {
+            crate::taskbar::take_coalesced(hwnd.0 as isize);
+            call_handler(Signal::TaskbarWindows);
+            LRESULT(0)
+        }
         WM_TIMER => {
             call_handler(Signal::Timer(wparam.0 as u32));
             LRESULT(0)
@@ -423,9 +438,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             LRESULT(0)
         }
-        // Gezgin yeniden başladı: simge yeniden eklenir.
+        // Gezgin yeniden başladı: tepsi simgesi ve görev çubuğu gizleme yenilenir.
         _ if tray::is_taskbar_created(msg) => {
             tray::request_refresh(hwnd);
+            call_handler(Signal::TaskbarCreated);
+            LRESULT(0)
+        }
+        WM_APP_TASKBAR => {
+            crate::taskbar::take_tray_shown();
+            call_handler(Signal::TaskbarTrayShown);
             LRESULT(0)
         }
         WM_SETTINGCHANGE if crate::a11y::is_change(wparam.0) => {
