@@ -836,7 +836,9 @@ fn main() {
             if old.screenshot != cfg.screenshot {
                 with_notch(&mut notch, |n| n.apply_screenshot(&cfg.screenshot));
                 loop_host.borrow_mut().dispatch(&Event::ScreenshotSetup {
-                    mode: cfg.screenshot.mode,
+                    kind: cfg.screenshot.kind,
+                    screenshot_mode: cfg.screenshot.screenshot_mode,
+                    record_mode: cfg.screenshot.record_mode,
                     delay_secs: cfg.screenshot.delay_secs,
                     include_cursor: cfg.screenshot.include_cursor,
                 });

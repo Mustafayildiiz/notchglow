@@ -4,7 +4,8 @@
 
 use ng_core::i18n::{FluentArgs, I18n};
 use ng_core::{
-    CaptureMode, CaptureToast, CaptureToastStatus, ModuleId, ScreenshotDetail, ToolsCommand,
+    CaptureKind, CaptureMode, CaptureToast, CaptureToastStatus, ModuleId, ScreenshotDetail,
+    ToolsCommand,
 };
 use ng_render::{Align, Icon, Painter, RectDip};
 use ng_theme::{Color, tokens};
@@ -32,11 +33,16 @@ const RECENT_W: f32 = 84.0;
 const RECENT_GAP: f32 = 8.0;
 const FOOT_Y: f32 = 198.0;
 const FOOT_H: f32 = 28.0;
-const CAPTURE_W: f32 = 112.0;
+const CAPTURE_W: f32 = 164.0;
+const MENU_H: f32 = 92.0;
+const MENU_ITEM_H: f32 = 28.0;
+const MENU_PAD: f32 = 4.0;
+const MENU_BRIDGE_H: f32 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
-    Mode(CaptureMode),
+    Kind(CaptureKind),
+    AreaOption(CaptureMode),
     Delay(u8),
     Cursor,
     Recent(usize),
@@ -53,10 +59,11 @@ pub enum ToastButton {
 
 #[derive(Debug, Clone, Default)]
 pub struct Texts {
+    pub kind_screenshot: String,
+    pub kind_record: String,
     pub mode_region: String,
     pub mode_window: String,
     pub mode_screen: String,
-    pub mode_record: String,
     pub delay: String,
     pub delay_none: String,
     pub delay_3s: String,
@@ -84,10 +91,11 @@ impl Texts {
             i.t_args(key, Some(&a))
         };
         Self {
+            kind_screenshot: i.t("tools-kind-screenshot"),
+            kind_record: i.t("tools-kind-record"),
             mode_region: i.t("tools-mode-region"),
             mode_window: i.t("tools-mode-window"),
             mode_screen: i.t("tools-mode-screen"),
-            mode_record: i.t("tools-mode-record"),
             delay: i.t("tools-delay"),
             delay_none: i.t("tools-delay-none"),
             delay_3s: i.t("tools-delay-3s"),
@@ -123,6 +131,14 @@ impl Texts {
     fn recording_pill_label(&self, secs: u32) -> String {
         self.recording_pill_fmt.replace("{t}", &format_mmss(secs))
     }
+
+    fn area_label(&self, mode: CaptureMode) -> &str {
+        match mode {
+            CaptureMode::Region => &self.mode_region,
+            CaptureMode::Window => &self.mode_window,
+            CaptureMode::FullScreen => &self.mode_screen,
+        }
+    }
 }
 
 fn format_mmss(secs: u32) -> String {
@@ -133,21 +149,18 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
     RectDip::new(x, y, w, h)
 }
 
-fn mode_rect(m: CaptureMode) -> RectDip {
+fn kind_rect(k: CaptureKind) -> RectDip {
     const PAD: f32 = 3.0;
     const GAP: f32 = 4.0;
-    const WIDTHS: [f32; 4] = [80.0, 88.0, 104.0, 70.0];
-    let idx = match m {
-        CaptureMode::Region => 0,
-        CaptureMode::Window => 1,
-        CaptureMode::FullScreen => 2,
-        CaptureMode::Record => 3,
+    let w = (CONTENT_W - PAD * 2.0 - GAP) / 2.0;
+    let idx = match k {
+        CaptureKind::Screenshot => 0,
+        CaptureKind::Record => 1,
     };
-    let offset: f32 = WIDTHS[..idx].iter().sum::<f32>() + idx as f32 * GAP;
     r(
-        MARGIN_X + PAD + offset,
+        MARGIN_X + PAD + idx as f32 * (w + GAP),
         MODE_Y + PAD,
-        WIDTHS[idx],
+        w,
         MODE_H - PAD * 2.0,
     )
 }
@@ -181,6 +194,50 @@ fn capture_rect() -> RectDip {
     r(MARGIN_X + CONTENT_W - CAPTURE_W, FOOT_Y, CAPTURE_W, FOOT_H)
 }
 
+fn menu_rect() -> RectDip {
+    r(
+        MARGIN_X + CONTENT_W - CAPTURE_W,
+        FOOT_Y - MENU_BRIDGE_H - MENU_H,
+        CAPTURE_W,
+        MENU_H,
+    )
+}
+
+fn menu_bridge_rect() -> RectDip {
+    r(
+        MARGIN_X + CONTENT_W - CAPTURE_W,
+        FOOT_Y - MENU_BRIDGE_H,
+        CAPTURE_W,
+        MENU_BRIDGE_H,
+    )
+}
+
+fn menu_item_rect(m: CaptureMode) -> RectDip {
+    let mr = menu_rect();
+    let idx = match m {
+        CaptureMode::Region => 0,
+        CaptureMode::Window => 1,
+        CaptureMode::FullScreen => 2,
+    };
+    r(
+        mr.x + MENU_PAD,
+        mr.y + MENU_PAD + idx as f32 * MENU_ITEM_H,
+        mr.w - MENU_PAD * 2.0,
+        MENU_ITEM_H,
+    )
+}
+
+pub(crate) fn wants_menu(d: &ScreenshotDetail, open: bool, x: f32, y: f32) -> bool {
+    if d.recording_secs.is_some() || d.countdown.is_some() {
+        return false;
+    }
+    let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+    if inside(capture_rect()) {
+        return true;
+    }
+    open && (inside(menu_rect()) || inside(menu_bridge_rect()))
+}
+
 fn toast_button_rect(b: ToastButton) -> RectDip {
     let idx = match b {
         ToastButton::AddToShelf => 0,
@@ -190,16 +247,25 @@ fn toast_button_rect(b: ToastButton) -> RectDip {
     r(280.0 + idx as f32 * 36.0, 14.0, 32.0, 32.0)
 }
 
-pub(crate) fn hit(d: &ScreenshotDetail, x: f32, y: f32) -> Option<Button> {
+pub(crate) fn hit(d: &ScreenshotDetail, menu_open: bool, x: f32, y: f32) -> Option<Button> {
     let inside = |b: RectDip| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
-    for m in [
-        CaptureMode::Region,
-        CaptureMode::Window,
-        CaptureMode::FullScreen,
-        CaptureMode::Record,
-    ] {
-        if inside(mode_rect(m)) {
-            return Some(Button::Mode(m));
+    if menu_open && d.recording_secs.is_none() && d.countdown.is_none() {
+        for m in [
+            CaptureMode::Region,
+            CaptureMode::Window,
+            CaptureMode::FullScreen,
+        ] {
+            if inside(menu_item_rect(m)) {
+                return Some(Button::AreaOption(m));
+            }
+        }
+        if inside(menu_rect()) || inside(menu_bridge_rect()) {
+            return None;
+        }
+    }
+    for k in [CaptureKind::Screenshot, CaptureKind::Record] {
+        if inside(kind_rect(k)) {
+            return Some(Button::Kind(k));
         }
     }
     for s in [0u8, 3, 10] {
@@ -238,9 +304,19 @@ pub(crate) fn toast_hit(x: f32, y: f32) -> Option<ToastButton> {
     None
 }
 
-pub(crate) fn focus_rect(b: Button, d: &ScreenshotDetail) -> Option<(RectDip, f32)> {
+pub(crate) fn focus_rect(
+    b: Button,
+    d: &ScreenshotDetail,
+    menu_open: bool,
+) -> Option<(RectDip, f32)> {
     Some(match b {
-        Button::Mode(m) => (mode_rect(m), 8.0),
+        Button::Kind(k) => (kind_rect(k), 8.0),
+        Button::AreaOption(m) => {
+            if !menu_open || d.recording_secs.is_some() || d.countdown.is_some() {
+                return None;
+            }
+            (menu_item_rect(m), 7.0)
+        }
         Button::Delay(s) => (delay_rect(s), 10.0),
         Button::Cursor => (cursor_switch_rect(), 10.0),
         Button::Recent(idx) => {
@@ -254,12 +330,10 @@ pub(crate) fn focus_rect(b: Button, d: &ScreenshotDetail) -> Option<(RectDip, f3
     })
 }
 
-pub(crate) fn kbd_buttons(d: &ScreenshotDetail) -> Vec<Hit> {
+pub(crate) fn kbd_buttons(d: &ScreenshotDetail, menu_open: bool) -> Vec<Hit> {
     let mut out = vec![
-        Hit::Tools(Button::Mode(CaptureMode::Region)),
-        Hit::Tools(Button::Mode(CaptureMode::Window)),
-        Hit::Tools(Button::Mode(CaptureMode::FullScreen)),
-        Hit::Tools(Button::Mode(CaptureMode::Record)),
+        Hit::Tools(Button::Kind(CaptureKind::Screenshot)),
+        Hit::Tools(Button::Kind(CaptureKind::Record)),
         Hit::Tools(Button::Delay(0)),
         Hit::Tools(Button::Delay(3)),
         Hit::Tools(Button::Delay(10)),
@@ -269,12 +343,18 @@ pub(crate) fn kbd_buttons(d: &ScreenshotDetail) -> Vec<Hit> {
         out.push(Hit::Tools(Button::Recent(idx)));
     }
     out.push(Hit::Tools(Button::Capture));
+    if menu_open && d.recording_secs.is_none() && d.countdown.is_none() {
+        out.push(Hit::Tools(Button::AreaOption(CaptureMode::Region)));
+        out.push(Hit::Tools(Button::AreaOption(CaptureMode::Window)));
+        out.push(Hit::Tools(Button::AreaOption(CaptureMode::FullScreen)));
+    }
     out
 }
 
 pub(crate) fn press(b: Button, d: &ScreenshotDetail) -> Vec<ToolsCommand> {
     match b {
-        Button::Mode(m) => vec![ToolsCommand::SetMode(m)],
+        Button::Kind(k) => vec![ToolsCommand::SetKind(k)],
+        Button::AreaOption(m) => vec![ToolsCommand::CaptureWith(m)],
         Button::Delay(s) => vec![ToolsCommand::SetDelay(s)],
         Button::Cursor => vec![ToolsCommand::ToggleCursor],
         Button::Recent(idx) => vec![ToolsCommand::OpenRecent(idx)],
@@ -292,28 +372,33 @@ pub(crate) fn press(b: Button, d: &ScreenshotDetail) -> Vec<ToolsCommand> {
 }
 
 pub(crate) fn content(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
-    paint_modes(p, c, d);
+    paint_kinds(p, c, d);
     paint_options(p, c, d);
     paint_recent(p, c, d);
     paint_footer(p, c, d);
+    if c.ui.tools_menu && d.recording_secs.is_none() && d.countdown.is_none() {
+        paint_menu(p, c, d);
+    }
 }
 
-fn paint_modes(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+fn paint_kinds(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
     let t = &c.texts.tools;
     let rad = tokens::radius::CONTROL.at(c.look);
     p.fill_shape(
         rounded(c.at(r(MARGIN_X, MODE_Y, CONTENT_W, MODE_H)), rad),
         c.c(tokens::color::SURFACE_RAISED),
     );
-    for (m, icon, label) in [
-        (CaptureMode::Region, Icon::Gorsel, t.mode_region.as_str()),
-        (CaptureMode::Window, Icon::Pencere, t.mode_window.as_str()),
-        (CaptureMode::FullScreen, Icon::Ekran, t.mode_screen.as_str()),
-        (CaptureMode::Record, Icon::Kamera, t.mode_record.as_str()),
+    for (k, icon, label) in [
+        (
+            CaptureKind::Screenshot,
+            Icon::Gorsel,
+            t.kind_screenshot.as_str(),
+        ),
+        (CaptureKind::Record, Icon::Kamera, t.kind_record.as_str()),
     ] {
-        let box_r = mode_rect(m);
-        let active = d.mode == m;
-        let hovered = c.ui.hover == Hit::Tools(Button::Mode(m));
+        let box_r = kind_rect(k);
+        let active = d.kind == k;
+        let hovered = c.ui.hover == Hit::Tools(Button::Kind(k));
         if active {
             p.fill_shape(
                 rounded(c.at(box_r), (rad - 2.0).max(4.0)),
@@ -499,20 +584,80 @@ fn paint_footer(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
         (Icon::Kapat, t.stop_label(secs))
     } else if let Some(secs) = d.countdown {
         (Icon::Kapat, t.cancel_label(secs))
-    } else if d.mode == CaptureMode::Record {
-        (Icon::Kamera, t.record.clone())
     } else {
-        (Icon::Gorsel, t.capture.clone())
+        let icon = match d.kind {
+            CaptureKind::Screenshot => Icon::Gorsel,
+            CaptureKind::Record => Icon::Kamera,
+        };
+        let action = match d.kind {
+            CaptureKind::Screenshot => &t.capture,
+            CaptureKind::Record => &t.record,
+        };
+        (icon, format!("{action} · {}", t.area_label(d.mode)))
     };
-    let tw = p.text_width(&label, tokens::r#type::TYPE_13, 600).ceil();
-    let total = (16.0 + 4.0 + tw).min(btn.w - 12.0);
+    let tw = p.text_width(&label, tokens::r#type::TYPE_12, 600).ceil();
+    let total = (14.0 + 5.0 + tw).min(btn.w - 14.0);
     let sx = btn.x + (btn.w - total) / 2.0;
-    p.icon(icon, c.at(r(sx, btn.y + 6.0, 16.0, 16.0)), ink);
+    p.icon(icon, c.at(r(sx, btn.y + 7.0, 14.0, 14.0)), ink);
     p.text(
         &label,
-        c.at(r(sx + 20.0, btn.y + 5.0, tw + 2.0, 18.0)),
-        style(tokens::r#type::TYPE_13, 600, ink, Align::Start),
+        c.at(r(
+            sx + 19.0,
+            btn.y + 6.0,
+            (btn.w - 28.0).min(tw + 2.0),
+            16.0,
+        )),
+        style(tokens::r#type::TYPE_12, 600, ink, Align::Start),
     );
+}
+
+fn paint_menu(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    let t = &c.texts.tools;
+    let mr = menu_rect();
+    let box_shape = rounded(c.at(mr), 10.0);
+    let mut bg = c.look.surface();
+    bg.a = bg.a.max(0.97);
+    p.fill_shape(box_shape, bg);
+    p.fill_shape(box_shape, c.c(tokens::color::SURFACE_RAISED));
+    p.stroke_shape(box_shape, c.c(tokens::color::STROKE), 1.0);
+
+    for (m, icon, label) in [
+        (CaptureMode::Region, Icon::Gorsel, t.mode_region.as_str()),
+        (CaptureMode::Window, Icon::Pencere, t.mode_window.as_str()),
+        (CaptureMode::FullScreen, Icon::Ekran, t.mode_screen.as_str()),
+    ] {
+        let ir = menu_item_rect(m);
+        let active = d.mode == m;
+        let hovered = c.ui.hover == Hit::Tools(Button::AreaOption(m));
+        if hovered {
+            p.fill_shape(rounded(c.at(ir), 7.0), c.c(tokens::color::SURFACE_PRESSED));
+        } else if active {
+            p.fill_shape(rounded(c.at(ir), 7.0), hover_fill(c));
+        }
+        let ink = if active || hovered {
+            c.c(tokens::color::TEXT_PRIMARY)
+        } else {
+            c.c(tokens::color::TEXT_SECONDARY)
+        };
+        p.icon(icon, c.at(r(ir.x + 8.0, ir.y + 7.0, 14.0, 14.0)), ink);
+        p.text(
+            label,
+            c.at(r(ir.x + 28.0, ir.y + 6.0, 102.0, 16.0)),
+            style(
+                tokens::r#type::TYPE_12,
+                if active { 600 } else { 400 },
+                ink,
+                Align::Start,
+            ),
+        );
+        if active {
+            p.icon(
+                Icon::Onay,
+                c.at(r(ir.right() - 20.0, ir.y + 7.0, 14.0, 14.0)),
+                c.look.accent(),
+            );
+        }
+    }
 }
 
 /// Yakalama sonrası 4 sn kısa genişleme kartı (`X-10`, Figma `248:21412`, 400 × 60).
@@ -626,6 +771,7 @@ mod tests {
 
     fn sample_detail(recent: usize) -> ScreenshotDetail {
         ScreenshotDetail {
+            kind: CaptureKind::Screenshot,
             mode: CaptureMode::Region,
             delay_secs: 0,
             include_cursor: false,
@@ -653,23 +799,42 @@ mod tests {
     #[test]
     fn panel_and_toast_hit_targets() {
         let mut d = sample_detail(2);
-        let mr = mode_rect(CaptureMode::Window);
+        let kr = kind_rect(CaptureKind::Record);
         assert_eq!(
-            hit(&d, mr.x + 8.0, mr.y + 8.0),
-            Some(Button::Mode(CaptureMode::Window))
+            hit(&d, false, kr.x + 8.0, kr.y + 8.0),
+            Some(Button::Kind(CaptureKind::Record))
+        );
+        assert_eq!(
+            press(Button::Kind(CaptureKind::Record), &d),
+            vec![ToolsCommand::SetKind(CaptureKind::Record)]
         );
         let dr = delay_rect(3);
-        assert_eq!(hit(&d, dr.x + 8.0, dr.y + 8.0), Some(Button::Delay(3)));
-        let cr = capture_rect();
-        assert_eq!(hit(&d, cr.x + 10.0, cr.y + 10.0), Some(Button::Capture));
-        assert_eq!(press(Button::Capture, &d), vec![ToolsCommand::Capture]);
-
-        let rr = mode_rect(CaptureMode::Record);
         assert_eq!(
-            hit(&d, rr.x + 8.0, rr.y + 8.0),
-            Some(Button::Mode(CaptureMode::Record))
+            hit(&d, false, dr.x + 8.0, dr.y + 8.0),
+            Some(Button::Delay(3))
         );
+        let cr = capture_rect();
+        assert_eq!(
+            hit(&d, false, cr.x + 10.0, cr.y + 10.0),
+            Some(Button::Capture)
+        );
+        assert_eq!(press(Button::Capture, &d), vec![ToolsCommand::Capture]);
+        assert!(wants_menu(&d, false, cr.x + 10.0, cr.y + 10.0));
+
+        let br = menu_bridge_rect();
+        assert!(wants_menu(&d, true, br.x + 10.0, br.y + 1.0));
+        let mr = menu_item_rect(CaptureMode::Window);
+        assert_eq!(
+            hit(&d, true, mr.x + 8.0, mr.y + 8.0),
+            Some(Button::AreaOption(CaptureMode::Window))
+        );
+        assert_eq!(
+            press(Button::AreaOption(CaptureMode::Window), &d),
+            vec![ToolsCommand::CaptureWith(CaptureMode::Window)]
+        );
+
         d.recording_secs = Some(7);
+        assert!(!wants_menu(&d, true, cr.x + 10.0, cr.y + 10.0));
         assert_eq!(
             press(Button::Capture, &d),
             vec![ToolsCommand::StopRecording]

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
-use ng_core::config::{CaptureMode, Screenshot as ScreenshotConfig};
+use ng_core::config::{CaptureKind, CaptureMode, Screenshot as ScreenshotConfig};
 use ng_core::setting::SettingChange;
 use ng_core::{
     CaptureToast, CaptureToastStatus, Command, Ctx, Detail, Event, EventSender, ImageHandle,
@@ -105,7 +105,7 @@ impl ToolsModule {
     }
 
     fn save_label(&self) -> String {
-        let dir = if self.settings.config.mode == CaptureMode::Record {
+        let dir = if self.settings.config.kind == CaptureKind::Record {
             self.settings.video_dir.as_deref()
         } else {
             self.settings.save_dir.as_deref()
@@ -118,7 +118,8 @@ impl ToolsModule {
 
     fn present(&self, ctx: &mut Ctx<'_>) {
         let detail = ScreenshotDetail {
-            mode: self.settings.config.mode,
+            kind: self.settings.config.kind,
+            mode: self.settings.config.active_mode(),
             delay_secs: self.settings.config.delay_secs,
             include_cursor: self.settings.config.include_cursor,
             countdown: self.countdown,
@@ -167,7 +168,7 @@ impl ToolsModule {
             self.stop_recording();
             return;
         }
-        if self.settings.config.mode == CaptureMode::Record {
+        if self.settings.config.kind == CaptureKind::Record {
             self.start_recording(ctx);
             return;
         }
@@ -177,7 +178,7 @@ impl ToolsModule {
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel_flag = Some(Arc::clone(&cancel));
         let delay = self.settings.config.delay_secs;
-        let mode = self.settings.config.mode;
+        let mode = self.settings.config.screenshot_mode;
         let include_cursor = self.settings.config.include_cursor;
         let save_dir = self.settings.save_dir.clone();
         let capturing = Arc::clone(&self.capturing);
@@ -240,6 +241,7 @@ impl ToolsModule {
         self.stop_record = Some(Arc::clone(&stop));
 
         let delay = self.settings.config.delay_secs;
+        let area = self.settings.config.record_mode;
         let include_cursor = self.settings.config.include_cursor;
         let video_dir = self.settings.video_dir.clone();
         let capturing = Arc::clone(&self.capturing);
@@ -257,6 +259,7 @@ impl ToolsModule {
             .name("ng-record".into())
             .spawn(move || {
                 run_record_worker(RecordWorkerArgs {
+                    area,
                     delay,
                     include_cursor,
                     video_dir,
@@ -291,9 +294,27 @@ impl ToolsModule {
 
     fn handle_command(&mut self, ctx: &mut Ctx<'_>, cmd: ToolsCommand) {
         match cmd {
-            ToolsCommand::SetMode(m) => {
-                self.settings.config.mode = m;
+            ToolsCommand::SetKind(k) => {
+                self.settings.config.kind = k;
+                let _ = ctx
+                    .events
+                    .send(Event::Setting(SettingChange::ScreenshotKind(k)));
                 self.present(ctx);
+            }
+            ToolsCommand::SetMode(m) => {
+                self.settings.config.set_active_mode(m);
+                let _ = ctx
+                    .events
+                    .send(Event::Setting(SettingChange::ScreenshotMode(m)));
+                self.present(ctx);
+            }
+            ToolsCommand::CaptureWith(m) => {
+                self.settings.config.set_active_mode(m);
+                let _ = ctx
+                    .events
+                    .send(Event::Setting(SettingChange::ScreenshotMode(m)));
+                self.present(ctx);
+                self.start_capture(ctx);
             }
             ToolsCommand::SetDelay(secs) => {
                 self.settings.config.delay_secs = ScreenshotConfig::clamp_delay(secs);
@@ -314,7 +335,7 @@ impl ToolsModule {
                 }
             }
             ToolsCommand::OpenFolder => {
-                let dir = if self.settings.config.mode == CaptureMode::Record {
+                let dir = if self.settings.config.kind == CaptureKind::Record {
                     &self.settings.video_dir
                 } else {
                     &self.settings.save_dir
@@ -428,9 +449,7 @@ fn run_capture_worker(args: WorkerArgs) {
 
 fn run_platform_capture(mode: CaptureMode, include_cursor: bool) -> Option<CapturedImage> {
     match mode {
-        CaptureMode::Region | CaptureMode::Record => {
-            capture::select_region_and_capture(include_cursor)
-        }
+        CaptureMode::Region => capture::select_region_and_capture(include_cursor),
         CaptureMode::Window => capture::capture_foreground_window(include_cursor),
         CaptureMode::FullScreen => capture::capture_screen_at_cursor(include_cursor),
     }
@@ -447,6 +466,7 @@ fn run_platform_record(
 }
 
 struct RecordWorkerArgs {
+    area: CaptureMode,
     delay: u8,
     include_cursor: bool,
     video_dir: Option<PathBuf>,
@@ -478,7 +498,12 @@ fn run_record_worker(args: RecordWorkerArgs) {
         std::thread::sleep(INSTANT_SETTLE_DELAY);
     }
 
-    let Some(rect) = (args.select_region_fn)() else {
+    let rect = match args.area {
+        CaptureMode::Region => (args.select_region_fn)(),
+        CaptureMode::Window => capture::foreground_window_rect(),
+        CaptureMode::FullScreen => capture::cursor_monitor_rect(),
+    };
+    let Some(rect) = rect else {
         args.capturing.store(false, Ordering::Release);
         return;
     };
@@ -707,17 +732,25 @@ impl Module for ToolsModule {
                 self.emit_toast(ctx);
             }
             Event::ScreenshotSetup {
-                mode,
+                kind,
+                screenshot_mode,
+                record_mode,
                 delay_secs,
                 include_cursor,
             } => {
-                self.settings.config.mode = *mode;
+                self.settings.config.kind = *kind;
+                self.settings.config.screenshot_mode = *screenshot_mode;
+                self.settings.config.record_mode = *record_mode;
                 self.settings.config.delay_secs = ScreenshotConfig::clamp_delay(*delay_secs);
                 self.settings.config.include_cursor = *include_cursor;
                 self.present(ctx);
             }
+            Event::Setting(SettingChange::ScreenshotKind(k)) => {
+                self.settings.config.kind = *k;
+                self.present(ctx);
+            }
             Event::Setting(SettingChange::ScreenshotMode(m)) => {
-                self.settings.config.mode = *m;
+                self.settings.config.set_active_mode(*m);
                 self.present(ctx);
             }
             Event::Setting(SettingChange::ScreenshotDelay(d)) => {
@@ -925,5 +958,79 @@ mod tests {
             .expect("video toast");
         assert!(toast.is_video);
         assert_eq!(toast.status, CaptureToastStatus::Saved);
+    }
+
+    #[test]
+    fn kinds_remember_independent_default_and_last_used_areas() {
+        let bus = EventBus::new(Box::new(NoWake));
+        let tx = bus.sender();
+        let mut ctx = Ctx { events: &tx };
+        let mut m = ToolsModule::new(ToolsSettings {
+            save_dir: None,
+            video_dir: None,
+            config: ScreenshotConfig::default(),
+        });
+        m.start(&mut ctx).unwrap();
+
+        let latest_detail = |events: &[Event]| {
+            events
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    Event::Present { view, .. } => view.tools().cloned(),
+                    _ => None,
+                })
+                .expect("detail")
+        };
+
+        let mut events = Vec::new();
+        bus.drain(|e| events.push(e));
+        let d0 = latest_detail(&events);
+        assert_eq!(d0.kind, CaptureKind::Screenshot);
+        assert_eq!(d0.mode, CaptureMode::Region);
+
+        // Ekran görüntüsünde Pencere seç, ardından Kayıt türüne geç -> varsayılan Tam ekran.
+        m.on_event(
+            &Event::Command {
+                module: ID,
+                command: Command::Tools(ToolsCommand::SetMode(CaptureMode::Window)),
+            },
+            &mut ctx,
+        );
+        m.on_event(
+            &Event::Command {
+                module: ID,
+                command: Command::Tools(ToolsCommand::SetKind(CaptureKind::Record)),
+            },
+            &mut ctx,
+        );
+        events.clear();
+        bus.drain(|e| events.push(e));
+        let d_rec = latest_detail(&events);
+        assert_eq!(d_rec.kind, CaptureKind::Record);
+        assert_eq!(d_rec.mode, CaptureMode::FullScreen);
+
+        // Kayıt için Bölge seç, geri Ekran görüntüsüne dön -> Pencere hatırlanır.
+        m.on_event(
+            &Event::Command {
+                module: ID,
+                command: Command::Tools(ToolsCommand::CaptureWith(CaptureMode::Region)),
+            },
+            &mut ctx,
+        );
+        m.on_event(&Event::RecordingTick(None), &mut ctx);
+        m.on_event(
+            &Event::Command {
+                module: ID,
+                command: Command::Tools(ToolsCommand::SetKind(CaptureKind::Screenshot)),
+            },
+            &mut ctx,
+        );
+        events.clear();
+        bus.drain(|e| events.push(e));
+        let d_back = latest_detail(&events);
+        assert_eq!(d_back.kind, CaptureKind::Screenshot);
+        assert_eq!(d_back.mode, CaptureMode::Window);
+        assert_eq!(m.settings.config.record_mode, CaptureMode::Region);
     }
 }
