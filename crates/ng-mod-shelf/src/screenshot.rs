@@ -19,6 +19,8 @@ use ng_core::{
 };
 use ng_platform::capture::{self, CapturedImage};
 use ng_platform::clipboard;
+use ng_platform::geom::RectPx;
+use ng_platform::record::{self, RecordedVideo};
 
 use crate::model::make_thumb;
 
@@ -30,6 +32,7 @@ const INSTANT_SETTLE_DELAY: Duration = Duration::from_millis(140);
 #[derive(Debug, Clone)]
 pub struct ToolsSettings {
     pub save_dir: Option<PathBuf>,
+    pub video_dir: Option<PathBuf>,
     pub config: ScreenshotConfig,
 }
 
@@ -37,6 +40,7 @@ impl Default for ToolsSettings {
     fn default() -> Self {
         Self {
             save_dir: capture::screenshots_dir(),
+            video_dir: capture::videos_dir(),
             config: ScreenshotConfig::default(),
         }
     }
@@ -46,21 +50,30 @@ struct LastShot {
     path: PathBuf,
     png: Vec<u8>,
     thumb: Option<ImageHandle>,
+    is_video: bool,
     status: CaptureToastStatus,
 }
 
 type CaptureHook = fn(CaptureMode, bool) -> Option<CapturedImage>;
 type EncodeHook = fn(&CapturedImage) -> Option<Vec<u8>>;
 type ThumbHook = fn(&[u8], u32) -> Option<(u32, u32, Vec<u8>)>;
+type SelectRegionHook = fn() -> Option<RectPx>;
+type RecordHook =
+    fn(RectPx, &Path, bool, &AtomicBool, &mut dyn FnMut(u32)) -> Option<RecordedVideo>;
 
 pub struct ToolsModule {
     settings: ToolsSettings,
     countdown: Option<u8>,
+    recording_secs: Option<u32>,
     recent: Vec<ScreenshotItem>,
     last_shot: Option<LastShot>,
     capturing: Arc<AtomicBool>,
     cancel_flag: Option<Arc<AtomicBool>>,
+    stop_record: Option<Arc<AtomicBool>>,
+    record_thread: Option<std::thread::JoinHandle<()>>,
     capture_fn: CaptureHook,
+    select_region_fn: SelectRegionHook,
+    record_fn: RecordHook,
     encode_fn: EncodeHook,
     thumb_fn: ThumbHook,
     write_png: fn(&[u8]) -> bool,
@@ -73,11 +86,16 @@ impl ToolsModule {
         Self {
             settings,
             countdown: None,
+            recording_secs: None,
             recent: Vec::new(),
             last_shot: None,
             capturing: Arc::new(AtomicBool::new(false)),
             cancel_flag: None,
+            stop_record: None,
+            record_thread: None,
             capture_fn: run_platform_capture,
+            select_region_fn: capture::select_region_rect,
+            record_fn: run_platform_record,
             encode_fn: capture::encode_bgra_to_png,
             thumb_fn: clipboard::decode_png_thumb,
             write_png: clipboard::write_image_png,
@@ -87,7 +105,12 @@ impl ToolsModule {
     }
 
     fn save_label(&self) -> String {
-        let Some(dir) = self.settings.save_dir.as_deref() else {
+        let dir = if self.settings.config.mode == CaptureMode::Record {
+            self.settings.video_dir.as_deref()
+        } else {
+            self.settings.save_dir.as_deref()
+        };
+        let Some(dir) = dir else {
             return String::new();
         };
         short_dir_label(dir)
@@ -99,12 +122,18 @@ impl ToolsModule {
             delay_secs: self.settings.config.delay_secs,
             include_cursor: self.settings.config.include_cursor,
             countdown: self.countdown,
+            recording_secs: self.recording_secs,
             save_label: self.save_label(),
             recent: self.recent.clone(),
         };
+        let class = if self.recording_secs.is_some() {
+            PriorityClass::CriticalTime
+        } else {
+            PriorityClass::Info
+        };
         let _ = ctx.events.send(Event::Present {
             module: ID,
-            class: PriorityClass::Info,
+            class,
             view: Box::new(ViewState {
                 icon: ID,
                 detail: Some(Box::new(Detail::Tools(detail))),
@@ -120,6 +149,7 @@ impl ToolsModule {
         let toast = CaptureToast {
             path: last.path.to_string_lossy().into_owned(),
             thumb: last.thumb.clone(),
+            is_video: last.is_video,
             status: last.status,
         };
         let _ = ctx.events.send(Event::Pulse {
@@ -133,6 +163,14 @@ impl ToolsModule {
     }
 
     fn start_capture(&mut self, ctx: &mut Ctx<'_>) {
+        if self.recording_secs.is_some() {
+            self.stop_recording();
+            return;
+        }
+        if self.settings.config.mode == CaptureMode::Record {
+            self.start_recording(ctx);
+            return;
+        }
         if self.capturing.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -181,6 +219,68 @@ impl ToolsModule {
         }
     }
 
+    fn stop_recording(&mut self) {
+        if let Some(flag) = &self.stop_record {
+            flag.store(true, Ordering::Release);
+        }
+    }
+
+    fn start_recording(&mut self, ctx: &mut Ctx<'_>) {
+        if self.capturing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(prev) = self.record_thread.take()
+            && prev.is_finished()
+        {
+            let _ = prev.join();
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        self.cancel_flag = Some(Arc::clone(&cancel));
+        self.stop_record = Some(Arc::clone(&stop));
+
+        let delay = self.settings.config.delay_secs;
+        let include_cursor = self.settings.config.include_cursor;
+        let video_dir = self.settings.video_dir.clone();
+        let capturing = Arc::clone(&self.capturing);
+        let events = ctx.events.clone();
+        let select_region_fn = self.select_region_fn;
+        let record_fn = self.record_fn;
+        let thumb_fn = self.thumb_fn;
+
+        if delay > 0 {
+            self.countdown = Some(delay);
+            self.present(ctx);
+        }
+
+        match std::thread::Builder::new()
+            .name("ng-record".into())
+            .spawn(move || {
+                run_record_worker(RecordWorkerArgs {
+                    delay,
+                    include_cursor,
+                    video_dir,
+                    cancel,
+                    stop,
+                    capturing,
+                    events,
+                    select_region_fn,
+                    record_fn,
+                    thumb_fn,
+                });
+            }) {
+            Ok(handle) => self.record_thread = Some(handle),
+            Err(_) => {
+                self.capturing.store(false, Ordering::Release);
+                self.countdown = None;
+                self.cancel_flag = None;
+                self.stop_record = None;
+                self.present(ctx);
+                logging::warn(ID, "record_spawn_failed");
+            }
+        }
+    }
+
     fn cancel_countdown(&mut self, ctx: &mut Ctx<'_>) {
         if let Some(flag) = self.cancel_flag.take() {
             flag.store(true, Ordering::Release);
@@ -204,6 +304,7 @@ impl ToolsModule {
                 self.present(ctx);
             }
             ToolsCommand::Capture => self.start_capture(ctx),
+            ToolsCommand::StopRecording => self.stop_recording(),
             ToolsCommand::CancelCountdown => self.cancel_countdown(ctx),
             ToolsCommand::OpenRecent(idx) => {
                 if let Some(item) = self.recent.get(idx)
@@ -213,7 +314,12 @@ impl ToolsModule {
                 }
             }
             ToolsCommand::OpenFolder => {
-                if let Some(dir) = &self.settings.save_dir {
+                let dir = if self.settings.config.mode == CaptureMode::Record {
+                    &self.settings.video_dir
+                } else {
+                    &self.settings.save_dir
+                };
+                if let Some(dir) = dir {
                     let _ = std::fs::create_dir_all(dir);
                     if let Some(s) = dir.to_str()
                         && !(self.open_target)(s)
@@ -233,11 +339,22 @@ impl ToolsModule {
                 }
             }
             ToolsCommand::ToastCopy => {
-                if let Some(last) = self.last_shot.as_mut()
-                    && (self.write_png)(&last.png)
-                {
-                    last.status = CaptureToastStatus::Copied;
-                    self.emit_toast(ctx);
+                let target = self
+                    .last_shot
+                    .as_ref()
+                    .map(|s| (s.is_video, s.path.clone(), s.png.clone()));
+                if let Some((is_video, path, png)) = target {
+                    let ok = if is_video {
+                        (self.write_files)(&[path])
+                    } else {
+                        (self.write_png)(&png)
+                    };
+                    if ok {
+                        if let Some(last) = self.last_shot.as_mut() {
+                            last.status = CaptureToastStatus::Copied;
+                        }
+                        self.emit_toast(ctx);
+                    }
                 }
             }
             ToolsCommand::ToastShare => {
@@ -311,10 +428,107 @@ fn run_capture_worker(args: WorkerArgs) {
 
 fn run_platform_capture(mode: CaptureMode, include_cursor: bool) -> Option<CapturedImage> {
     match mode {
-        CaptureMode::Region => capture::select_region_and_capture(include_cursor),
+        CaptureMode::Region | CaptureMode::Record => {
+            capture::select_region_and_capture(include_cursor)
+        }
         CaptureMode::Window => capture::capture_foreground_window(include_cursor),
         CaptureMode::FullScreen => capture::capture_screen_at_cursor(include_cursor),
     }
+}
+
+fn run_platform_record(
+    rect: RectPx,
+    path: &Path,
+    include_cursor: bool,
+    stop: &AtomicBool,
+    on_tick: &mut dyn FnMut(u32),
+) -> Option<RecordedVideo> {
+    record::record_rect_to_mp4(rect, path, include_cursor, 30, stop, on_tick)
+}
+
+struct RecordWorkerArgs {
+    delay: u8,
+    include_cursor: bool,
+    video_dir: Option<PathBuf>,
+    cancel: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    capturing: Arc<AtomicBool>,
+    events: EventSender,
+    select_region_fn: SelectRegionHook,
+    record_fn: RecordHook,
+    thumb_fn: ThumbHook,
+}
+
+fn run_record_worker(args: RecordWorkerArgs) {
+    if args.delay > 0 {
+        for rem in (1..=args.delay).rev() {
+            let _ = args.events.send(Event::ScreenshotCountdown(Some(rem)));
+            for _ in 0..10 {
+                if args.cancel.load(Ordering::Acquire) {
+                    let _ = args.events.send(Event::ScreenshotCountdown(None));
+                    args.capturing.store(false, Ordering::Release);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let _ = args.events.send(Event::ScreenshotCountdown(None));
+        std::thread::sleep(Duration::from_millis(120));
+    } else {
+        std::thread::sleep(INSTANT_SETTLE_DELAY);
+    }
+
+    let Some(rect) = (args.select_region_fn)() else {
+        args.capturing.store(false, Ordering::Release);
+        return;
+    };
+    let Some(path) = reserve_video_path(args.video_dir.as_deref()) else {
+        args.capturing.store(false, Ordering::Release);
+        return;
+    };
+
+    let _ = args.events.send(Event::RecordingTick(Some(0)));
+    let events_tick = args.events.clone();
+    let recorded = (args.record_fn)(rect, &path, args.include_cursor, &args.stop, &mut |secs| {
+        let _ = events_tick.send(Event::RecordingTick(Some(secs)));
+    });
+    let _ = args.events.send(Event::RecordingTick(None));
+
+    if let Some(rec) = recorded {
+        let thumb = rec
+            .first_frame_png
+            .as_deref()
+            .and_then(|png| (args.thumb_fn)(png, THUMB_MAX_SIDE))
+            .map(|(w, h, px)| make_thumb(w, h, px));
+        let _ = args.events.send(Event::RecordingFinished {
+            path,
+            width: rec.width,
+            height: rec.height,
+            thumb,
+        });
+    }
+    args.capturing.store(false, Ordering::Release);
+}
+
+fn reserve_video_path(dir: Option<&Path>) -> Option<PathBuf> {
+    let base = dir.map(Path::to_path_buf)?;
+    if std::fs::create_dir_all(&base).is_err() {
+        logging::warn(ID, "record_dir_failed");
+        return None;
+    }
+    let stamp = ng_platform::clock::local_stamp();
+    for suffix in 0..100u32 {
+        let name = if suffix == 0 {
+            format!("NotchGlow_{stamp}.mp4")
+        } else {
+            format!("NotchGlow_{stamp}_{suffix}.mp4")
+        };
+        let path = base.join(name);
+        if !path.exists() {
+            return Some(path);
+        }
+    }
+    None
 }
 
 fn save_capture_png(dir: Option<&Path>, png: &[u8]) -> Option<PathBuf> {
@@ -377,6 +591,7 @@ fn load_recent_from_dir(dir: &Path, thumb_fn: ThumbHook) -> Vec<ScreenshotItem> 
                 thumb: Some(make_thumb(w, h, px)),
                 width: w,
                 height: h,
+                is_video: false,
             })
         })
         .collect()
@@ -433,6 +648,7 @@ impl Module for ToolsModule {
                     thumb: thumb.clone(),
                     width: *width,
                     height: *height,
+                    is_video: false,
                 };
                 self.recent
                     .retain(|r| !r.path.eq_ignore_ascii_case(&item.path));
@@ -442,7 +658,50 @@ impl Module for ToolsModule {
                     path: path.clone(),
                     png: png.clone(),
                     thumb: thumb.clone(),
+                    is_video: false,
                     status: CaptureToastStatus::Copied,
+                });
+                self.present(ctx);
+                self.emit_toast(ctx);
+            }
+            Event::RecordingTick(secs) => {
+                if *secs != self.recording_secs {
+                    if secs.is_some() {
+                        self.countdown = None;
+                    } else {
+                        self.stop_record = None;
+                    }
+                    self.recording_secs = *secs;
+                    self.present(ctx);
+                }
+            }
+            Event::RecordingFinished {
+                path,
+                width,
+                height,
+                thumb,
+            } => {
+                self.countdown = None;
+                self.cancel_flag = None;
+                self.stop_record = None;
+                self.recording_secs = None;
+                let item = ScreenshotItem {
+                    path: path.to_string_lossy().into_owned(),
+                    thumb: thumb.clone(),
+                    width: *width,
+                    height: *height,
+                    is_video: true,
+                };
+                self.recent
+                    .retain(|r| !r.path.eq_ignore_ascii_case(&item.path));
+                self.recent.insert(0, item);
+                self.recent.truncate(MAX_RECENT);
+                self.last_shot = Some(LastShot {
+                    path: path.clone(),
+                    png: Vec::new(),
+                    thumb: thumb.clone(),
+                    is_video: true,
+                    status: CaptureToastStatus::Saved,
                 });
                 self.present(ctx);
                 self.emit_toast(ctx);
@@ -476,6 +735,13 @@ impl Module for ToolsModule {
             _ => {}
         }
     }
+
+    fn shutdown(&mut self) {
+        self.stop_recording();
+        if let Some(handle) = self.record_thread.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -496,6 +762,7 @@ mod tests {
         let mut ctx = Ctx { events: &tx };
         let mut m = ToolsModule::new(ToolsSettings {
             save_dir: None,
+            video_dir: None,
             config: ScreenshotConfig::default(),
         });
         m.start(&mut ctx).unwrap();
@@ -549,6 +816,7 @@ mod tests {
         let mut ctx = Ctx { events: &tx };
         let mut m = ToolsModule::new(ToolsSettings {
             save_dir: None,
+            video_dir: None,
             config: ScreenshotConfig::default(),
         });
         m.write_files = fake_share;
@@ -593,5 +861,69 @@ mod tests {
             })
             .unwrap();
         assert_eq!(last_status, CaptureToastStatus::Shared);
+    }
+
+    #[test]
+    fn recording_lifecycle_updates_state_and_emits_video_toast() {
+        let bus = EventBus::new(Box::new(NoWake));
+        let tx = bus.sender();
+        let mut ctx = Ctx { events: &tx };
+        let mut m = ToolsModule::new(ToolsSettings {
+            save_dir: None,
+            video_dir: None,
+            config: ScreenshotConfig::default(),
+        });
+        m.start(&mut ctx).unwrap();
+
+        m.on_event(&Event::RecordingTick(Some(0)), &mut ctx);
+        m.on_event(&Event::RecordingTick(Some(12)), &mut ctx);
+        let mut events = Vec::new();
+        bus.drain(|e| events.push(e));
+        let active = events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::Present { class, view, .. } => Some((*class, view.tools().cloned()?)),
+                _ => None,
+            })
+            .expect("recording present");
+        assert_eq!(active.0, PriorityClass::CriticalTime);
+        assert_eq!(active.1.recording_secs, Some(12));
+
+        let thumb = Some(make_thumb(2, 2, vec![255; 16]));
+        m.on_event(
+            &Event::RecordingFinished {
+                path: PathBuf::from(r"C:\Temp\rec.mp4"),
+                width: 1280,
+                height: 720,
+                thumb,
+            },
+            &mut ctx,
+        );
+        events.clear();
+        bus.drain(|e| events.push(e));
+        let finished = events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::Present { class, view, .. } => Some((*class, view.tools().cloned()?)),
+                _ => None,
+            })
+            .expect("finished present");
+        assert_eq!(finished.0, PriorityClass::Info);
+        assert_eq!(finished.1.recording_secs, None);
+        assert_eq!(finished.1.recent.len(), 1);
+        assert!(finished.1.recent[0].is_video);
+
+        let toast = events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::Pulse { view, .. } => view.capture_toast().cloned(),
+                _ => None,
+            })
+            .expect("video toast");
+        assert!(toast.is_video);
+        assert_eq!(toast.status, CaptureToastStatus::Saved);
     }
 }

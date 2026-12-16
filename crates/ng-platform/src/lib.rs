@@ -30,6 +30,7 @@
 //! - [`locks`]: Caps Lock / Num Lock izleme; yalnızca kilit tuşları (E-04, E-11)
 //! - [`notify`]: uygulama bildirimleri dinleyicisi ve isteğe bağlı kimlik paketi (U-01..U-04, ADR 0007)
 //! - [`radio`]: kablosuz radyolar ve Bluetooth durumu (E-05, E-08)
+//! - [`record`]: Media Foundation H.264/MP4 ekran kaydı (X-10)
 //! - [`wifi`]: Wi-Fi bağlantı olayları (E-07)
 //! - [`process`]: süreç CPU / bellek ölçümü ve working set kırpma (NF-01, NF-02)
 //! - [`geom`]: piksel dikdörtgeni ve bölge şekli
@@ -73,6 +74,7 @@ pub mod power;
 pub mod privacy;
 pub mod process;
 pub mod radio;
+pub mod record;
 pub mod shell;
 pub mod single_instance;
 pub mod sound;

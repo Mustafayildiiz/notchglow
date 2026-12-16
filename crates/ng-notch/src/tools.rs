@@ -32,7 +32,7 @@ const RECENT_W: f32 = 84.0;
 const RECENT_GAP: f32 = 8.0;
 const FOOT_Y: f32 = 198.0;
 const FOOT_H: f32 = 28.0;
-const CAPTURE_W: f32 = 102.0;
+const CAPTURE_W: f32 = 112.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -56,6 +56,7 @@ pub struct Texts {
     pub mode_region: String,
     pub mode_window: String,
     pub mode_screen: String,
+    pub mode_record: String,
     pub delay: String,
     pub delay_none: String,
     pub delay_3s: String,
@@ -63,9 +64,14 @@ pub struct Texts {
     pub cursor: String,
     pub save_prefix_fmt: String,
     pub capture: String,
+    pub record: String,
+    pub stop_fmt: String,
+    pub recording_pill_fmt: String,
     pub cancel_fmt: String,
     pub toast_title: String,
+    pub toast_video_title: String,
     pub toast_copied: String,
+    pub toast_video_saved: String,
     pub toast_shelved: String,
     pub toast_shared: String,
 }
@@ -81,6 +87,7 @@ impl Texts {
             mode_region: i.t("tools-mode-region"),
             mode_window: i.t("tools-mode-window"),
             mode_screen: i.t("tools-mode-screen"),
+            mode_record: i.t("tools-mode-record"),
             delay: i.t("tools-delay"),
             delay_none: i.t("tools-delay-none"),
             delay_3s: i.t("tools-delay-3s"),
@@ -88,9 +95,14 @@ impl Texts {
             cursor: i.t("tools-cursor"),
             save_prefix_fmt: fmt("tools-save-prefix", "path"),
             capture: i.t("tools-capture"),
+            record: i.t("tools-record"),
+            stop_fmt: fmt("tools-stop", "t"),
+            recording_pill_fmt: fmt("tools-recording-pill", "t"),
             cancel_fmt: fmt("tools-cancel", "s"),
             toast_title: i.t("tools-toast-title"),
+            toast_video_title: i.t("tools-toast-video-title"),
             toast_copied: i.t("tools-toast-copied"),
+            toast_video_saved: i.t("tools-toast-video-saved"),
             toast_shelved: i.t("tools-toast-shelved"),
             toast_shared: i.t("tools-toast-shared"),
         }
@@ -103,6 +115,18 @@ impl Texts {
     fn cancel_label(&self, secs: u8) -> String {
         self.cancel_fmt.replace("{s}", &secs.to_string())
     }
+
+    fn stop_label(&self, secs: u32) -> String {
+        self.stop_fmt.replace("{t}", &format_mmss(secs))
+    }
+
+    fn recording_pill_label(&self, secs: u32) -> String {
+        self.recording_pill_fmt.replace("{t}", &format_mmss(secs))
+    }
+}
+
+fn format_mmss(secs: u32) -> String {
+    format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
 fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
@@ -112,16 +136,18 @@ fn r(x: f32, y: f32, w: f32, h: f32) -> RectDip {
 fn mode_rect(m: CaptureMode) -> RectDip {
     const PAD: f32 = 3.0;
     const GAP: f32 = 4.0;
-    let w = (CONTENT_W - PAD * 2.0 - GAP * 2.0) / 3.0;
+    const WIDTHS: [f32; 4] = [80.0, 88.0, 104.0, 70.0];
     let idx = match m {
         CaptureMode::Region => 0,
         CaptureMode::Window => 1,
         CaptureMode::FullScreen => 2,
+        CaptureMode::Record => 3,
     };
+    let offset: f32 = WIDTHS[..idx].iter().sum::<f32>() + idx as f32 * GAP;
     r(
-        MARGIN_X + PAD + idx as f32 * (w + GAP),
+        MARGIN_X + PAD + offset,
         MODE_Y + PAD,
-        w,
+        WIDTHS[idx],
         MODE_H - PAD * 2.0,
     )
 }
@@ -170,6 +196,7 @@ pub(crate) fn hit(d: &ScreenshotDetail, x: f32, y: f32) -> Option<Button> {
         CaptureMode::Region,
         CaptureMode::Window,
         CaptureMode::FullScreen,
+        CaptureMode::Record,
     ] {
         if inside(mode_rect(m)) {
             return Some(Button::Mode(m));
@@ -232,6 +259,7 @@ pub(crate) fn kbd_buttons(d: &ScreenshotDetail) -> Vec<Hit> {
         Hit::Tools(Button::Mode(CaptureMode::Region)),
         Hit::Tools(Button::Mode(CaptureMode::Window)),
         Hit::Tools(Button::Mode(CaptureMode::FullScreen)),
+        Hit::Tools(Button::Mode(CaptureMode::Record)),
         Hit::Tools(Button::Delay(0)),
         Hit::Tools(Button::Delay(3)),
         Hit::Tools(Button::Delay(10)),
@@ -252,7 +280,9 @@ pub(crate) fn press(b: Button, d: &ScreenshotDetail) -> Vec<ToolsCommand> {
         Button::Recent(idx) => vec![ToolsCommand::OpenRecent(idx)],
         Button::OpenFolder => vec![ToolsCommand::OpenFolder],
         Button::Capture => {
-            if d.countdown.is_some() {
+            if d.recording_secs.is_some() {
+                vec![ToolsCommand::StopRecording]
+            } else if d.countdown.is_some() {
                 vec![ToolsCommand::CancelCountdown]
             } else {
                 vec![ToolsCommand::Capture]
@@ -279,6 +309,7 @@ fn paint_modes(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
         (CaptureMode::Region, Icon::Gorsel, t.mode_region.as_str()),
         (CaptureMode::Window, Icon::Pencere, t.mode_window.as_str()),
         (CaptureMode::FullScreen, Icon::Ekran, t.mode_screen.as_str()),
+        (CaptureMode::Record, Icon::Kamera, t.mode_record.as_str()),
     ] {
         let box_r = mode_rect(m);
         let active = d.mode == m;
@@ -406,6 +437,15 @@ fn paint_recent(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
                     c.c(tokens::color::TEXT_SECONDARY),
                 );
             }
+            if item.is_video {
+                let badge = r(box_r.x + 4.0, box_r.y + 4.0, 18.0, 14.0);
+                p.fill_shape(rounded(c.at(badge), 4.0), Color::rgba(0.0, 0.0, 0.0, 0.68));
+                p.icon(
+                    Icon::Kamera,
+                    c.at(r(badge.x + 3.0, badge.y + 1.0, 12.0, 12.0)),
+                    Color::rgba(1.0, 1.0, 1.0, 1.0),
+                );
+            }
             if c.ui.hover == Hit::Tools(Button::Recent(slot)) {
                 p.fill_shape(shape, hover_fill(c));
                 p.stroke_shape(shape, c.look.accent(), 1.25);
@@ -441,19 +481,28 @@ fn paint_footer(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
     let rad = tokens::radius::CONTROL.at(c.look);
     let shape = rounded(c.at(btn), rad);
     let hovered = c.ui.hover == Hit::Tools(Button::Capture);
-    p.fill_shape(shape, c.look.accent());
+    let fill = if d.recording_secs.is_some() {
+        c.c(tokens::color::DANGER)
+    } else {
+        c.look.accent()
+    };
+    p.fill_shape(shape, fill);
     if hovered {
         p.fill_shape(shape, hover_fill(c));
     }
-    let ink = c.c(tokens::color::ON_ACCENT);
-    let label = match d.countdown {
-        Some(secs) => t.cancel_label(secs),
-        None => t.capture.clone(),
-    };
-    let icon = if d.countdown.is_some() {
-        Icon::Kapat
+    let ink = if d.recording_secs.is_some() {
+        Color::rgba(1.0, 1.0, 1.0, 1.0)
     } else {
-        Icon::Gorsel
+        c.c(tokens::color::ON_ACCENT)
+    };
+    let (icon, label) = if let Some(secs) = d.recording_secs {
+        (Icon::Kapat, t.stop_label(secs))
+    } else if let Some(secs) = d.countdown {
+        (Icon::Kapat, t.cancel_label(secs))
+    } else if d.mode == CaptureMode::Record {
+        (Icon::Kamera, t.record.clone())
+    } else {
+        (Icon::Gorsel, t.capture.clone())
     };
     let tw = p.text_width(&label, tokens::r#type::TYPE_13, 600).ceil();
     let total = (16.0 + 4.0 + tw).min(btn.w - 12.0);
@@ -482,13 +531,19 @@ pub(crate) fn paint_toast(p: &mut Painter<'_>, c: &Ctx<'_>, toast: &CaptureToast
     }
     p.stroke_shape(thumb_r, c.c(tokens::color::STROKE), 1.0);
 
+    let title = if toast.is_video {
+        &t.toast_video_title
+    } else {
+        &t.toast_title
+    };
     let subtitle = match toast.status {
         CaptureToastStatus::Copied => &t.toast_copied,
+        CaptureToastStatus::Saved => &t.toast_video_saved,
         CaptureToastStatus::AddedToShelf => &t.toast_shelved,
         CaptureToastStatus::Shared => &t.toast_shared,
     };
     p.text(
-        &t.toast_title,
+        title,
         c.at(r(90.0, 13.0, 184.0, 18.0)),
         style(
             tokens::r#type::TYPE_13,
@@ -536,6 +591,28 @@ pub(crate) fn paint_toast(p: &mut Painter<'_>, c: &Ctx<'_>, toast: &CaptureToast
     }
 }
 
+/// Ekran kaydı sürerken kapalı/hover hapta kırmızı kayıt noktası ve `MM:SS` sayacı (`X-10`).
+pub(crate) fn paint_pill(p: &mut Painter<'_>, c: &Ctx<'_>, d: &ScreenshotDetail) {
+    let Some(secs) = d.recording_secs else {
+        return;
+    };
+    let h = c.shape.rect.h;
+    let w = c.shape.rect.w;
+    let dot = rounded(c.at(r(16.0, (h - 8.0) / 2.0, 8.0, 8.0)), 4.0);
+    p.fill_shape(dot, c.c(tokens::color::DANGER));
+    let label = c.texts.tools.recording_pill_label(secs);
+    p.text(
+        &label,
+        c.at(r(32.0, 0.0, (w - 48.0).max(0.0), h)),
+        style(
+            tokens::r#type::TYPE_13,
+            600,
+            c.c(tokens::color::TEXT_PRIMARY),
+            Align::Center,
+        ),
+    );
+}
+
 fn hover_fill(c: &Ctx<'_>) -> Color {
     let mut h = c.c(tokens::color::TEXT_PRIMARY);
     h.a *= 0.08;
@@ -553,6 +630,7 @@ mod tests {
             delay_secs: 0,
             include_cursor: false,
             countdown: None,
+            recording_secs: None,
             save_label: r"Pictures\Screenshots".into(),
             recent: (0..recent)
                 .map(|i| ScreenshotItem {
@@ -560,6 +638,7 @@ mod tests {
                     thumb: None,
                     width: 100,
                     height: 100,
+                    is_video: false,
                 })
                 .collect(),
         }
@@ -573,7 +652,7 @@ mod tests {
 
     #[test]
     fn panel_and_toast_hit_targets() {
-        let d = sample_detail(2);
+        let mut d = sample_detail(2);
         let mr = mode_rect(CaptureMode::Window);
         assert_eq!(
             hit(&d, mr.x + 8.0, mr.y + 8.0),
@@ -584,6 +663,17 @@ mod tests {
         let cr = capture_rect();
         assert_eq!(hit(&d, cr.x + 10.0, cr.y + 10.0), Some(Button::Capture));
         assert_eq!(press(Button::Capture, &d), vec![ToolsCommand::Capture]);
+
+        let rr = mode_rect(CaptureMode::Record);
+        assert_eq!(
+            hit(&d, rr.x + 8.0, rr.y + 8.0),
+            Some(Button::Mode(CaptureMode::Record))
+        );
+        d.recording_secs = Some(7);
+        assert_eq!(
+            press(Button::Capture, &d),
+            vec![ToolsCommand::StopRecording]
+        );
 
         let tb = toast_button_rect(ToastButton::AddToShelf);
         assert_eq!(
