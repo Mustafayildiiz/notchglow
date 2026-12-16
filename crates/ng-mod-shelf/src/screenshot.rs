@@ -20,7 +20,7 @@ use ng_core::{
 use ng_platform::capture::{self, CapturedImage};
 use ng_platform::clipboard;
 use ng_platform::geom::RectPx;
-use ng_platform::record::{self, RecordedVideo};
+use ng_platform::record::{self, RecordTarget, RecordedVideo};
 
 use crate::model::make_thumb;
 
@@ -59,7 +59,7 @@ type EncodeHook = fn(&CapturedImage) -> Option<Vec<u8>>;
 type ThumbHook = fn(&[u8], u32) -> Option<(u32, u32, Vec<u8>)>;
 type SelectRegionHook = fn() -> Option<RectPx>;
 type RecordHook =
-    fn(RectPx, &Path, bool, &AtomicBool, &mut dyn FnMut(u32)) -> Option<RecordedVideo>;
+    fn(RecordTarget, &Path, bool, &AtomicBool, &mut dyn FnMut(u32)) -> Option<RecordedVideo>;
 
 pub struct ToolsModule {
     settings: ToolsSettings,
@@ -456,13 +456,13 @@ fn run_platform_capture(mode: CaptureMode, include_cursor: bool) -> Option<Captu
 }
 
 fn run_platform_record(
-    rect: RectPx,
+    target: RecordTarget,
     path: &Path,
     include_cursor: bool,
     stop: &AtomicBool,
     on_tick: &mut dyn FnMut(u32),
 ) -> Option<RecordedVideo> {
-    record::record_rect_to_mp4(rect, path, include_cursor, 30, stop, on_tick)
+    record::record_target_to_mp4(target, path, include_cursor, 30, stop, on_tick)
 }
 
 struct RecordWorkerArgs {
@@ -498,12 +498,14 @@ fn run_record_worker(args: RecordWorkerArgs) {
         std::thread::sleep(INSTANT_SETTLE_DELAY);
     }
 
-    let rect = match args.area {
-        CaptureMode::Region => (args.select_region_fn)(),
-        CaptureMode::Window => capture::foreground_window_rect(),
-        CaptureMode::FullScreen => capture::cursor_monitor_rect(),
+    let target = match args.area {
+        CaptureMode::Region => (args.select_region_fn)().map(RecordTarget::Rect),
+        CaptureMode::Window => capture::foreground_window_target()
+            .map(|(hwnd, initial)| RecordTarget::Window { hwnd, initial })
+            .or_else(|| capture::cursor_monitor_rect().map(RecordTarget::Rect)),
+        CaptureMode::FullScreen => capture::cursor_monitor_rect().map(RecordTarget::Rect),
     };
-    let Some(rect) = rect else {
+    let Some(target) = target else {
         args.capturing.store(false, Ordering::Release);
         return;
     };
@@ -514,9 +516,15 @@ fn run_record_worker(args: RecordWorkerArgs) {
 
     let _ = args.events.send(Event::RecordingTick(Some(0)));
     let events_tick = args.events.clone();
-    let recorded = (args.record_fn)(rect, &path, args.include_cursor, &args.stop, &mut |secs| {
-        let _ = events_tick.send(Event::RecordingTick(Some(secs)));
-    });
+    let recorded = (args.record_fn)(
+        target,
+        &path,
+        args.include_cursor,
+        &args.stop,
+        &mut |secs| {
+            let _ = events_tick.send(Event::RecordingTick(Some(secs)));
+        },
+    );
     let _ = args.events.send(Event::RecordingTick(None));
 
     if let Some(rec) = recorded {
