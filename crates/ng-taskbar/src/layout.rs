@@ -24,6 +24,7 @@ pub struct TaskItem {
 pub enum Hit {
     Launcher,
     App(usize),
+    Overflow,
     SystemArea,
     Clock,
     ShowDesktop,
@@ -31,6 +32,7 @@ pub enum Hit {
 
 const PAD_X: f32 = 12.0;
 const DIVIDER_PAD: f32 = 8.0;
+const OVERFLOW_W: f32 = 22.0;
 const SYSTEM_W: f32 = 64.0;
 const CLOCK_W: f32 = 58.0;
 const DESKTOP_W: f32 = 8.0;
@@ -58,6 +60,7 @@ pub struct BarLayout {
     pub app_slots: Vec<RectDip>,
     pub app_centers_x: Vec<f32>,
     pub divider_right: RectDip,
+    pub overflow: RectDip,
     pub system_area: RectDip,
     pub clock: RectDip,
     pub show_desktop: RectDip,
@@ -105,6 +108,8 @@ pub fn compute(
         + apps_w
         + DIVIDER_PAD * 2.0
         + 1.0
+        + OVERFLOW_W
+        + 6.0
         + SYSTEM_W
         + 8.0
         + CLOCK_W
@@ -154,7 +159,13 @@ pub fn compute(
         SYSTEM_W,
         bar_h - 12.0,
     );
-    let divider_right = RectDip::new(system_area.x - DIVIDER_PAD - 1.0, div_y, 1.0, divider_h);
+    let overflow = RectDip::new(
+        system_area.x - 6.0 - OVERFLOW_W,
+        bar_rect.y + 6.0,
+        OVERFLOW_W,
+        bar_h - 12.0,
+    );
+    let divider_right = RectDip::new(overflow.x - DIVIDER_PAD - 1.0, div_y, 1.0, divider_h);
 
     let apps_zone_left = divider_left.right() + DIVIDER_PAD;
     let apps_zone_right = (divider_right.x - DIVIDER_PAD).max(apps_zone_left + 16.0);
@@ -201,6 +212,7 @@ pub fn compute(
         app_slots,
         app_centers_x,
         divider_right,
+        overflow,
         system_area,
         clock,
         show_desktop,
@@ -229,6 +241,9 @@ pub fn hit_test(l: &BarLayout, x: f32, y: f32) -> Option<Hit> {
     }
     if rect_contains(l.system_area, x, y) {
         return Some(Hit::SystemArea);
+    }
+    if rect_contains(l.overflow, x, y) {
+        return Some(Hit::Overflow);
     }
     None
 }
@@ -323,6 +338,10 @@ mod tests {
         assert_eq!(
             hit_test(&l, l.show_desktop.x + 2.0, l.show_desktop.y + 5.0),
             Some(Hit::ShowDesktop)
+        );
+        assert_eq!(
+            hit_test(&l, l.overflow.x + 4.0, l.overflow.y + 5.0),
+            Some(Hit::Overflow)
         );
 
         let full_cfg = TaskbarConfig {

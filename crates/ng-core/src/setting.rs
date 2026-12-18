@@ -8,9 +8,9 @@
 use crate::config::{
     Calendar, CalendarSource, CaptureKind, CaptureMode, Config, Custom, DEFAULT_FOCUS_HOTKEY,
     DEFAULT_HOTKEY, DEFAULT_SCREENSHOT_HOTKEY, DEFAULT_SNAP_HOTKEY, FocusScope, IdleContent,
-    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, PinnedApp, ProgressStyle, Screenshot,
-    ShapeChoice, Shelf, SystemEvents, Taskbar, TaskbarMonitors, TaskbarStyle, ThemeChoice,
-    ToneChoice, Visibility, ranges,
+    LyricsAlign, LyricsPlace, MonitorMode, OpenScreen, PinnedApp, ProgressStyle, QuickTile,
+    Screenshot, ShapeChoice, Shelf, SystemEvents, Taskbar, TaskbarMonitors, TaskbarStyle,
+    ThemeChoice, ToneChoice, Visibility, ranges,
 };
 use crate::hotkey;
 use crate::i18n::Language;
@@ -168,6 +168,8 @@ pub enum SettingChange {
     TaskbarBottomGap(u16),
     /// Sabitlenmiş taskbar uygulamaları (`T-04`, `T-23`).
     TaskbarPinned(Vec<PinnedApp>),
+    /// Denetim merkezi hızlı düğmeleri sırası ve görünürlüğü (`T-11`, `T-22`).
+    TaskbarQuickTiles(Vec<QuickTile>),
     /// Pencere yerleşimi global kısayolu (`T-18`).
     SnapHotkey(String),
     /// İlk açılış karşılaması bitti ya da atlandı (S-07).
@@ -380,6 +382,9 @@ impl SettingChange {
             Self::TaskbarBottomGap(v) => c.taskbar.bottom_gap = Taskbar::clamp_bottom_gap(*v),
             Self::TaskbarPinned(list) => {
                 c.taskbar.pinned = Taskbar::sanitize_pinned(list.iter().cloned());
+            }
+            Self::TaskbarQuickTiles(list) => {
+                c.taskbar.quick_tiles = Taskbar::sanitize_quick_tiles(list.iter().copied());
             }
         }
     }
@@ -754,5 +759,21 @@ language = \"en\"
         assert_eq!(c.taskbar.pinned.len(), Taskbar::MAX_PINNED);
         assert_eq!(c.taskbar.pinned[0].path, r"C:\A.exe");
         assert_eq!(c.taskbar.pinned[0].label, "A");
+
+        S::TaskbarQuickTiles(vec![
+            QuickTile::AudioDevices,
+            QuickTile::Hotspot,
+            QuickTile::AudioDevices,
+            QuickTile::DoNotDisturb,
+        ])
+        .apply(&mut c);
+        assert_eq!(
+            c.taskbar.quick_tiles,
+            vec![
+                QuickTile::AudioDevices,
+                QuickTile::Hotspot,
+                QuickTile::DoNotDisturb
+            ]
+        );
     }
 }
