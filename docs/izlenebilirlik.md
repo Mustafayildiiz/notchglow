@@ -98,21 +98,21 @@ Faz numaraları proje notlarındaki Geliştirme Yol Haritası ve SRS 8.1 #17 ile
 | T-08 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `TaskbarStyle::{Island, FullWidth}`, `ng_taskbar::layout`, Ayarlar › Taskbar |
 | T-09 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `TaskbarMonitors::{PerMonitor, AllOnEvery}`, `ng_taskbar::runtime::build_items`, Ayarlar › Taskbar |
 | T-10 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0046; `ng_taskbar::visibility::decide` (`Sabit / Göz atma / Akıllı`), `TaskbarPeek`, Ayarlar › Taskbar |
-| T-11 | Z | 5 | planlandı |  |
-| T-12 | O | 5 | planlandı |  |
+| T-11 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::control` (`ControlPage`, Wi-Fi/Bluetooth/Uçak/Mikrofon kartları, canlı Ses/Parlaklık kaydırıcısı, medya kartı, `QuickTile` hızlı düğmeleri) ve `NotchGlow.TaskbarPanel` |
+| T-12 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::calendar_panel` (bildirim geçmişi `NotifyItem` + `month_grid` ay takvimi + bugünkü ICS `CalendarEvent` listesi) |
 | T-13 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_platform::taskbar::toggle_show_desktop` (`Win+D`), `Hit::ShowDesktop` sağ kenar şeridi |
 | T-14 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | spike 04; `SettingChange::TaskbarEnabled`, `WinTaskbarGuard::drop`, Tepsi menüsü + Ayarlar › Taskbar + `--restore-taskbar` |
 | V-06 | O | 2→5 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0023; `ng-theme::Custom`, `[custom]`, Özelleştirme sayfası; `[taskbar]` (`height`, `icon_size`, `bottom_gap`) Ayarlar › Taskbar ile eklendi |
 | T-15 | Z | 5 | planlandı |  |
-| T-16 | Z | 5 | planlandı |  |
-| T-17 | O | 5 | planlandı |  |
+| T-16 | Z | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::layout::Hit::Overflow` (`^`) ve `ng_taskbar::overflow` (arka plan/küçültülmüş pencereler, öne alma ve sabitle/kaldır + Windows Tepsi Ayarları) |
+| T-17 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_platform::audio_watch::list_endpoints`, `ng_taskbar::control::ControlPage::Audio` (çıkış/giriş aygıt listesi ve Windows Ses Ayarları) |
 | N-12 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0042; `ng_platform::privacy::PrivacyWatch` (`ConsentStore\webcam` + `microphone`, `RegNotifyChangeKeyValue`), `paint_privacy_dots` + `runtime/privacy_rt.rs` hover kartı (ekran paylaşımı kapsam dışı) |
 | S-07 | O | 2 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0025; `ng-settings::wizard` (5 adım, 720×520), `SettingsWindow::open_wizard`, `[general] first_run_done`, `SettingChange::FirstRunDone`. Yazılmamış özellikler (taskbar, bildirim/konum/takvim/agent izinleri, maskot, olmayan kısayollar) gösterilmez |
 | T-18 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `Win+Alt+Z` (`HotkeySlot::SnapLayout`, `HOTKEY_SNAP`), `ng_platform::taskbar::snap_window_to_rect`, `ng_taskbar::snap::SnapLayout` 6 düzen + `PreviewMode::{SnapStandalone, SnapAssist}` |
 | T-19 | O | 6 | planlandı |  |
-| T-20 | O | 5 | planlandı |  |
+| T-20 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::control::BtDeviceState` (`SystemSignal::BluetoothDevice` üzerinden Denetim Merkezi Cihaz Pilleri modülü) |
 | T-21 | D | 6 | planlandı |  |
-| T-22 | O | 5 | planlandı |  |
+| T-22 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_core::config::QuickTile`, `SettingChange::TaskbarQuickTiles`, `ng_taskbar::control::ControlPage::{Edit, NightLight, DoNotDisturb}` |
 | T-23 | O | 5 | yapıldı (kullanıcı denemesi bekliyor) | `ng_taskbar::runtime` sürükleyerek canlı sıraya dizme (`DragState`, `session_order` + `SettingChange::TaskbarPinned`) ve adadan dışarı bırakınca sabitlemeyi kaldırma (`taskbar-drag-unpin`) |
 | X-10 | O | 4 | yapıldı (kullanıcı denedi 2026-12-16) | ADR 0045; `Win+Alt+S` (`HotkeySlot::Screenshot`, S-08), `ng_platform::capture` (GDI `BitBlt` + `NotchGlow.RegionCapture` + WIC PNG + canlı `window_frame_state`), `ng_platform::record` (`Mp4Writer` / Windows Media Foundation H.264 MP4, `RecordTarget::Window` canlı taşıma/boyut/kapanış takibi), `ng_mod_shelf::ToolsModule` (2 adımlı `CaptureKind` seçimi + tür başına hatırlanan alan varsayılanları, `0/3/10 sn` gecikme, son 4 öğe), `ng_notch::tools` (`246:5954`, `"Yakala · <alan>"`/`"Kaydet · <alan>"` hover alan menüsü, kapalı hapta canlı `"Kayıt · MM:SS"`, `248:21412` 4 sn kart) |
 | E-13 | O | 3 | yapıldı (kullanıcı denemesi bekliyor) | ADR 0041; varsayılan ses çıkışı değişimi (`AudioWatch` + `PKEY_Device_FriendlyName`), kamera açılışı (`PrivacyWatch` + 8 px nokta), uyku/kilit dönüşü (`PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC` / `WM_WTSSESSION_CHANGE`, 10 sn tekilleştirme). Gece ışığı (belgelenmemiş `CloudStore`) ve mobil etkin nokta (olaysız WinRT) kapsam dışı |

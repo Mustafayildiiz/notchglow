@@ -5,12 +5,19 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ng_core::config::{Config, PinnedApp, Taskbar as TaskbarConfig, TaskbarMonitors, Visibility};
+use ng_core::config::{
+    Config, PinnedApp, QuickTile, Taskbar as TaskbarConfig, TaskbarMonitors, Visibility,
+};
 use ng_core::hotkey::{self, HotkeySlot};
+use ng_core::present::{
+    CalendarEvent, Command, Detail, MediaCommand, NotifyCommand, NotifyItem, SystemControl,
+    SystemSignal,
+};
 use ng_core::{Event, EventSender, SettingChange, Waker, logging};
 use ng_notch::layout::look_of;
+use ng_platform::audio_watch::list_endpoints;
 use ng_platform::clock;
 use ng_platform::event_loop::{APP_TIMER_BASE, HwndWaker, TimerHandle};
 use ng_platform::geom::RectPx;
@@ -26,14 +33,25 @@ use ng_platform::window::{Hwnd, PopupWindow, WindowMsg};
 use ng_render::{Gpu, Image, RectDip, Surface};
 use ng_theme::Look;
 
+use crate::TaskbarTexts;
+use crate::calendar_panel::{self, CalendarHit, CalendarPaintCtx, CalendarPanelLayout};
+use crate::control::{
+    self, BtDeviceState, ControlHit, ControlLayout, ControlPage, ControlPaintCtx, ControlState,
+    MediaSummary,
+};
 use crate::dock::{self, DockSprings};
 use crate::layout::{self, BarLayout, Hit, TaskItem};
+use crate::overflow::{self, OverflowEntry, OverflowHit, OverflowLayout, OverflowPaintCtx};
 use crate::paint::{self, PaintCtx};
 use crate::preview::{
-    self, AssistCandidate, PreviewHit, PreviewLayout, PreviewMode, PreviewPaintCtx, PreviewTexts,
+    self, AssistCandidate, PreviewHit, PreviewLayout, PreviewMode, PreviewPaintCtx,
 };
 use crate::snap::{self, SnapLayout};
 use crate::visibility;
+
+const MOD_MEDIA: &str = "media";
+const MOD_CALENDAR: &str = "calendar";
+const MOD_NOTIFY: &str = "notify";
 
 /// Uygulama döngüsünde notch zamanlayıcılarıyla çakışmayan başlangıç kimliği.
 pub const TIMER_BASE: u32 = APP_TIMER_BASE + 0x1000;
@@ -59,6 +77,7 @@ enum MsgSrc {
     Bar(usize),
     Peek(usize),
     Preview,
+    Panel,
 }
 
 type Inbox = Rc<RefCell<VecDeque<(MsgSrc, WindowMsg)>>>;
@@ -97,6 +116,66 @@ impl BarView {
     fn timer_id(view_idx: usize, offset: u32) -> u32 {
         TIMER_BASE + (view_idx * TIMER_SLOTS_PER_VIEW) as u32 + offset
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum PanelMode {
+    Control(ControlPage),
+    Calendar { year: i32, month: u8 },
+    Overflow(Vec<OverflowEntry>),
+}
+
+struct PanelHost {
+    window: PopupWindow,
+    surface: Surface,
+    mode: PanelMode,
+    mon: MonitorInfo,
+    bar_right_dip: f32,
+    bar_top_px: i32,
+    open: bool,
+    ctrl_layout: Option<ControlLayout>,
+    cal_layout: Option<CalendarPanelLayout>,
+    ovf_layout: Option<OverflowLayout>,
+    hovered_ctrl: Option<ControlHit>,
+    hovered_cal: Option<CalendarHit>,
+    hovered_ovf: Option<OverflowHit>,
+    pressed_ctrl: Option<ControlHit>,
+    pressed_cal: Option<CalendarHit>,
+    pressed_ovf: Option<OverflowHit>,
+    dragging_slider: Option<ControlHit>,
+}
+
+fn local_today_ymd() -> (i32, u8, u8) {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| (d.as_secs() / 86_400) as i64);
+    let (mut y, cm, _) = ng_core::time::civil_from_days(days);
+    let lt = clock::now();
+    if cm == 12 && lt.month == 1 {
+        y += 1;
+    } else if cm == 1 && lt.month == 12 {
+        y -= 1;
+    }
+    (y as i32, lt.month, lt.day)
+}
+
+fn panel_bounds_right_aligned(
+    mon: &MonitorInfo,
+    bar_right_dip: f32,
+    bar_top_px: i32,
+    card_w: f32,
+    card_h: f32,
+) -> RectPx {
+    let scale = mon.scale();
+    let w_px = (card_w * scale).round() as i32;
+    let h_px = (card_h * scale).round() as i32;
+    let margin = (8.0 * scale).round() as i32;
+    let right_px = mon.rect.left + (bar_right_dip * scale).round() as i32;
+    let left = (right_px - w_px)
+        .max(mon.rect.left + margin)
+        .min(mon.rect.right - w_px - margin);
+    let bottom = (bar_top_px - margin).max(mon.rect.top + h_px + margin);
+    RectPx::new(left, bottom - h_px, left + w_px, bottom)
 }
 
 struct PreviewHost {
@@ -173,7 +252,7 @@ fn register_snap_hotkey(hotkeys: HotkeyHandle, spec: &str) -> bool {
 pub struct Taskbar {
     cfg: Config,
     look: Look,
-    texts: PreviewTexts,
+    texts: TaskbarTexts,
     timers: TimerHandle,
     waker: HwndWaker,
     hotkeys: HotkeyHandle,
@@ -188,6 +267,10 @@ pub struct Taskbar {
     session_order: Vec<String>,
     pending_hover: Option<(usize, usize)>,
     preview: Option<PreviewHost>,
+    panel: Option<PanelHost>,
+    control: ControlState,
+    today_events: Vec<CalendarEvent>,
+    notify_items: Vec<NotifyItem>,
     icon_cache: HashMap<String, Option<Image>>,
 }
 
@@ -198,7 +281,7 @@ impl Taskbar {
         waker: HwndWaker,
         hotkeys: HotkeyHandle,
         events: EventSender,
-        texts: PreviewTexts,
+        texts: TaskbarTexts,
     ) -> Self {
         let look = look_of(&cfg.notch, &cfg.custom);
         let snap_hotkey_ok = register_snap_hotkey(hotkeys, &cfg.taskbar.snap_hotkey);
@@ -220,6 +303,10 @@ impl Taskbar {
             session_order: Vec::new(),
             pending_hover: None,
             preview: None,
+            panel: None,
+            control: ControlState::default(),
+            today_events: Vec::new(),
+            notify_items: Vec::new(),
             icon_cache: HashMap::new(),
         };
         if tb.cfg.taskbar.enabled {
@@ -232,11 +319,139 @@ impl Taskbar {
         self.cfg.taskbar.enabled
     }
 
-    pub fn set_texts(&mut self, texts: PreviewTexts) {
+    pub fn set_texts(&mut self, texts: TaskbarTexts) {
         self.texts = texts;
         if self.preview.as_ref().is_some_and(|p| p.open) {
             self.paint_preview();
             self.commit();
+        }
+        if self.panel.as_ref().is_some_and(|p| p.open) {
+            self.refresh_and_paint_panel();
+        }
+    }
+
+    pub fn set_brightness(&mut self, pct: u8) {
+        self.control.brightness_pct = pct.min(100);
+        if self
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.open && matches!(p.mode, PanelMode::Control(_)))
+        {
+            self.refresh_and_paint_panel();
+        }
+    }
+
+    /// Uygulama olay yolundan medya, takvim, bildirim ve sistem sinyallerini izler (`T-11`, `T-12`, `T-20`).
+    pub fn on_event(&mut self, ev: &Event) {
+        let mut dirty_ctrl = false;
+        let mut dirty_cal = false;
+        match ev {
+            Event::Present { module, view, .. } => match view.detail.as_deref() {
+                Some(Detail::Media(_)) => {
+                    self.control.media = (!view.primary.is_empty()).then(|| MediaSummary {
+                        title: view.primary.clone(),
+                        artist: view.secondary.clone(),
+                        playing: view.live,
+                    });
+                    dirty_ctrl = true;
+                }
+                Some(Detail::Calendar(cal)) => {
+                    let mut list = Vec::new();
+                    if let Some(n) = &cal.next
+                        && n.day_offset == 0
+                    {
+                        list.push(n.clone());
+                    }
+                    for it in &cal.items {
+                        if it.day_offset == 0 {
+                            list.push(it.clone());
+                        }
+                    }
+                    self.today_events = list;
+                    dirty_cal = true;
+                }
+                Some(Detail::Notify(nd)) => {
+                    self.notify_items = nd.items.clone();
+                    dirty_cal = true;
+                }
+                _ if *module == MOD_MEDIA => {
+                    self.control.media = (!view.primary.is_empty()).then(|| MediaSummary {
+                        title: view.primary.clone(),
+                        artist: view.secondary.clone(),
+                        playing: view.live,
+                    });
+                    dirty_ctrl = true;
+                }
+                _ => {}
+            },
+            Event::Withdraw { module } => match *module {
+                MOD_MEDIA => {
+                    self.control.media = None;
+                    dirty_ctrl = true;
+                }
+                MOD_CALENDAR => {
+                    self.today_events.clear();
+                    dirty_cal = true;
+                }
+                MOD_NOTIFY => {
+                    self.notify_items.clear();
+                    dirty_cal = true;
+                }
+                _ => {}
+            },
+            Event::System(sig) => {
+                match sig {
+                    SystemSignal::Wifi { connected, ssid } => {
+                        self.control.wifi_on = *connected;
+                        self.control.wifi_ssid = ssid.clone();
+                    }
+                    SystemSignal::BluetoothRadio(on) => self.control.bt_on = *on,
+                    SystemSignal::RadiosOff(off) => self.control.radios_off = *off,
+                    SystemSignal::Volume { percent, muted } => {
+                        self.control.vol_pct = (*percent).min(100);
+                        self.control.vol_muted = *muted;
+                    }
+                    SystemSignal::Mic { muted } => self.control.mic_muted = *muted,
+                    SystemSignal::OutputDevice { name } => {
+                        self.control.output_device = name.clone();
+                    }
+                    SystemSignal::BluetoothDevice {
+                        name,
+                        connected,
+                        battery,
+                        ..
+                    } => {
+                        if *connected {
+                            if let Some(d) =
+                                self.control.bt_devices.iter_mut().find(|d| d.name == *name)
+                            {
+                                d.battery = battery.or(d.battery);
+                            } else {
+                                self.control.bt_devices.push(BtDeviceState {
+                                    name: name.clone(),
+                                    battery: *battery,
+                                });
+                            }
+                        } else {
+                            self.control.bt_devices.retain(|d| d.name != *name);
+                        }
+                    }
+                }
+                dirty_ctrl = true;
+            }
+            _ => {}
+        }
+        if let Some(p) = &self.panel
+            && p.open
+        {
+            let refresh = match p.mode {
+                PanelMode::Control(_) => dirty_ctrl,
+                PanelMode::Calendar { .. } => dirty_cal,
+                PanelMode::Overflow(_) => false,
+            };
+            if refresh {
+                self.refresh_and_paint_panel();
+            }
         }
     }
 
@@ -259,7 +474,7 @@ impl Taskbar {
             self.snap_hotkey_ok = register_snap_hotkey(self.hotkeys, &cfg.taskbar.snap_hotkey);
         }
         let was_enabled = self.cfg.taskbar.enabled;
-        let only_pinned_changed = was_enabled
+        let only_bar_items_changed = was_enabled
             && cfg.taskbar.enabled
             && self.cfg.notch.theme == cfg.notch.theme
             && self.cfg.notch.tone == cfg.notch.tone
@@ -270,7 +485,8 @@ impl Taskbar {
             && self.cfg.taskbar.height == cfg.taskbar.height
             && self.cfg.taskbar.icon_size == cfg.taskbar.icon_size
             && self.cfg.taskbar.bottom_gap == cfg.taskbar.bottom_gap
-            && self.cfg.taskbar.pinned != cfg.taskbar.pinned;
+            && (self.cfg.taskbar.pinned != cfg.taskbar.pinned
+                || self.cfg.taskbar.quick_tiles != cfg.taskbar.quick_tiles);
         let rebuild_needed = self.cfg.taskbar != cfg.taskbar
             || self.cfg.notch.theme != cfg.notch.theme
             || self.cfg.notch.tone != cfg.notch.tone
@@ -289,9 +505,12 @@ impl Taskbar {
         }
         if !was_enabled {
             self.enable();
-        } else if only_pinned_changed {
+        } else if only_bar_items_changed {
             self.sync_all_items();
             self.reevaluate_all();
+            if self.panel.as_ref().is_some_and(|p| p.open) {
+                self.refresh_and_paint_panel();
+            }
         } else if rebuild_needed {
             self.rebuild_views();
         }
@@ -347,6 +566,7 @@ impl Taskbar {
 
     pub fn on_display_change(&mut self) {
         self.close_preview();
+        self.close_panel();
         if self.cfg.taskbar.enabled {
             self.rebuild_views();
         }
@@ -354,7 +574,9 @@ impl Taskbar {
 
     pub fn on_resume(&mut self) {
         self.close_preview();
+        self.close_panel();
         self.preview = None;
+        self.panel = None;
         if !self.cfg.taskbar.enabled {
             return;
         }
@@ -495,7 +717,9 @@ impl Taskbar {
     fn disable(&mut self) {
         self.stop_all_timers();
         self.close_preview();
+        self.close_panel();
         self.preview = None;
+        self.panel = None;
         self.views.clear();
         self.icon_cache.clear();
         self.gpu = None;
@@ -520,7 +744,9 @@ impl Taskbar {
             return Some(Rc::clone(g));
         }
         self.close_preview();
+        self.close_panel();
         self.preview = None;
+        self.panel = None;
         self.views.clear();
         self.icon_cache.clear();
         match Gpu::new() {
@@ -539,7 +765,9 @@ impl Taskbar {
     fn rebuild_views(&mut self) {
         self.stop_all_timers();
         self.close_preview();
+        self.close_panel();
         self.preview = None;
+        self.panel = None;
         self.views.clear();
         if !self.cfg.taskbar.enabled {
             return;
@@ -654,6 +882,9 @@ impl Taskbar {
         match src {
             MsgSrc::Preview => {
                 self.handle_preview_msg(msg);
+            }
+            MsgSrc::Panel => {
+                self.handle_panel_msg(msg);
             }
             MsgSrc::Peek(idx) => {
                 if matches!(msg, WindowMsg::MouseMove { .. }) {
@@ -1229,6 +1460,7 @@ impl Taskbar {
     }
 
     fn show_preview(&mut self, mon: MonitorInfo, bounds: RectPx, mode: PreviewMode) {
+        self.close_panel();
         self.timers.stop(TIMER_PREVIEW_HIDE);
         let Some(gpu) = self.ensure_gpu() else {
             return;
@@ -1335,7 +1567,7 @@ impl Taskbar {
             return;
         };
         let look = self.look;
-        let texts = &self.texts;
+        let texts = &self.texts.preview;
         let ctx = PreviewPaintCtx {
             mode: &p.mode,
             layout: &p.layout,
@@ -1368,8 +1600,45 @@ impl Taskbar {
 
     fn activate_hit(&mut self, idx: usize, hit: Hit) {
         match hit {
-            Hit::Launcher | Hit::SystemArea | Hit::Clock => {
+            Hit::Launcher => {
                 let _ = self.events.send(Event::OpenSettings);
+            }
+            Hit::SystemArea => {
+                let already = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.open && matches!(p.mode, PanelMode::Control(_)));
+                if already {
+                    self.close_panel();
+                } else {
+                    self.control.outputs = list_endpoints(false);
+                    self.control.inputs = list_endpoints(true);
+                    self.open_panel_for_view(idx, PanelMode::Control(ControlPage::Main));
+                }
+            }
+            Hit::Clock => {
+                let already = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.open && matches!(p.mode, PanelMode::Calendar { .. }));
+                if already {
+                    self.close_panel();
+                } else {
+                    let (y, m, _) = local_today_ymd();
+                    self.open_panel_for_view(idx, PanelMode::Calendar { year: y, month: m });
+                }
+            }
+            Hit::Overflow => {
+                let already = self
+                    .panel
+                    .as_ref()
+                    .is_some_and(|p| p.open && matches!(p.mode, PanelMode::Overflow(_)));
+                if already {
+                    self.close_panel();
+                } else {
+                    let entries = self.overflow_entries_for_view(idx);
+                    self.open_panel_for_view(idx, PanelMode::Overflow(entries));
+                }
             }
             Hit::ShowDesktop => {
                 toggle_show_desktop();
@@ -1383,6 +1652,692 @@ impl Taskbar {
                 } else if let Some(path) = &item.exe_path {
                     let _ = ng_platform::open::open(path);
                 }
+            }
+        }
+    }
+
+    fn overflow_entries_for_view(&self, idx: usize) -> Vec<OverflowEntry> {
+        let Some(v) = self.views.get(idx) else {
+            return Vec::new();
+        };
+        let mon_name = v.mon.device_name();
+        let mut wins: Vec<&TaskWindow> = self
+            .windows
+            .iter()
+            .filter(|w| match self.cfg.taskbar.monitors {
+                TaskbarMonitors::PerMonitor => {
+                    w.monitor_device.is_empty() || w.monitor_device.eq_ignore_ascii_case(&mon_name)
+                }
+                TaskbarMonitors::AllOnEvery => true,
+            })
+            .collect();
+        // Küçültülmüş veya arka plandaki pencereler önce listelenir (`T-16`).
+        wins.sort_by_key(|w| (!w.minimized, w.active));
+        wins.into_iter()
+            .take(6)
+            .map(|w| {
+                let pinned = self.cfg.taskbar.pinned.iter().any(|p| {
+                    w.exe_path
+                        .as_deref()
+                        .is_some_and(|ep| ep.eq_ignore_ascii_case(&p.path))
+                });
+                OverflowEntry {
+                    hwnd: w.hwnd,
+                    title: w.title.clone(),
+                    exe_name: w.exe_name.clone(),
+                    exe_path: w.exe_path.clone(),
+                    pinned,
+                }
+            })
+            .collect()
+    }
+
+    fn open_panel_for_view(&mut self, idx: usize, mode: PanelMode) {
+        let Some(v) = self.views.get(idx) else {
+            return;
+        };
+        let mon = v.mon;
+        let bar_right_dip = v.layout.bar_shape.rect.right();
+        let bar_top_px = mon.rect.top + (v.layout.bar_shape.rect.y * mon.scale()).round() as i32;
+        self.close_preview();
+        let Some(gpu) = self.ensure_gpu() else {
+            return;
+        };
+        let (cw, ch) = self.panel_size_for(&mode);
+        let bounds = panel_bounds_right_aligned(&mon, bar_right_dip, bar_top_px, cw, ch);
+        let size_px = (bounds.width().max(1) as u32, bounds.height().max(1) as u32);
+
+        if self.panel.is_none() {
+            let waker = self.waker;
+            let sink = Rc::clone(&self.inbox);
+            let Ok(window) = PopupWindow::new("NotchGlow.TaskbarPanel", bounds, move |msg| {
+                sink.borrow_mut().push_back((MsgSrc::Panel, msg));
+                Waker::wake(&waker);
+            }) else {
+                return;
+            };
+            let Ok(surface) = Surface::new(&gpu, window.hwnd(), size_px, mon.dpi) else {
+                return;
+            };
+            self.panel = Some(PanelHost {
+                window,
+                surface,
+                mode: mode.clone(),
+                mon,
+                bar_right_dip,
+                bar_top_px,
+                open: false,
+                ctrl_layout: None,
+                cal_layout: None,
+                ovf_layout: None,
+                hovered_ctrl: None,
+                hovered_cal: None,
+                hovered_ovf: None,
+                pressed_ctrl: None,
+                pressed_cal: None,
+                pressed_ovf: None,
+                dragging_slider: None,
+            });
+        }
+        let Some(p) = self.panel.as_mut() else {
+            return;
+        };
+        p.mode = mode;
+        p.mon = mon;
+        p.bar_right_dip = bar_right_dip;
+        p.bar_top_px = bar_top_px;
+        p.open = true;
+        p.hovered_ctrl = None;
+        p.hovered_cal = None;
+        p.hovered_ovf = None;
+        p.pressed_ctrl = None;
+        p.pressed_cal = None;
+        p.pressed_ovf = None;
+        p.dragging_slider = None;
+        self.refresh_and_paint_panel();
+        if let Some(p) = &self.panel {
+            p.window.show();
+            let _ = p.window.reassert_topmost();
+        }
+    }
+
+    fn panel_size_for(&self, mode: &PanelMode) -> (f32, f32) {
+        match mode {
+            PanelMode::Control(page) => {
+                let l =
+                    control::compute_layout(*page, &self.control, &self.cfg.taskbar.quick_tiles);
+                (l.win_w, l.win_h)
+            }
+            PanelMode::Calendar { .. } => {
+                let l = calendar_panel::compute_layout(&self.notify_items, &self.today_events);
+                (l.win_w, l.win_h)
+            }
+            PanelMode::Overflow(entries) => {
+                let l = overflow::compute_layout(entries);
+                (l.win_w, l.win_h)
+            }
+        }
+    }
+
+    fn close_panel(&mut self) {
+        if let Some(p) = &mut self.panel {
+            p.open = false;
+            p.dragging_slider = None;
+            p.hovered_ctrl = None;
+            p.hovered_cal = None;
+            p.hovered_ovf = None;
+            p.window.hide();
+        }
+    }
+
+    fn refresh_and_paint_panel(&mut self) {
+        let Some(mode) = self
+            .panel
+            .as_ref()
+            .filter(|p| p.open)
+            .map(|p| p.mode.clone())
+        else {
+            return;
+        };
+        let (mon, bar_right_dip, bar_top_px) = {
+            let Some(p) = &self.panel else { return };
+            (p.mon, p.bar_right_dip, p.bar_top_px)
+        };
+        let (cw, ch) = self.panel_size_for(&mode);
+        let bounds = panel_bounds_right_aligned(&mon, bar_right_dip, bar_top_px, cw, ch);
+        let size_px = (bounds.width().max(1) as u32, bounds.height().max(1) as u32);
+
+        let mut ovf_icons = Vec::new();
+        if let PanelMode::Overflow(entries) = &mode {
+            for e in entries {
+                let dummy = TaskItem {
+                    hwnd: Some(e.hwnd),
+                    title: e.title.clone(),
+                    exe_name: e.exe_name.clone(),
+                    exe_path: e.exe_path.clone(),
+                    active: false,
+                    minimized: false,
+                    pinned: e.pinned,
+                };
+                ovf_icons.push(if self.views.is_empty() {
+                    None
+                } else {
+                    self.icon_for(0, &dummy)
+                });
+            }
+        }
+
+        let Some(p) = self.panel.as_mut() else {
+            return;
+        };
+        let _ = p.window.set_bounds(bounds);
+        if let Err(err) = p.surface.resize(size_px, mon.dpi) {
+            logging::warn("taskbar", err.kind);
+            return;
+        }
+        let look = self.look;
+        match &p.mode {
+            PanelMode::Control(page) => {
+                let layout =
+                    control::compute_layout(*page, &self.control, &self.cfg.taskbar.quick_tiles);
+                let ctx = ControlPaintCtx {
+                    page: *page,
+                    state: &self.control,
+                    quick_tiles: &self.cfg.taskbar.quick_tiles,
+                    layout: &layout,
+                    look,
+                    texts: &self.texts.control,
+                    hovered: p.hovered_ctrl,
+                };
+                if let Err(err) = p.surface.draw(|painter| control::paint(painter, &ctx)) {
+                    logging::warn("taskbar", err.kind);
+                }
+                p.ctrl_layout = Some(layout);
+            }
+            PanelMode::Calendar { year, month } => {
+                let layout = calendar_panel::compute_layout(&self.notify_items, &self.today_events);
+                let ctx = CalendarPaintCtx {
+                    year: *year,
+                    month: *month,
+                    today_ymd: local_today_ymd(),
+                    notifies: &self.notify_items,
+                    today_events: &self.today_events,
+                    layout: &layout,
+                    look,
+                    texts: &self.texts.calendar,
+                    hovered: p.hovered_cal,
+                };
+                if let Err(err) = p
+                    .surface
+                    .draw(|painter| calendar_panel::paint(painter, &ctx))
+                {
+                    logging::warn("taskbar", err.kind);
+                }
+                p.cal_layout = Some(layout);
+            }
+            PanelMode::Overflow(entries) => {
+                let layout = overflow::compute_layout(entries);
+                let ctx = OverflowPaintCtx {
+                    entries,
+                    icons: &ovf_icons,
+                    layout: &layout,
+                    look,
+                    texts: &self.texts.overflow,
+                    hovered: p.hovered_ovf,
+                };
+                if let Err(err) = p.surface.draw(|painter| overflow::paint(painter, &ctx)) {
+                    logging::warn("taskbar", err.kind);
+                }
+                p.ovf_layout = Some(layout);
+            }
+        }
+        self.commit();
+    }
+
+    fn handle_panel_msg(&mut self, msg: WindowMsg) {
+        let Some((scale, mode)) = self
+            .panel
+            .as_ref()
+            .filter(|p| p.open)
+            .map(|p| (p.mon.scale(), p.mode.clone()))
+        else {
+            return;
+        };
+        match msg {
+            WindowMsg::MouseMove { x, y } => {
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                if let Some(ControlHit::VolumeSlider) =
+                    self.panel.as_ref().and_then(|p| p.dragging_slider)
+                {
+                    if let Some(bar) = self
+                        .panel
+                        .as_ref()
+                        .and_then(|p| p.ctrl_layout.as_ref())
+                        .and_then(|l| l.volume_bar)
+                    {
+                        let pct = control::slider_percent(bar, xd);
+                        self.control.vol_pct = pct;
+                        self.control.vol_muted = pct == 0;
+                        let _ = self
+                            .events
+                            .send(Event::SystemControl(SystemControl::SetVolume(pct)));
+                        self.refresh_and_paint_panel();
+                    }
+                    return;
+                }
+                if let Some(ControlHit::BrightnessSlider) =
+                    self.panel.as_ref().and_then(|p| p.dragging_slider)
+                {
+                    if let Some(bar) = self
+                        .panel
+                        .as_ref()
+                        .and_then(|p| p.ctrl_layout.as_ref())
+                        .and_then(|l| l.brightness_bar)
+                    {
+                        let pct = control::slider_percent(bar, xd);
+                        self.control.brightness_pct = pct;
+                        let _ = self
+                            .events
+                            .send(Event::SystemControl(SystemControl::SetBrightness(pct)));
+                        self.refresh_and_paint_panel();
+                    }
+                    return;
+                }
+
+                let changed = if let Some(p) = self.panel.as_mut() {
+                    match mode {
+                        PanelMode::Control(_) => {
+                            let h = p
+                                .ctrl_layout
+                                .as_ref()
+                                .and_then(|l| control::hit_test(l, xd, yd));
+                            let diff = h != p.hovered_ctrl;
+                            p.hovered_ctrl = h;
+                            diff
+                        }
+                        PanelMode::Calendar { .. } => {
+                            let h = p
+                                .cal_layout
+                                .as_ref()
+                                .and_then(|l| calendar_panel::hit_test(l, xd, yd));
+                            let diff = h != p.hovered_cal;
+                            p.hovered_cal = h;
+                            diff
+                        }
+                        PanelMode::Overflow(_) => {
+                            let h = p
+                                .ovf_layout
+                                .as_ref()
+                                .and_then(|l| overflow::hit_test(l, xd, yd));
+                            let diff = h != p.hovered_ovf;
+                            p.hovered_ovf = h;
+                            diff
+                        }
+                    }
+                } else {
+                    false
+                };
+                if changed {
+                    self.refresh_and_paint_panel();
+                }
+            }
+            WindowMsg::MouseLeave => {
+                if let Some(p) = self.panel.as_mut() {
+                    p.hovered_ctrl = None;
+                    p.hovered_cal = None;
+                    p.hovered_ovf = None;
+                }
+                self.refresh_and_paint_panel();
+            }
+            WindowMsg::LButtonDown { x, y } => {
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                let mut slider_start = None;
+                if let Some(p) = self.panel.as_mut() {
+                    match mode {
+                        PanelMode::Control(_) => {
+                            let h = p
+                                .ctrl_layout
+                                .as_ref()
+                                .and_then(|l| control::hit_test(l, xd, yd));
+                            p.pressed_ctrl = h;
+                            if matches!(
+                                h,
+                                Some(ControlHit::VolumeSlider | ControlHit::BrightnessSlider)
+                            ) {
+                                p.dragging_slider = h;
+                                p.window.capture();
+                                slider_start = h;
+                            }
+                        }
+                        PanelMode::Calendar { .. } => {
+                            p.pressed_cal = p
+                                .cal_layout
+                                .as_ref()
+                                .and_then(|l| calendar_panel::hit_test(l, xd, yd));
+                        }
+                        PanelMode::Overflow(_) => {
+                            p.pressed_ovf = p
+                                .ovf_layout
+                                .as_ref()
+                                .and_then(|l| overflow::hit_test(l, xd, yd));
+                        }
+                    }
+                }
+                if let Some(s) = slider_start {
+                    self.apply_slider_click(s, xd);
+                }
+            }
+            WindowMsg::LButtonUp { x, y } => {
+                let xd = x as f32 / scale;
+                let yd = y as f32 / scale;
+                if let Some(p) = self.panel.as_mut()
+                    && p.dragging_slider.take().is_some()
+                {
+                    p.window.release();
+                    p.pressed_ctrl = None;
+                    return;
+                }
+                match mode {
+                    PanelMode::Control(page) => {
+                        let act = self.panel.as_mut().and_then(|p| {
+                            let h = p
+                                .ctrl_layout
+                                .as_ref()
+                                .and_then(|l| control::hit_test(l, xd, yd));
+                            p.pressed_ctrl.take().filter(|prev| Some(*prev) == h)
+                        });
+                        if let Some(hit) = act {
+                            self.activate_control_hit(page, hit);
+                        }
+                    }
+                    PanelMode::Calendar { year, month } => {
+                        let act = self.panel.as_mut().and_then(|p| {
+                            let h = p
+                                .cal_layout
+                                .as_ref()
+                                .and_then(|l| calendar_panel::hit_test(l, xd, yd));
+                            p.pressed_cal.take().filter(|prev| Some(*prev) == h)
+                        });
+                        if let Some(hit) = act {
+                            self.activate_calendar_hit(year, month, hit);
+                        }
+                    }
+                    PanelMode::Overflow(entries) => {
+                        let act = self.panel.as_mut().and_then(|p| {
+                            let h = p
+                                .ovf_layout
+                                .as_ref()
+                                .and_then(|l| overflow::hit_test(l, xd, yd));
+                            p.pressed_ovf.take().filter(|prev| Some(*prev) == h)
+                        });
+                        if let Some(hit) = act {
+                            self.activate_overflow_hit(&entries, hit);
+                        }
+                    }
+                }
+            }
+            WindowMsg::CaptureChanged => {
+                if let Some(p) = self.panel.as_mut() {
+                    p.dragging_slider = None;
+                    p.pressed_ctrl = None;
+                    p.pressed_cal = None;
+                    p.pressed_ovf = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_slider_click(&mut self, hit: ControlHit, xd: f32) {
+        let Some(layout) = self.panel.as_ref().and_then(|p| p.ctrl_layout.as_ref()) else {
+            return;
+        };
+        match hit {
+            ControlHit::VolumeSlider => {
+                if let Some(bar) = layout.volume_bar {
+                    let pct = control::slider_percent(bar, xd);
+                    self.control.vol_pct = pct;
+                    self.control.vol_muted = pct == 0;
+                    let _ = self
+                        .events
+                        .send(Event::SystemControl(SystemControl::SetVolume(pct)));
+                    self.refresh_and_paint_panel();
+                }
+            }
+            ControlHit::BrightnessSlider => {
+                if let Some(bar) = layout.brightness_bar {
+                    let pct = control::slider_percent(bar, xd);
+                    self.control.brightness_pct = pct;
+                    let _ = self
+                        .events
+                        .send(Event::SystemControl(SystemControl::SetBrightness(pct)));
+                    self.refresh_and_paint_panel();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn activate_control_hit(&mut self, page: ControlPage, hit: ControlHit) {
+        match hit {
+            ControlHit::Wifi => {
+                let _ = ng_platform::open::open("ms-settings:network-wifi");
+            }
+            ControlHit::Bluetooth => {
+                let _ = ng_platform::open::open("ms-settings:bluetooth");
+            }
+            ControlHit::Airplane => {
+                let _ = ng_platform::open::open("ms-settings:network-airplanemode");
+            }
+            ControlHit::Mic => {
+                let _ = self
+                    .events
+                    .send(Event::SystemControl(SystemControl::ToggleMicMute));
+            }
+            ControlHit::VolumeMute => {
+                let _ = self
+                    .events
+                    .send(Event::SystemControl(SystemControl::ToggleMute));
+            }
+            ControlHit::AudioPageBtn => {
+                self.control.outputs = list_endpoints(false);
+                self.control.inputs = list_endpoints(true);
+                if let Some(p) = &mut self.panel {
+                    p.mode = PanelMode::Control(ControlPage::Audio);
+                }
+                self.refresh_and_paint_panel();
+            }
+            ControlHit::MediaPrev => {
+                let _ = self.events.send(Event::Command {
+                    module: MOD_MEDIA,
+                    command: Command::Media(MediaCommand::Previous),
+                });
+            }
+            ControlHit::MediaPlayPause => {
+                let _ = self.events.send(Event::Command {
+                    module: MOD_MEDIA,
+                    command: Command::Media(MediaCommand::TogglePlay),
+                });
+            }
+            ControlHit::MediaNext => {
+                let _ = self.events.send(Event::Command {
+                    module: MOD_MEDIA,
+                    command: Command::Media(MediaCommand::Next),
+                });
+            }
+            ControlHit::EditBtn => {
+                if let Some(p) = &mut self.panel {
+                    p.mode = PanelMode::Control(ControlPage::Edit);
+                }
+                self.refresh_and_paint_panel();
+            }
+            ControlHit::BackBtn => {
+                if page != ControlPage::Main
+                    && let Some(p) = &mut self.panel
+                {
+                    p.mode = PanelMode::Control(ControlPage::Main);
+                    self.refresh_and_paint_panel();
+                }
+            }
+            ControlHit::EditToggle(tile) => {
+                let mut next = self.cfg.taskbar.quick_tiles.clone();
+                if let Some(pos) = next.iter().position(|t| *t == tile) {
+                    next.remove(pos);
+                } else {
+                    next.push(tile);
+                }
+                let clean = TaskbarConfig::sanitize_quick_tiles(next);
+                self.cfg.taskbar.quick_tiles = clean.clone();
+                let _ = self
+                    .events
+                    .send(Event::Setting(SettingChange::TaskbarQuickTiles(clean)));
+                self.refresh_and_paint_panel();
+            }
+            ControlHit::EditMoveLeft(pos) => {
+                if pos > 0 && pos < self.cfg.taskbar.quick_tiles.len() {
+                    self.cfg.taskbar.quick_tiles.swap(pos, pos - 1);
+                    let clean = self.cfg.taskbar.quick_tiles.clone();
+                    let _ = self
+                        .events
+                        .send(Event::Setting(SettingChange::TaskbarQuickTiles(clean)));
+                    self.refresh_and_paint_panel();
+                }
+            }
+            ControlHit::EditMoveRight(pos) => {
+                if pos + 1 < self.cfg.taskbar.quick_tiles.len() {
+                    self.cfg.taskbar.quick_tiles.swap(pos, pos + 1);
+                    let clean = self.cfg.taskbar.quick_tiles.clone();
+                    let _ = self
+                        .events
+                        .send(Event::Setting(SettingChange::TaskbarQuickTiles(clean)));
+                    self.refresh_and_paint_panel();
+                }
+            }
+            ControlHit::QuickTile(tile) => match tile {
+                QuickTile::Hotspot => {
+                    let _ = ng_platform::open::open("ms-settings:network-mobilehotspot");
+                }
+                QuickTile::NightLight => {
+                    if let Some(p) = &mut self.panel {
+                        p.mode = PanelMode::Control(ControlPage::NightLight);
+                    }
+                    self.refresh_and_paint_panel();
+                }
+                QuickTile::DoNotDisturb => {
+                    if let Some(p) = &mut self.panel {
+                        p.mode = PanelMode::Control(ControlPage::DoNotDisturb);
+                    }
+                    self.refresh_and_paint_panel();
+                }
+                QuickTile::BatterySaver => {
+                    let _ = ng_platform::open::open("ms-settings:powersleep");
+                }
+                QuickTile::Project => {
+                    let _ = ng_platform::open::open("ms-settings:display");
+                }
+                QuickTile::AudioDevices => {
+                    self.control.outputs = list_endpoints(false);
+                    self.control.inputs = list_endpoints(true);
+                    if let Some(p) = &mut self.panel {
+                        p.mode = PanelMode::Control(ControlPage::Audio);
+                    }
+                    self.refresh_and_paint_panel();
+                }
+            },
+            ControlHit::OpenWinSound => {
+                let _ = ng_platform::open::open("ms-settings:sound");
+            }
+            ControlHit::OpenWinNightLight => {
+                let _ = ng_platform::open::open("ms-settings:nightlight");
+            }
+            ControlHit::OpenWinDnd => {
+                let _ = ng_platform::open::open("ms-settings:quiethours");
+            }
+            ControlHit::VolumeSlider | ControlHit::BrightnessSlider => {}
+        }
+    }
+
+    fn activate_calendar_hit(&mut self, year: i32, month: u8, hit: CalendarHit) {
+        match hit {
+            CalendarHit::NotifyClearAll => {
+                self.notify_items.clear();
+                let _ = self.events.send(Event::Command {
+                    module: MOD_NOTIFY,
+                    command: Command::Notify(NotifyCommand::Clear),
+                });
+                self.refresh_and_paint_panel();
+            }
+            CalendarHit::NotifyDismiss(id) => {
+                self.notify_items.retain(|n| n.id != id);
+                let _ = self.events.send(Event::Command {
+                    module: MOD_NOTIFY,
+                    command: Command::Notify(NotifyCommand::Dismiss(id)),
+                });
+                self.refresh_and_paint_panel();
+            }
+            CalendarHit::PrevMonth | CalendarHit::NextMonth => {
+                let delta = if hit == CalendarHit::PrevMonth { -1 } else { 1 };
+                let (ny, nm) = calendar_panel::step_month(year, month, delta);
+                if let Some(p) = &mut self.panel {
+                    p.mode = PanelMode::Calendar {
+                        year: ny,
+                        month: nm,
+                    };
+                }
+                self.refresh_and_paint_panel();
+            }
+        }
+    }
+
+    fn activate_overflow_hit(&mut self, entries: &[OverflowEntry], hit: OverflowHit) {
+        match hit {
+            OverflowHit::Activate(i) => {
+                if let Some(e) = entries.get(i) {
+                    self.close_panel();
+                    bring_to_front(e.hwnd);
+                }
+            }
+            OverflowHit::Pin(i) => {
+                let Some(e) = entries.get(i) else { return };
+                let item = TaskItem {
+                    hwnd: Some(e.hwnd),
+                    title: e.title.clone(),
+                    exe_name: e.exe_name.clone(),
+                    exe_path: e.exe_path.clone(),
+                    active: false,
+                    minimized: false,
+                    pinned: e.pinned,
+                };
+                if e.pinned {
+                    self.unpin_item(&item);
+                } else if let Some(entry) = pinned_entry_from_item(&item) {
+                    let mut next = self.cfg.taskbar.pinned.clone();
+                    next.push(entry);
+                    let clean = TaskbarConfig::sanitize_pinned(next);
+                    self.cfg.taskbar.pinned = clean.clone();
+                    let _ = self
+                        .events
+                        .send(Event::Setting(SettingChange::TaskbarPinned(clean)));
+                    self.sync_all_items();
+                }
+                let updated = entries
+                    .iter()
+                    .enumerate()
+                    .map(|(j, old)| OverflowEntry {
+                        pinned: if j == i { !old.pinned } else { old.pinned },
+                        ..old.clone()
+                    })
+                    .collect();
+                if let Some(p) = &mut self.panel {
+                    p.mode = PanelMode::Overflow(updated);
+                }
+                self.refresh_and_paint_panel();
+            }
+            OverflowHit::OpenWinTray => {
+                self.close_panel();
+                let _ = ng_platform::open::open("ms-settings:taskbar");
             }
         }
     }
@@ -1508,7 +2463,7 @@ impl Taskbar {
         let dm = format!("{:02}.{:02}", t.day, t.month);
         let look = self.look;
         let preview_open = self.preview.as_ref().is_some_and(|p| p.open);
-        let drag_unpin = &self.texts.drag_unpin;
+        let drag_unpin = &self.texts.preview.drag_unpin;
         let v = &mut self.views[idx];
         let region = layout::hit_region(&v.layout, v.mon.scale());
         let sig = (
@@ -1559,7 +2514,9 @@ impl Drop for Taskbar {
             self.hotkeys.unregister(HOTKEY_SNAP);
         }
         self.close_preview();
+        self.close_panel();
         self.preview = None;
+        self.panel = None;
         self.views.clear();
         self.watch = None;
         self.guard = None;

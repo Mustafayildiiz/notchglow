@@ -584,7 +584,7 @@ fn main() {
         event_loop.waker(),
         event_loop.hotkeys(),
         bus.sender(),
-        ng_taskbar::PreviewTexts::from_i18n(&i18n),
+        ng_taskbar::TaskbarTexts::from_i18n(&i18n),
     ));
     let restart = Rc::new(Cell::new(false));
     let loop_restart = Rc::clone(&restart);
@@ -678,6 +678,7 @@ fn main() {
                 }
             }
             Signal::Brightness(pct) => {
+                with_taskbar(&mut taskbar, |tb| tb.set_brightness(pct));
                 if let Some(v) = system.on_brightness(pct) {
                     let _ = tx.send(Event::Pulse {
                         module: ng_mod_system::ID,
@@ -803,6 +804,11 @@ fn main() {
                             w.toggle_mute();
                         }
                     }
+                    ng_core::SystemControl::ToggleMicMute => {
+                        if let Some(w) = &audio_watch {
+                            w.toggle_mic_mute();
+                        }
+                    }
                     ng_core::SystemControl::SetBrightness(pct) => {
                         if let Some(b) = &brightness {
                             b.set(*pct);
@@ -822,6 +828,7 @@ fn main() {
             }
             loop_host.borrow_mut().dispatch(&ev);
             with_notch(&mut notch, |n| n.on_event(&ev));
+            with_taskbar(&mut taskbar, |tb| tb.on_event(&ev));
         });
         let mut applied = false;
         if let Some(new) = next.filter(|c| *c != cfg) {
@@ -832,7 +839,7 @@ fn main() {
                 i18n = I18n::new(cfg.general.language);
                 system.set_texts(ng_mod_system::Texts::from_i18n(&i18n));
                 with_taskbar(&mut taskbar, |tb| {
-                    tb.set_texts(ng_taskbar::PreviewTexts::from_i18n(&i18n));
+                    tb.set_texts(ng_taskbar::TaskbarTexts::from_i18n(&i18n));
                 });
                 exit_label = i18n.t("tray-exit");
                 if notch.is_none() {

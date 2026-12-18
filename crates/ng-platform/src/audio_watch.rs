@@ -14,12 +14,15 @@ use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDevice, IMMDeviceEnumerator,
-    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture, eConsole,
-    eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMDevice,
+    IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+    eCapture, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize, STGM_READ,
+};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects};
 use windows::core::{PCWSTR, implement};
 
@@ -33,11 +36,20 @@ pub enum AudioChange {
     OutputDevice { name: String },
 }
 
-/// Sistem ses çıkışında uygulanacak denetim komutu (E-03, X-04 HUD etkileşimi).
+/// Etkin ses çıkış/giriş uç noktası (`T-17`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioEndpoint {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+/// Sistem ses çıkışında veya girişinde uygulanacak denetim komutu (E-03, X-04, T-11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AudioCmd {
     SetVolume(u8),
     ToggleMute,
+    ToggleMicMute,
 }
 
 /// Düşünce arka plan MTA iş parçacığını ve COM aboneliklerini temizler.
@@ -112,6 +124,11 @@ impl AudioWatch {
     /// Varsayılan çıkışın sessiz durumunu değiştirir.
     pub fn toggle_mute(&self) {
         self.send_cmd(AudioCmd::ToggleMute);
+    }
+
+    /// Varsayılan mikrofon girişinin sessiz durumunu değiştirir (`T-11`).
+    pub fn toggle_mic_mute(&self) {
+        self.send_cmd(AudioCmd::ToggleMicMute);
     }
 
     fn send_cmd(&self, cmd: AudioCmd) {
@@ -306,12 +323,12 @@ fn bind_capture(
     }
 }
 
-fn apply_cmd(binding: Option<&Binding>, cmd: AudioCmd) {
-    let Some(b) = binding else { return };
-    // SAFETY: `b.endpoint` bu MTA dairesinde alındı; yalnızca ses/sessiz ayarı yazılır.
-    unsafe {
-        match cmd {
-            AudioCmd::SetVolume(pct) => {
+fn apply_cmd(render: Option<&Binding>, capture: Option<&Binding>, cmd: AudioCmd) {
+    match cmd {
+        AudioCmd::SetVolume(pct) => {
+            let Some(b) = render else { return };
+            // SAFETY: `b.endpoint` bu MTA dairesinde alındı; yalnızca ses/sessiz ayarı yazılır.
+            unsafe {
                 let pct = pct.min(100);
                 if pct > 0 {
                     let _ = b.endpoint.SetMute(false, std::ptr::null());
@@ -320,12 +337,67 @@ fn apply_cmd(binding: Option<&Binding>, cmd: AudioCmd) {
                     .endpoint
                     .SetMasterVolumeLevelScalar(f32::from(pct) / 100.0, std::ptr::null());
             }
-            AudioCmd::ToggleMute => {
+        }
+        AudioCmd::ToggleMute => {
+            let Some(b) = render else { return };
+            // SAFETY: `b.endpoint` bu MTA dairesinde alındı; sessiz durumu değiştirilir.
+            unsafe {
                 if let Ok(muted) = b.endpoint.GetMute() {
                     let _ = b.endpoint.SetMute(!muted.as_bool(), std::ptr::null());
                 }
             }
         }
+        AudioCmd::ToggleMicMute => {
+            let Some(b) = capture else { return };
+            // SAFETY: `b.endpoint` bu MTA dairesinde alındı; mikrofon sessiz durumu değiştirilir.
+            unsafe {
+                if let Ok(muted) = b.endpoint.GetMute() {
+                    let _ = b.endpoint.SetMute(!muted.as_bool(), std::ptr::null());
+                }
+            }
+        }
+    }
+}
+
+/// Etkin ses çıkış (`capture = false`) veya giriş (`capture = true`) aygıtlarını listeler (`T-17`).
+pub fn list_endpoints(capture: bool) -> Vec<AudioEndpoint> {
+    // SAFETY: Yerel COM başlatma/kapatma eşleşir; `IMMDeviceEnumerator` salt okunurdur.
+    unsafe {
+        let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let out = (|| {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let flow = if capture { eCapture } else { eRender };
+            let default_id = enumerator
+                .GetDefaultAudioEndpoint(flow, eConsole)
+                .ok()
+                .and_then(|d| read_device_info(&d))
+                .map(|(id, _)| id);
+            let col = enumerator
+                .EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
+                .ok()?;
+            let count = col.GetCount().ok()?;
+            let mut list = Vec::new();
+            for i in 0..count {
+                if let Ok(dev) = col.Item(i)
+                    && let Some((id, name)) = read_device_info(&dev)
+                    && !name.trim().is_empty()
+                {
+                    let is_default = default_id.as_deref() == Some(id.as_str());
+                    list.push(AudioEndpoint {
+                        id,
+                        name: name.trim().to_owned(),
+                        is_default,
+                    });
+                }
+            }
+            Some(list)
+        })()
+        .unwrap_or_default();
+        if com_ok {
+            CoUninitialize();
+        }
+        out
     }
 }
 
@@ -371,7 +443,7 @@ fn run(
             2 => {
                 let cmd = pending_cmd.lock().ok().and_then(|mut g| g.take());
                 if let Some(c) = cmd {
-                    apply_cmd(render.as_ref(), c);
+                    apply_cmd(render.as_ref(), capture.as_ref(), c);
                 }
             }
             _ => break,

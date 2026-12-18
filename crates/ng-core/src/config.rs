@@ -1814,6 +1814,37 @@ pub struct PinnedApp {
     pub label: String,
 }
 
+/// Denetim merkezindeki hızlı düğmeler (`T-11`, `T-22`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuickTile {
+    Hotspot,
+    NightLight,
+    DoNotDisturb,
+    BatterySaver,
+    Project,
+    AudioDevices,
+}
+
+impl QuickTile {
+    pub const ALL: [QuickTile; 6] = [
+        QuickTile::Hotspot,
+        QuickTile::NightLight,
+        QuickTile::DoNotDisturb,
+        QuickTile::BatterySaver,
+        QuickTile::Project,
+        QuickTile::AudioDevices,
+    ];
+
+    pub const DEFAULT: [QuickTile; 5] = [
+        QuickTile::Hotspot,
+        QuickTile::NightLight,
+        QuickTile::DoNotDisturb,
+        QuickTile::BatterySaver,
+        QuickTile::Project,
+    ];
+}
+
 /// Alt görev çubuğu ayarları (`T-01..T-24`, `V-06`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Taskbar {
@@ -1826,6 +1857,7 @@ pub struct Taskbar {
     pub bottom_gap: u16,
     pub snap_hotkey: String,
     pub pinned: Vec<PinnedApp>,
+    pub quick_tiles: Vec<QuickTile>,
 }
 
 impl Taskbar {
@@ -1869,6 +1901,17 @@ impl Taskbar {
         }
         pinned
     }
+
+    /// Denetim merkezi hızlı düğmelerini tekilleştirir (`T-22`).
+    pub fn sanitize_quick_tiles(tiles: impl IntoIterator<Item = QuickTile>) -> Vec<QuickTile> {
+        let mut out: Vec<QuickTile> = Vec::new();
+        for t in tiles {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+        out
+    }
 }
 
 impl Default for Taskbar {
@@ -1883,6 +1926,7 @@ impl Default for Taskbar {
             bottom_gap: 10,
             snap_hotkey: DEFAULT_SNAP_HOTKEY.to_owned(),
             pinned: Vec::new(),
+            quick_tiles: QuickTile::DEFAULT.to_vec(),
         }
     }
 }
@@ -1901,6 +1945,16 @@ impl<'de> Deserialize<'de> for Taskbar {
                 )
             })
             .unwrap_or_default();
+        let quick_tiles = v
+            .get("quick_tiles")
+            .and_then(toml::Value::as_array)
+            .map(|arr| {
+                Self::sanitize_quick_tiles(
+                    arr.iter()
+                        .filter_map(|item| QuickTile::deserialize(item.clone()).ok()),
+                )
+            })
+            .unwrap_or_else(|| def.quick_tiles.clone());
         Ok(Self {
             enabled: v
                 .get("enabled")
@@ -1942,6 +1996,7 @@ impl<'de> Deserialize<'de> for Taskbar {
                 .map(|s| s.trim().to_owned())
                 .unwrap_or(def.snap_hotkey),
             pinned,
+            quick_tiles,
         })
     }
 }

@@ -219,6 +219,27 @@ pub fn paint(p: &mut Painter<'_>, c: &PaintCtx<'_>) {
         }
     }
 
+    // Taşma tepsisi düğmesi (^, T-16).
+    if c.hovered == Some(Hit::Overflow) {
+        p.fill_shape(
+            ShapeDip {
+                rect: l.overflow,
+                radii: Radii::new(8.0, 8.0),
+            },
+            Color { a: 0.08, ..primary },
+        );
+    }
+    p.icon(
+        Icon::Asagi2,
+        RectDip::new(
+            l.overflow.x + (l.overflow.w - 12.0) * 0.5,
+            l.overflow.y + (l.overflow.h - 12.0) * 0.5,
+            12.0,
+            12.0,
+        ),
+        primary,
+    );
+
     // Sistem alanı (Wi-Fi / Ses / Pil).
     if c.hovered == Some(Hit::SystemArea) {
         p.fill_shape(

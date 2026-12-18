@@ -330,6 +330,7 @@ impl PrivacyState {
 pub enum SystemControl {
     SetVolume(u8),
     ToggleMute,
+    ToggleMicMute,
     SetBrightness(u8),
 }
 
